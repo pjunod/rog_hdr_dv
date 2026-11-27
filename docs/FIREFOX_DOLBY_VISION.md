@@ -7,7 +7,7 @@ Every statement is marked by where it comes from:
 
 - **[measured]** observed by the implementing session on the ROG or in the source tree (the implementing session's status page and spike notes, kept outside the repository).
 - **[decision]** a design choice made here. Deviate only after telling the coordinating session why.
-- **[verify]** an assumption about Firefox internals that must be confirmed in the 161 tree before code depends on it. If it is false, report back rather than working around it.
+- **[verify]** an assumption about Firefox internals that must be confirmed in the 161 tree before code depends on it. If it is false, report back rather than working around it. Settled items are marked **[confirmed]** or **[corrected]** with the file and line in the 161 tree.
 
 ## 1. What is being built
 
@@ -67,7 +67,8 @@ Start from `wip/firefox-dv-spike/dovi-map-core/rog-dovi-map.h` and make these ch
 
 | Item | Requirement |
 |---|---|
-| Device selection | `rog_dovi_mapper_new(render_node)` selects the Vulkan device by the DRM render node of the GPU that produced the picture. **[measured]** libplacebo's default picked NVIDIA and could not import Intel's tiled P010. |
+| Device selection | Two render nodes, not one. The **input node** (the GPU that produced a DMABuf picture) selects the Vulkan device for a DMABuf input. The **output node** (the compositor's render node, passed by the caller) is where the output is allocated. For CPU-plane input the device is the output node's. **[measured]** libplacebo's default picked NVIDIA and could not import Intel's tiled P010. When the two nodes differ, the core renders on the input node's device and allocates the output with a linear modifier that the output node can import; if the output node cannot import it, the core declines. Test this case: it is NVIDIA decode on an Intel display. |
+| Frame construction | One path. The DMABuf route wraps the picture as a DRM-PRIME `AVFrame` and calls `pl_map_avframe_ex`; the CPU-plane route builds an `AVFrame` over the host planes (as the GTK adapter does today with `av_image_copy`) and calls `pl_map_avframe_ex`. Colour and repr fields are filled the same way on both. No hand-built `pl_frame` anywhere. |
 | CPU input | Add `rog_dovi_map_planes()`: 8- or 10-bit planar/semiplanar pictures in host memory (the formats in `native-input-formats.h`). Needed for software decode, which is what NVIDIA gets today **[measured]**, and it is the path the GTK adapter uses. |
 | Output allocation | The core allocates its own output with GBM on the same render node, using a modifier list the caller passes (the compositor's advertised modifiers), and returns fds, format, modifier and pitches. **[measured]** libplacebo's exported textures carry no usable modifier or pitch, and **[decision]** allocation inside the core serves both adopters without a second allocator. A caller-allocated variant stays for the GTK adapter's CPU download path. |
 | Destination kind | `ROG_DOVI_DESTINATION_DISPLAY_PQ` and `ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB`, with the same meaning as `GstGtkDoviDestinationKind`. |
@@ -94,7 +95,9 @@ The GTK adapter over the new core must reproduce the shipped mapper exactly. Bef
 
 - Profile 5, Profile 8.1, a MEL title and a FEL title through Showtime and through WebKitGTK: mapped-frame counts equal to the pre-extraction build, and the captured mapped picture **bit-identical** for the chart frames already used in the project's receipts.
 - The negotiation probe (169/0 today) unchanged.
-- The spike result is the bar for the Firefox path: against the shipped GTK mapper on the Profile 8.1 chart at 616 nits, 94.6% of pixels bit-identical and all within half a 10-bit code **[measured]**. Find out why the remainder differs (import path, chroma siting or rounding) and record the cause; do not accept an unexplained difference.
+- **Acceptance for the DMABuf route is bit-identity** with the GTK mapper on the same picture, the same target and the same GPU, for VA-API P010 and for an 8-bit NV12 input. "All within half a code" is not a pass. A residual difference would mean an import differs from an upload; report it before anything ships on it.
+- **The spike's 5.4% difference is explained [measured].** The shipped GTK mapper creates its Vulkan device with libplacebo's default, which on the ROG is the NVIDIA GPU; the spike core ran on Intel. With both on Intel the output is bit-identical (100%, maximum difference 0) for the hand-built frame, for `pl_map_avframe_ex` on the VA-API frame and for `pl_map_avframe_ex` on a host P010 copy; and the GTK mapper on NVIDIA equals its default output exactly. Excluded along the way: decoded input layout, chroma siting, dither, output bit depth and the destination texture path.
+- **Finding for the GTK stack [measured]:** its mapper renders on the discrete NVIDIA GPU even when the picture was decoded on Intel, because it takes libplacebo's default device. After the extraction, the GTK adapter should pass its decoder's (or display's) render node like Firefox does; that changes its output on this laptop from NVIDIA-rounded to Intel-rounded, so the extraction's bit-identity check must compare on a fixed device.
 
 ## 5. Firefox changes, stage by stage
 
@@ -102,7 +105,7 @@ The GTK adapter over the new core must reproduce the shipped mapper exactly. Bef
 
 - `third_party/rust/mp4parse`: accept `dvh1` and `dvhe` sample entries as HEVC, and parse a `dvcC` or `dvvC` child box of any HEVC sample entry into a 24-byte configuration record. `hvc1` with `dvvC` (Profile 8 cross-compatible) carries the same record.
 - Reject a configuration record that is truncated or whose reserved layout is wrong; the track then plays as plain HEVC only if its sample entry is `hvc1`/`hev1`, and fails for `dvh1`/`dvhe`.
-- Media Source Extensions use the same parser for initialization segments **[verify]**. Add an MSE test for an init segment with `dvh1`.
+- Media Source Extensions use the same parser for initialization segments **[confirmed]**: `dom/media/mediasource/ContainerParser.cpp:94` and `:108` call `MP4Metadata` on init segments. Add an MSE test for an init segment with `dvh1`.
 - Matroska is out of scope: Plurx delivers fragmented MP4.
 
 ### 5.2 Configuration in `VideoInfo` (patch 0002, written)
@@ -121,20 +124,22 @@ The GTK adapter over the new core must reproduce the shipped mapper exactly. Bef
 
 A new class `DolbyVisionMapper` in `dom/media/platforms/ffmpeg/` (or `dom/media/platforms/`), owned by the decoder, used on the decoder's task queue.
 
-1. **Load.** `dlopen("librog-dovi-map.so.1")` and resolve symbols once per RDD process. The library must be opened before the sandbox forbids it, or the RDD broker policy must allow it; follow whatever already lets RDD open system `libavcodec` and `libva` **[verify]**. Check `rog_dovi_map_abi()`.
-2. **Vulkan in the RDD sandbox.** RDD already has `/dev/dri` read-write and the NVIDIA nodes; the Vulkan allowances (ICD manifests, loader, shader cache) are today only added for Vulkan video decode **[measured]**. Add the same allowances whenever the core library is installed. This is capability-dependent policy, not a preference.
+1. **Load.** `dlopen("librog-dovi-map.so.1")` and resolve symbols once per RDD process. The library must be opened before the sandbox forbids it, or the RDD broker policy must allow it; follow whatever already lets RDD open system `libavcodec` and `libva`. **[confirmed]** the RDD broker policy (`security/sandbox/linux/broker/SandboxBrokerPolicyFactory.cpp`, `GetRDDPolicy`) grants read access to `/lib`, `/lib64`, `/usr/lib`, `/usr/lib32`, `/usr/lib64`, `/run/opengl-driver/lib` and the ldconfig paths, and the seccomp filter allows `mprotect` without a `PROT_EXEC` restriction (`security/sandbox/linux/SandboxFilter.cpp` ~:1180), so dlopen is governed by the file broker alone. Check `rog_dovi_map_abi()`.
+2. **Vulkan in the RDD sandbox.** RDD already has `/dev/dri` read-write and the NVIDIA nodes; the Vulkan allowances (ICD manifests, loader, shader cache) are today only added for Vulkan video decode **[measured]**. Add the same allowances whenever the core library is installed. This is capability-dependent policy, not a preference. **[confirmed]** `AddVulkanDependencies` (`SandboxBrokerPolicyFactory.cpp:941`) is called from `GetRDDPolicy` only under `MOZ_ENABLE_VULKAN_VIDEO` and `gfxVars::CanUseVulkanHardwareVideoDecoding()`, together with the Wayland socket allowance.
+   - **Device lifetime (from WebKit).** The core's Vulkan device lives for the RDD process lifetime and is never destroyed on a thread that has an EGL context current. RDD already creates GL/EGL for VA-API (the comment in `GetRDDPolicy`), so the WebKit failure (unloading a driver library released the current EGL context; `docs/WEBKIT_NATIVE_HDR.md`, "Source change after Profile 7") applies here.
 3. **Per picture.** If the stream has a `DolbyVisionConfig` and the picture has a record:
    - VA-API or Vulkan picture: pass its DMABuf planes, format and modifier (`rog_dovi_map_dmabuf`).
    - Software picture: pass the planes (`rog_dovi_map_planes`).
    - Use the current target for this stream (section 6) and the destination kind it names.
 4. **Result.**
-   - `1`: wrap the returned fds in a `DMABufSurfaceRGBA` and emit that as the frame's image, tagged `DisplayMapped{destination, targetGeneration, sourceId}`. The surface holds a reference to its source picture and record in RDD until it is released (section 7).
+   - `1`: wrap the returned fds in a `DMABufSurfaceRGBA` and emit that as the frame's image, tagged `DisplayMapped{destination, targetGeneration, streamId, pictureId}`. The surface holds a reference to its source picture and record in RDD until it is released (section 7).
+   - **Identifiers.** `streamId` names one decoder instance and keys the witness and target table (section 6.3). `pictureId` names one mapped surface and its retained source, and is what `RemapDolbyVision` and the readback request carry (sections 7 and 9).
    - `0` (Profile 8 only): emit the ordinary decoded picture, exactly as an unpatched Firefox would. Log the named reason once per stream.
    - `-1`, or any non-mapped result for Profile 5: fail the decode with a decode error. Never emit a Profile 5 base picture.
 5. **Flush and seek** call `rog_dovi_mapper_reset()`.
 6. **Format.** `DISPLAY_PQ` output is `DRM_FORMAT_ABGR2101010`. This matches what Firefox's own HLG-to-PQ conversion allocates **[measured]**, so the presentation path already accepts it. `STANDARD_SDR_SRGB` output is the same format holding full-range sRGB.
 
-IPC: the mapped surface travels as an ordinary `SurfaceDescriptorDMABuf`. Add three small fields beside `hdrMetadata`: `displayMappedKind`, `targetGeneration`, `sourceId`. No RPU or metadata crosses to the parent or to content.
+IPC: the mapped surface travels as an ordinary `SurfaceDescriptorDMABuf`. Add four small fields beside `hdrMetadata`: `displayMappedKind`, `targetGeneration`, `streamId`, `pictureId`. No RPU or metadata crosses to the parent or to content.
 
 ### 5.5 Present (parent)
 
@@ -166,21 +171,22 @@ A new stream starts at `STANDARD_SDR_SRGB`. It is upgraded when the parent first
 
 ### 6.3 How it reaches RDD
 
-- The parent keeps a table `{compositor id → (destination, target, generation)}` and sends updates to RDD over the existing parent-to-RDD protocol.
-- The decoder's creation parameters already identify the compositor the video belongs to (`KnowsCompositor` / `TextureFactoryIdentifier`) **[verify]**. `DolbyVisionMapper` looks its target up by that id for each picture.
-- The witness is per video, not per window. The parent reports it per `sourceId` stream, keyed by the decoder's stream id carried in the tag; RDD combines the stream's witness with the window's target.
+- **[corrected]** RDD has no compositor or window identity per decoder. `RemoteVideoDecoderParent` asks the VideoBridge for a `TextureFactoryIdentifier` keyed per content process (`dom/media/ipc/RemoteVideoDecoder.cpp:221-247`, "No compositor for content process"), and that struct holds only compositor capabilities: backend, maximum texture size, ANGLE/DComp flags and the sync handle (`gfx/layers/CompositorTypes.h` ~:172-185).
+- **[decision]** The parent sends `{streamId → destination, target, generation}` to RDD in the witness message. It learns a stream's window from the layer its tagged surfaces are attached to, so a video that moves between windows needs nothing from RDD.
+- **Bootstrap.** A stream with no table entry maps to the SDR destination. The parent can only issue a witness after it has seen a tagged surface from that stream attached to an HDR-capable layer, so a stream's first pictures are always SDR and are then upgraded.
+- **Cleanup.** An entry is dropped when its decoder shuts down; RDD keeps no entries for dead streams.
 
 ## 7. Target changes and paused pictures
 
 - Each mapped surface carries the generation it was mapped for. During playback a target change corrects itself within the decoder's queue depth.
 - **Stale surfaces are still described truthfully.** A `DISPLAY_PQ` surface mapped for an old target is still PQ/BT.2020 and is presented as such.
-- **Re-map on demand.** When the parent is about to keep presenting a surface whose generation or destination no longer matches (paused, ended, or a destination switch), it sends `RemapDolbyVision(sourceId, newTarget)` to RDD. RDD maps the retained source picture again and returns a new surface, which replaces the attached one. Until it arrives the parent keeps presenting the previous correctly destined picture.
+- **Re-map on demand.** When the parent is about to keep presenting a surface whose generation or destination no longer matches (paused, ended, or a destination switch), it sends `RemapDolbyVision(pictureId, newTarget)` to RDD. RDD maps the retained source picture again and returns a new surface, which replaces the attached one. Until it arrives the parent keeps presenting the previous correctly destined picture.
 - **Destination mismatch is not presentable.** A `DISPLAY_PQ` surface must never be drawn as sRGB (washed out), so on demotion the parent holds the last presented picture and requests the SDR re-map rather than drawing the PQ buffer in-scene. An SDR surface on an HDR layer is harmless and is presented while the PQ re-map is pending.
 - **Retention.** A mapped surface keeps its source picture and record alive in RDD for exactly as long as the surface is alive. This does not lengthen VA surface lifetimes beyond today's, where the VA surface itself is the output.
 
 ## 8. Capability answers
 
-- RDD calls `rog_dovi_map_profiles()` once and reports the mask to the parent and content through the same mechanism that reports which codecs RDD's decoders support (`MediaCodecsSupport` or its 161 equivalent) **[verify]**.
+- RDD calls `rog_dovi_map_profiles()` once and reports the mask to the parent and content through the same mechanism that reports which codecs RDD's decoders support. **[confirmed]** RDD sends `UpdateMediaCodecsSupported` (`dom/media/ipc/RDDParent.cpp:144` and `:180-184`), consumed in `RDDChild.cpp`, `RemoteDecoderModule.cpp` and `RemoteMediaManagerChild.cpp`. If the `MediaCodecsSupport` enum cannot carry a per-profile mask, add explicit entries for Dolby Vision Profile 5 and Profile 8 rather than overloading HEVC.
 - `ExtractH265CodecDetails` and `MP4Decoder::IsSupportedType` (`dom/media/VideoUtils.cpp`, `dom/media/mp4/MP4Decoder.cpp`) accept `dvh1.05.*`, `dvhe.05.*`, `dvh1.08.*` and `dvhe.08.*` only when: HEVC Main 10 decodes, the mask includes that profile, and this build's renderer for that profile is complete. They decline Profile 7 and everything else. `canPlayType`, `MediaSource.isTypeSupported` and `mediaCapabilities.decodingInfo` follow from that.
 - Because the SDR destination always exists, a claimed profile is always renderable: on an SDR display it is mapped to SDR.
 - If the core library or provider is absent, the strings are declined and `hvc1`+`dvvC` files play their base as today. That is detection, not a gate.
@@ -193,7 +199,9 @@ Because the frame leaving RDD is ordinary RGB, picture-in-picture, in-scene comp
 One case needs work: a `DISPLAY_PQ` surface read back by content (`drawImage` to canvas, WebGL texture upload, `captureStream`, `requestVideoFrameCallback` consumers that copy).
 
 - **Invariant:** readback never returns PQ code values as if they were sRGB, and never returns Profile 5 base pixels.
-- **[decision]** Readback of a `DISPLAY_PQ` surface asks RDD for the `STANDARD_SDR_SRGB` mapping of the same `sourceId` and returns that. Find the single function all content readback of a `DMABufSurface` image passes through (`GetAsSourceSurface` or its 161 equivalent) **[verify]** and put the request there. If no synchronous route to RDD exists from that point, report back before choosing anything else.
+- **[decision]** Readback of a `DISPLAY_PQ` surface asks RDD for the `STANDARD_SDR_SRGB` mapping of the same `pictureId` and returns that. Find the single function all content readback of a `DMABufSurface` image passes through (`GetAsSourceSurface` or its 161 equivalent; the entry is confirmed below, the full audit of every readback path is open) and put the request there. If no synchronous route to RDD exists from that point, report back before choosing anything else.
+- **[confirmed] The route exists.** `PRemoteMediaManager` has `sync Readback(SurfaceDescriptorGPUVideo sd) returns (SurfaceDescriptor aResult)` (`dom/media/ipc/PRemoteMediaManager.ipdl`), called from `RemoteMediaManagerChild::Readback` (`dom/media/ipc/RemoteMediaManagerChild.cpp:1201`, `:1215`). Content enters it through `GPUVideoImage::GetAsSourceSurface` (`gfx/layers/GPUVideoImage.h:100`). This is the mechanism.
+- Profile 5 stays unclaimed until an audit shows that WebGL upload and `captureStream` also pass through that route, or are handled otherwise.
 
 ## 10. Decode routes on the ROG
 
@@ -223,7 +231,7 @@ No retry loops, timers or watchdogs. A failure surfaces as the media element's e
 
 - **Source:** Debian unstable `firefox 161.0-1`, bundled NSS because Ubuntu 26.10 has NSS 3.127 and Debian's floor is 3.133 **[measured]**. Firefox 162 ships on 2026-12-04; rebase the series then.
 - **Series:** `patches/firefox-dolby-vision/` in `rog_hdr_dv`, registered in `sources.json` with the base and candidate tree pins, like the WebKit series. Recipe and overlay in `packaging/firefox-dolby-vision/`.
-- **Version:** Ubuntu's own `firefox` is a snap transition package. **[verify]** its version carries epoch 1 (`1:1snap1-…`). If so, publish as `1:161.0-1+rogdv1` so the patched build sorts above every revision of the transition package without a forced downgrade or a blind hold. If there is no epoch, use the project's usual pin.
+- **Version:** Ubuntu's own `firefox` is a snap transition package. **[confirmed]** its version carries epoch 1: the ROG has `firefox 1:1snap1-0ubuntu11`. Publish as `1:161.0-1+rogdv1` so the patched build sorts above every revision of the transition package without a forced downgrade or a blind hold. If there is no epoch, use the project's usual pin.
 - **Dependencies:** `firefox` depends on `librog-dovi-map1` with a minimum version, not an exact pin: Firefox checks the ABI at run time and declines the codec strings if the core is missing or older.
 - **Build capacity:** blocked on the owner's choice of build host (which CI runner the owner drains). Do not stop a runner or raise a memory cap yourself. The interim low-memory build is a development build only; record any flag that differs from Debian's before shipping one.
 - **Update path:** a monitor compares the pinned Debian source version with Debian unstable and with Mozilla's release calendar, and reports a new release or a failed rebase as an ask. It never lets a distribution update replace the patched build silently, and it never hides a pending security release behind a hold.
@@ -260,7 +268,7 @@ Map each to its acceptance criterion with `effort check --criteria` when run.
 ## 15. Open items to report back on
 
 - Each **[verify]** above, with the file and line that settles it.
-- Why 5.4% of pixels differ from the GTK mapper.
+- ~~Why 5.4% of pixels differ from the GTK mapper.~~ Explained in section 4.5: the GPU.
 - Whether a synchronous content-to-RDD route exists for the readback rule.
 - Mapping cost per picture on each route.
 - The cause of `CanUseVulkanHardwareVideoDecoding` being false on NVIDIA.
