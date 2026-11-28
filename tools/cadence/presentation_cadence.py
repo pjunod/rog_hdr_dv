@@ -33,6 +33,8 @@ EVENTS = (
     "i915/intel_plane_update_arm",
     "i915/intel_pipe_crc",
     "drm/drm_vblank_event",
+    "drm/drm_vblank_event_queued",
+    "drm/drm_vblank_event_delivered",
 )
 DEFAULT_TOLERANCE_MS = 0.75
 LINE = re.compile(
@@ -41,6 +43,9 @@ LINE = re.compile(
 PIPE = re.compile(r"\bpipe (?P<pipe>[A-Z])\b")
 FRAME = re.compile(r"\bframe=(?P<frame>\d+)")
 VBLANK = re.compile(r"crtc=(?P<crtc>\d+), seq=(?P<seq>\d+), time=(?P<time>-?\d+)")
+EVENT_FILE = re.compile(r"file=(?P<file>\S+?), crtc=(?P<crtc>\d+), seq=(?P<seq>\d+)")
+VRR_NOTE = ("flips inferred from vblank events and plane arms (old trace without "
+            "delivered events); unreliable while VRR is active")
 CRC = re.compile(r"\bcrc=(?P<crc>[0-9a-f]{8}(?: [0-9a-f]{8})*)")
 PLANE = re.compile(r"pipe [A-Z], (?P<plane>[^,]+), frame=")
 
@@ -57,15 +62,29 @@ def parse_rate(text):
 
 
 def parse_trace(lines, pipe="A"):
-    """Return flips, plane updates and CRC refreshes for one pipe, in time order.
+    """Return flips, plane updates and CRC refreshes for one pipe, in time order."""
+    return parse_trace_source(lines, pipe)[:3]
 
-    A flip is an `intel_crtc_flip_done` where the kernel emits it. On display
-    version 14 it does not, and the page-flip completion is the
-    `drm_vblank_event` delivered for the commit: its `time` is the hardware
-    vblank timestamp (CLOCK_MONOTONIC ns) the compositor also receives, and
-    `seq` the vblank count, so it is used instead (crtc index = pipe letter).
+
+def parse_trace_source(lines, pipe="A"):
+    """As parse_trace, plus where the flips came from.
+
+    Source order of preference:
+    - "flip_done": `intel_crtc_flip_done` where the kernel emits it.
+    - "delivered": `drm_vblank_event_delivered` (send_vblank_event), the
+      page-flip completion. `drm_vblank_event` is traced once per vblank
+      interrupt and is not a completion; under VRR it can precede its arm and
+      some flips have none. A delivered event whose (file, crtc, seq) was
+      earlier traced as `drm_vblank_event_queued` answers a vblank wait ioctl,
+      not a flip (page-flip events are never traced as queued). Its time is
+      the same-seq `drm_vblank_event` time (hardware vblank timestamp), else
+      the delivered event's own trace timestamp; the frame field is the seq.
+    - "vblank-latched": old traces with neither; see latched_flips (unreliable
+      under VRR).
     """
     flips, vblanks, planes, crcs = [], [], [], []
+    delivered, queued, saw = [], set(), False
+    seq_time = {}
     crtc_index = ord(pipe) - ord("A")
     for line in lines:
         match = LINE.match(line)
@@ -76,6 +95,19 @@ def parse_trace(lines, pipe="A"):
             found = VBLANK.search(body)
             if found and int(found["crtc"]) == crtc_index:
                 vblanks.append((int(found["time"]) / 1e9, int(found["seq"])))
+                seq_time[int(found["seq"])] = int(found["time"]) / 1e9
+            continue
+        if event in ("drm_vblank_event_queued", "drm_vblank_event_delivered"):
+            found = EVENT_FILE.search(body)
+            if found and int(found["crtc"]) == crtc_index:
+                key = (found["file"], int(found["seq"]))
+                if event == "drm_vblank_event_queued":
+                    queued.add(key)
+                elif key not in queued:
+                    delivered.append((float(match["ts"]), int(found["seq"])))
+                else:
+                    queued.discard(key)  # a wait ioctl's reply, not a flip
+                saw = saw or event == "drm_vblank_event_delivered"
             continue
         found = PIPE.search(body)
         if not found or found["pipe"] != pipe:
@@ -92,10 +124,15 @@ def parse_trace(lines, pipe="A"):
             value = CRC.search(body)
             if value:
                 crcs.append((when, frame, value["crc"]))
-    if not flips and vblanks:
+    if flips:
+        return flips, planes, crcs, "flip_done"
+    if saw:
+        flips = [(seq_time.get(seq, when), seq) for when, seq in delivered]
+        return sorted(flips), planes, crcs, "delivered"
+    if vblanks:
         flips = latched_flips(sorted(vblanks), planes)
-        planes = []   # already applied: cursor-only arms were never flips
-    return flips, planes, crcs
+        return flips, [], crcs, "vblank-latched"   # cursor-only arms already dropped
+    return flips, planes, crcs, "none"
 
 
 def latched_flips(vblanks, planes):
@@ -266,7 +303,7 @@ def decode_patterns(segments, calibration):
 def analyze(lines, rate, pipe="A", skip_s=5.0, window_s=None,
             tolerance_ms=DEFAULT_TOLERANCE_MS, calibration=None):
     lines_cache = list(lines)
-    flips, planes, crcs = parse_trace(lines_cache, pipe)
+    flips, planes, crcs, flip_source = parse_trace_source(lines_cache, pipe)
     flips, cursor_only = content_flips(flips, planes)
     decoded = None
     if crcs:
@@ -296,6 +333,9 @@ def analyze(lines, rate, pipe="A", skip_s=5.0, window_s=None,
     report = summarise(starts, refreshes, rate, tolerance_ms, returning, lost, source)
     report["pipe"] = pipe
     report["cursor_only_flips"] = cursor_only
+    report["flip_source"] = flip_source
+    if flip_source == "vblank-latched":
+        report["flip_source_note"] = VRR_NOTE
     arms = [when for when, name in parse_trace_arms(lines_cache) if "cursor" not in name] \
         if lines_cache else []
     if len(arms) > 20:
@@ -475,9 +515,31 @@ def display_snapshot(card):
     return snapshot
 
 
-LIFECYCLE_CRTC_PROPS = ("VRR_ENABLED", "ACTIVE", "MODE_ID")
+# ACTIVE and MODE_ID are atomic-only properties: the legacy property ioctls
+# behind crtc_properties() do not return them, so a mode change is decided
+# from the "uapi:" line of each CRTC in i915_display_info instead.
+LIFECYCLE_CRTC_PROPS = ("VRR_ENABLED",)
+CRTC_BLOCK = re.compile(r"^\[CRTC:(?P<id>\d+):[^\]]*\]:", re.M)
+UAPI_LINE = re.compile(r"^\s*uapi:\s*enable=(?P<enable>\w+),\s*active=(?P<active>\w+),\s*"
+                       r"mode=\"(?P<mode>[^\"]*)\":(?P<timing>.*)$", re.M)
 LIFECYCLE_BLOBS = ("i915_display_info", "i915_edp_psr_status")
 DEFAULT_MONITORS_XML = Path.home() / ".config" / "monitors.xml"
+
+
+def parse_uapi_modes(text):
+    """{crtc_id: {enable, active, mode}} from i915_display_info; None if unreadable."""
+    if not isinstance(text, str) or text.startswith("unreadable"):
+        return None
+    modes = {}
+    blocks = list(CRTC_BLOCK.finditer(text))
+    for i, block in enumerate(blocks):
+        end = blocks[i + 1].start() if i + 1 < len(blocks) else len(text)
+        uapi = UAPI_LINE.search(text, block.end(), end)
+        if uapi:
+            # the mode string alone: the timing numbers follow it on the line
+            modes[block["id"]] = {"enable": uapi["enable"], "active": uapi["active"],
+                                  "mode": uapi["mode"]}
+    return modes
 
 
 def file_identity(path):
@@ -503,7 +565,9 @@ def lifecycle_snapshot(card=0, monitors_xml=None):
 def lifecycle_compare(before, after, journal_text=None):
     """Compare two lifecycle snapshots (AC-4, design section 8).
 
-    Fails on a change to VRR_ENABLED, ACTIVE or MODE_ID on any CRTC, on a
+    Fails on a change to VRR_ENABLED on any CRTC, on a change to a CRTC's
+    uapi enable, active or mode string in i915_display_info (or when that file
+    is unreadable in either snapshot), on a
     monitors.xml change, on a change to any connector vrr_range, or on any
     non-empty journal line. time_mono and the free-text blobs are reported
     but never decide the verdict.
@@ -528,6 +592,20 @@ def lifecycle_compare(before, after, journal_text=None):
             for prop in LIFECYCLE_CRTC_PROPS:
                 if pb.get(prop) != pa.get(prop):
                     diff("crtc_property", f"{crtc}/{prop}", pb.get(prop), pa.get(prop))
+    modes_b = parse_uapi_modes(before.get("i915_display_info"))
+    modes_a = parse_uapi_modes(after.get("i915_display_info"))
+    if not modes_b or not modes_a:
+        diff("mode", "i915_display_info", "readable" if modes_b else "unreadable or no CRTC uapi line",
+             "readable" if modes_a else "unreadable or no CRTC uapi line")
+    else:
+        for crtc in sorted(set(modes_b) | set(modes_a), key=int):
+            ub, ua = modes_b.get(crtc), modes_a.get(crtc)
+            if ub is None or ua is None:
+                diff("mode", f"crtc {crtc}", ub, ua)
+                continue
+            for field in ("enable", "active", "mode"):
+                if ub[field] != ua[field]:
+                    diff("mode", f"crtc {crtc}/{field}", ub[field], ua[field])
     mb, ma = before.get("monitors_xml"), after.get("monitors_xml")
     if mb != ma:
         diff("monitors_xml", "monitors.xml", mb, ma)

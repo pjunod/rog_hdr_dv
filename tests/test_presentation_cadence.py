@@ -1,6 +1,7 @@
 """Presentation-cadence trace parsing, verdicts and timing models."""
 
 import argparse
+import json
 from fractions import Fraction
 import importlib.util
 from pathlib import Path
@@ -233,10 +234,18 @@ class CaptureGuard(unittest.TestCase):
             cadence.capture(cadence.PROJECT_ROOT / "capture-here", 1)
 
 
+def _info(mode="2560x1600", enable="yes", active="yes", extra=""):
+    return ("Connector info\n[CRTC:152:pipe A]:\n"
+            f'\tuapi: enable={enable}, active={active}, mode="{mode}": 240 1125275 2560 2608 '
+            "2640 2720 1600 1603 1609 1650 0x48 0x9\n"
+            "\thw: active=yes, adjusted_mode=...\n" + extra +
+            "[CRTC:160:pipe B]:\n\tuapi: enable=no, active=no, mode=\"\": 0 0 0 0 0 0 0 0 0 0 0x0 0x0\n")
+
+
 def _snap(**over):
     base = {"time_mono": 1.0,
-            "crtc_properties": {"80": {"VRR_ENABLED": 0, "ACTIVE": 1, "MODE_ID": 7, "GAMMA_LUT": 3}},
-            "i915_display_info": "info", "i915_edp_psr_status": "psr",
+            "crtc_properties": {"80": {"VRR_ENABLED": 0, "ACTIVE": 1, "GAMMA_LUT": 3}},
+            "i915_display_info": _info(), "i915_edp_psr_status": "psr",
             "eDP-1/vrr_range": "48-240",
             "monitors_xml": {"path": "m", "state": "present", "sha256": "ab", "size": 10}}
     base.update(over)
@@ -260,11 +269,28 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(result["differences"][0]["before"], 0)
         self.assertEqual(result["differences"][0]["after"], 1)
 
-    def test_mode_id_and_active_fail(self):
-        after = _snap()
-        after["crtc_properties"]["80"].update(MODE_ID=8, ACTIVE=0)
-        keys = {d["key"] for d in cadence.lifecycle_compare(_snap(), after)["differences"]}
-        self.assertEqual(keys, {"80/MODE_ID", "80/ACTIVE"})
+    def test_mode_enable_active_changes_fail(self):
+        for kw, field, old, new in (({"mode": "1920x1200"}, "mode", "2560x1600", "1920x1200"),
+                                    ({"active": "no"}, "active", "yes", "no"),
+                                    ({"enable": "no"}, "enable", "yes", "no")):
+            result = cadence.lifecycle_compare(_snap(), _snap(i915_display_info=_info(**kw)))
+            self.assertEqual(result["verdict"], "fail")
+            d = result["differences"][0]
+            self.assertEqual((d["kind"], d["key"], d["before"], d["after"]),
+                             ("mode", f"crtc 152/{field}", old, new))
+
+    def test_timing_numbers_alone_do_not_fail(self):
+        other = _info().replace("1125275", "1125276")
+        self.assertEqual(cadence.lifecycle_compare(_snap(), _snap(i915_display_info=other))["verdict"],
+                         "pass")
+
+    def test_unreadable_display_info_fails_with_reason(self):
+        bad = _snap(i915_display_info="unreadable: denied")
+        for pair in ((bad, _snap()), (_snap(), bad)):
+            result = cadence.lifecycle_compare(*pair)
+            self.assertEqual(result["verdict"], "fail")
+            self.assertEqual(result["differences"][0]["key"], "i915_display_info")
+            self.assertIn("unreadable", json.dumps(result["differences"][0]))
 
     def test_monitors_xml_hash_and_missing(self):
         changed = _snap(monitors_xml={"path": "m", "state": "present", "sha256": "cd", "size": 10})
@@ -285,7 +311,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(result["differences"][0]["kind"], "journal")
 
     def test_blob_change_is_informational(self):
-        result = cadence.lifecycle_compare(_snap(), _snap(i915_display_info="other"))
+        result = cadence.lifecycle_compare(_snap(), _snap(i915_display_info=_info(extra="extra\n")))
         self.assertEqual(result["verdict"], "pass")
         self.assertTrue(result["informational"]["blobs_changed"]["i915_display_info"])
         self.assertFalse(result["informational"]["blobs_changed"]["i915_edp_psr_status"])
@@ -303,6 +329,74 @@ class LifecycleTests(unittest.TestCase):
             ident = cadence.file_identity(p)
             self.assertEqual(ident["size"], 3)
             self.assertEqual(ident["sha256"][:6], "ba7816")
+
+
+DELIV = ("  <idle>-0    [019] d.h2. {t:.6f}: drm_vblank_event_delivered: "
+         "file={f}, crtc={c}, seq={s}")
+QUEUED = ("  <idle>-0    [019] d.h2. {t:.6f}: drm_vblank_event_queued: "
+          "file={f}, crtc={c}, seq={s}")
+
+
+def _vbl(t, s, c=0, ns=None):
+    return VBL.format(t=t, c=c, s=s, ns=round((t if ns is None else ns) * 1e9))
+
+
+class DeliveredFlipTests(unittest.TestCase):
+    def parse(self, lines):
+        return cadence.parse_trace_source(lines, "A")
+
+    def test_queued_wait_and_delivery_is_not_a_flip(self):
+        lines = [QUEUED.format(t=1.0, f="0xa", c=0, s=10), _vbl(1.001, 10),
+                 DELIV.format(t=1.001, f="0xa", c=0, s=10),
+                 _vbl(1.010, 11), DELIV.format(t=1.0101, f="0xb", c=0, s=11)]
+        flips, _, _, source = self.parse(lines)
+        self.assertEqual(source, "delivered")
+        self.assertEqual(flips, [(1.010, 11)])
+
+    def test_delivery_without_same_seq_vblank_uses_trace_time(self):
+        flips, _, _, source = self.parse([DELIV.format(t=2.5, f="0xb", c=0, s=7)])
+        self.assertEqual((flips, source), ([(2.5, 7)], "delivered"))
+
+    def test_other_crtc_ignored(self):
+        flips, _, _, source = self.parse([DELIV.format(t=2.5, f="0xb", c=1, s=7)])
+        self.assertEqual(flips, [])
+
+    def test_vrr_vblank_before_arm_gives_one_flip_per_arm(self):
+        lines = []
+        for k in range(5):
+            t = 1.0 + k * 0.0417
+            lines += [_vbl(t - 0.00005, 100 + k, ns=(t - 0.00005)),
+                      ARM.format(t=t, p="A", plane="plane 1A", f=100 + k),
+                      DELIV.format(t=t + 0.0001, f="0xb", c=0, s=100 + k)]
+        flips, planes, _, source = self.parse(lines)
+        content, cursor_only = cadence.content_flips(flips, planes)
+        self.assertEqual(source, "delivered")
+        self.assertEqual(len(content), 5)
+        self.assertEqual(cursor_only, 0)
+        self.assertAlmostEqual(content[0][0], 1.0 - 0.00005, places=6)
+
+    def test_cursor_only_flip_excluded(self):
+        lines = [ARM.format(t=1.0, p="A", plane="plane 1A", f=1),
+                 DELIV.format(t=1.001, f="0xb", c=0, s=1),
+                 ARM.format(t=1.05, p="A", plane="cursor A", f=2),
+                 DELIV.format(t=1.051, f="0xb", c=0, s=2)]
+        flips, planes, _, _ = self.parse(lines)
+        content, cursor_only = cadence.content_flips(flips, planes)
+        self.assertEqual(len(content), 1)
+        self.assertEqual(cursor_only, 1)
+
+    def test_report_names_flip_source(self):
+        lines = [DELIV.format(t=1.0 + k / 24, f="0xb", c=0, s=k) for k in range(60)]
+        report = cadence.analyze(lines, Fraction(24), skip_s=0)
+        self.assertEqual(report["flip_source"], "delivered")
+        old = flips([1.0 + k / 24 for k in range(60)])
+        report = cadence.analyze(old, Fraction(24), skip_s=0)
+        self.assertEqual(report["flip_source"], "flip_done")
+        vb = [VBL.format(t=1 + k / 24, c=0, s=k, ns=round((1 + k / 24) * 1e9)) for k in range(60)]
+        arms = [ARM.format(t=1 + k / 24 - 0.001, p="A", plane="plane 1A", f=k) for k in range(60)]
+        report = cadence.analyze(vb + arms, Fraction(24), skip_s=0)
+        self.assertEqual(report["flip_source"], "vblank-latched")
+        self.assertIn("VRR", report["flip_source_note"])
 
 
 if __name__ == "__main__":
