@@ -1,0 +1,1706 @@
+Description: ffmpeg: map Dolby Vision pictures in RDD to the SDR destination
+ Add DolbyVisionMapper (dom/media/platforms/ffmpeg, GTK builds). It loads
+ librog-dovi-map.so.1 with dlopen once per RDD process, resolves the entry
+ points it uses, compares rog_dovi_map_abi() with the ROG_DOVI_MAP_ABI of the
+ installed <rog-dovi-map-1/rog-dovi-map.h> (librog-dovi-map-dev, a
+ Build-Depends of the Debian overlay; listed in config/system-headers.mozbuild)
+ and calls rog_dovi_map_profiles() once with ROG_DOVI_MAPPER_KEEP_DEVICE on
+ the render node of Firefox's DMABuf device, from the first Dolby Vision
+ decoder's Init(). The library is never unloaded. Capability answers are
+ unchanged.
+ .
+ Each Dolby Vision decoder creates a reference-counted mapper
+ (rog_dovi_mapper_new with KEEP_DEVICE) whose output node is that render node
+ and whose input node is the decode route's GPU: the same node for VA-API, the
+ Vulkan physical device's DRM render node for Vulkan, none for software
+ pictures; V4L2 has no mapper input. A stream without a base (Profile 5) that
+ the decoder can never map (no usable core, a profile outside the core's
+ mask, no mapper input) fails Init() with NS_ERROR_DOM_MEDIA_FATAL_ERR. Flush
+ resets the mapper; shutdown drops the decoder's reference.
+ .
+ A picture with its own record is mapped to ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB
+ with no target (a stream has no target until the parent reports one). The
+ record is passed as struct rog_dovi_picture with the runtime libavutil
+ version, RPU, metadata, the stream configuration, the stream profile,
+ ROG_DOVI_ENHANCEMENT_NOT_REQUIRED, native size and geometry; interlaced and
+ corrupt frames are flagged. DMABuf pictures go through rog_dovi_map_dmabuf
+ described from the decoder's own export, never the frame pool's surface
+ (which may be an unfenced GL copy): VA-API from its vaSyncSurface'd PRIME
+ export (VA fourcc translated to the DRM one), Vulkan from its DRM descriptor
+ with duplicated fds, after waiting on a Vulkan copy's sync-file semaphore.
+ Software pictures go through rog_dovi_map_planes over mFrame. The core
+ allocates a DRM_FORMAT_ABGR2101010 DMABuf on the render node, offered the
+ parent's ABGR2101010 modifiers, now published as
+ gfxVars::DMABufModifiersABGR2101010; without them none are offered and the
+ core declines the output.
+ .
+ A mapped picture is wrapped by the new DMABufSurfaceRGBA::ImportDMABufSurface
+ (own UID, a global ref count, recycling disabled so the compositor caches no
+ wl_buffer for it), tagged DMABufDisplayMappedKind::StandardSdrSrgb
+ (translated explicitly from the core's destination) with target generation
+ 0, the mapper's process-unique stream id and a process-unique picture id,
+ and emitted with VideoData::CreateFromImage in place of the ordinary
+ picture. Its image, a DMABUFSurfaceImage subclass, holds the ordinary image
+ an unpatched Firefox would have emitted (the VA/Vulkan DMABUFSurfaceImage or
+ the software image), the record and the mapper for as long as it lives. A
+ declined Profile 8 picture is emitted exactly as before and each decline
+ reason is logged once per stream; a core failure, or any unmapped picture
+ of a stream without a base, fails the decode. Non-Dolby streams take no new
+ path.
+ .
+ The RDD broker policy splits the Vulkan device allowances (ICD manifests,
+ loader and driver environment, NVIDIA device nodes) out of
+ AddVulkanDependencies and adds them alone, without display-server access,
+ /dev/udmabuf or /proc/<pid>/maps, when the core library is found in the
+ directories the policy already makes readable (/lib*, /usr/lib* and the
+ /etc/ld.so.conf directories) and Vulkan video decode has not added its own.
+Author: ROG HDR contributors <rog-hdr@invalid>
+Forwarded: not-needed
+--- a/config/system-headers.mozbuild
++++ b/config/system-headers.mozbuild
+@@ -1370,6 +1370,13 @@ if CONFIG["MOZ_SYSTEM_ICU"]:
+         "unicode/utypes.h",
+     ]
+ 
++if CONFIG["MOZ_WIDGET_TOOLKIT"] == "gtk":
++    # The ABI of the ROG HDR Dolby Vision mapping core (librog-dovi-map-dev),
++    # which the FFmpeg video decoder loads at run time.
++    system_headers += [
++        "rog-dovi-map-1/rog-dovi-map.h",
++    ]
++
+ if CONFIG["MOZ_WAYLAND"]:
+     system_headers += [
+         "xkbcommon/xkbcommon.h",
+--- /dev/null
++++ b/dom/media/platforms/ffmpeg/DolbyVisionMapper.cpp
+@@ -0,0 +1,623 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "DolbyVisionMapper.h"
++
++#include <dlfcn.h>
++#include <errno.h>
++#include <poll.h>
++#include <sys/stat.h>
++#include <sys/sysmacros.h>
++#include <unistd.h>
++
++#include <mutex>
++
++#include "FFmpegLog.h"
++#include "mozilla/Atomics.h"
++#include "mozilla/Span.h"
++#include "mozilla/UniquePtrExtensions.h"
++#include "mozilla/gfx/FileHandleWrapper.h"
++#include "mozilla/layers/DMABUFSurfaceImage.h"
++#include "mozilla/widget/DMABufDevice.h"
++#include "mozilla/widget/DMABufFormats.h"
++#include "mozilla/widget/DMABufSurface.h"
++#include "va/va.h"
++
++// The in-tree gbm.h (third_party/gbm) lacks P010; same fallback as
++// widget/gtk/DMABufFormats.cpp. The other GBM_FORMAT_* used here
++// (ABGR2101010, NV12) are in it.
++#ifndef GBM_FORMAT_P010
++#  define GBM_FORMAT_P010 \
++    __gbm_fourcc_code('P', '0', '1', '0') /* 2x2 subsampled Cr:Cb plane */
++#endif
++
++namespace mozilla {
++
++static_assert(ROG_DOVI_MAP_ABI == 1, "Unsupported Dolby Vision mapping core");
++
++namespace {
++
++// The installed core's soname (package librog-dovi-map1).
++constexpr char kDolbyVisionCoreLibrary[] = "librog-dovi-map.so.1";
++
++// The core's entry points this file uses, resolved once per process.
++struct DolbyVisionCore {
++  decltype(&rog_dovi_map_abi) mAbi = nullptr;
++  decltype(&rog_dovi_map_set_log) mSetLog = nullptr;
++  decltype(&rog_dovi_mapper_new) mMapperNew = nullptr;
++  decltype(&rog_dovi_mapper_free) mMapperFree = nullptr;
++  decltype(&rog_dovi_mapper_reset) mMapperReset = nullptr;
++  decltype(&rog_dovi_map_planes) mMapPlanes = nullptr;
++  decltype(&rog_dovi_map_dmabuf) mMapDMABuf = nullptr;
++  decltype(&rog_dovi_map_last_decline) mLastDecline = nullptr;
++  decltype(&rog_dovi_map_last_failure) mLastFailure = nullptr;
++  decltype(&rog_dovi_map_decline_reason) mDeclineReason = nullptr;
++  decltype(&rog_dovi_map_profiles) mProfiles = nullptr;
++  decltype(&rog_dovi_map_profile5_has_no_base_fallback) mNoBaseFallback =
++      nullptr;
++  // The output render node and the profiles the core can map on it.
++  uint64_t mOutputNode = 0;
++  uint32_t mProfileMask = 0;
++};
++
++void DolbyVisionCoreLog(void* aUser, int aLevel, const char* aMessage) {
++  LogLevel level = LogLevel::Verbose;
++  switch (aLevel) {
++    case ROG_DOVI_LOG_ERROR:
++      level = LogLevel::Error;
++      break;
++    case ROG_DOVI_LOG_WARN:
++      level = LogLevel::Warning;
++      break;
++    case ROG_DOVI_LOG_INFO:
++      level = LogLevel::Info;
++      break;
++    case ROG_DOVI_LOG_DEBUG:
++      level = LogLevel::Debug;
++      break;
++    default:
++      break;
++  }
++  MOZ_LOG_FMT(sFFmpegVideoLog, level, "DolbyVisionMapper: core: {}",
++              aMessage ? aMessage : "");
++}
++
++// The most detailed core message level the FFmpegVideo log shows.
++int DolbyVisionCoreLogLevel() {
++  if (MOZ_LOG_TEST(sFFmpegVideoLog, LogLevel::Verbose)) {
++    return ROG_DOVI_LOG_TRACE;
++  }
++  if (MOZ_LOG_TEST(sFFmpegVideoLog, LogLevel::Debug)) {
++    return ROG_DOVI_LOG_DEBUG;
++  }
++  if (MOZ_LOG_TEST(sFFmpegVideoLog, LogLevel::Info)) {
++    return ROG_DOVI_LOG_INFO;
++  }
++  if (MOZ_LOG_TEST(sFFmpegVideoLog, LogLevel::Warning)) {
++    return ROG_DOVI_LOG_WARN;
++  }
++  if (MOZ_LOG_TEST(sFFmpegVideoLog, LogLevel::Error)) {
++    return ROG_DOVI_LOG_ERROR;
++  }
++  return 0;
++}
++
++// Loads the core once per process. Null when the library is absent, lacks a
++// symbol, has another ABI, or the output render node is unknown.
++//
++// The library is never unloaded: with ROG_DOVI_MAPPER_KEEP_DEVICE its Vulkan
++// device lives for the process lifetime, and unloading libraries that brought
++// in GPU drivers can release an EGL context current on the calling thread
++// (the WebKit failure, docs/WEBKIT_NATIVE_HDR.md). rog_dovi_map_profiles()
++// runs here once, from the first Dolby Vision decoder's Init(), so the
++// shared device it creates on the output node is the one mappers rendering
++// on that node use. A mapper whose device is not that one creates its device
++// with its first picture: a Vulkan decoder on another GPU's node (the core
++// then declines its DMABuf output as cross-device), or any mapper on a GPU
++// that is not thread-safe, which gets a device of its own.
++const DolbyVisionCore* LoadDolbyVisionCore() {
++  static DolbyVisionCore sCore;
++  static const DolbyVisionCore* sLoaded = nullptr;
++  static std::once_flag sOnce;
++  std::call_once(sOnce, [] {
++    const uint64_t node = DolbyVisionMapper::DMABufRenderNode();
++    if (!node) {
++      MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
++                  "DolbyVisionMapper: no DMABuf render node; no mapping");
++      return;
++    }
++    void* library = dlopen(kDolbyVisionCoreLibrary, RTLD_NOW | RTLD_LOCAL);
++    if (!library) {
++      const char* error = dlerror();
++      MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Info,
++                  "DolbyVisionMapper: {} not loaded ({}); no mapping",
++                  kDolbyVisionCoreLibrary, error ? error : "unknown error");
++      return;
++    }
++    DolbyVisionCore core;
++#define DOVI_RESOLVE(member, symbol)                                     \
++  core.member = (decltype(core.member))dlsym(library, #symbol);          \
++  if (!core.member) {                                                    \
++    MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,                      \
++                "DolbyVisionMapper: {} lacks {}; no mapping",            \
++                kDolbyVisionCoreLibrary, #symbol);                       \
++    return;                                                              \
++  }
++    DOVI_RESOLVE(mAbi, rog_dovi_map_abi)
++    DOVI_RESOLVE(mSetLog, rog_dovi_map_set_log)
++    DOVI_RESOLVE(mMapperNew, rog_dovi_mapper_new)
++    DOVI_RESOLVE(mMapperFree, rog_dovi_mapper_free)
++    DOVI_RESOLVE(mMapperReset, rog_dovi_mapper_reset)
++    DOVI_RESOLVE(mMapPlanes, rog_dovi_map_planes)
++    DOVI_RESOLVE(mMapDMABuf, rog_dovi_map_dmabuf)
++    DOVI_RESOLVE(mLastDecline, rog_dovi_map_last_decline)
++    DOVI_RESOLVE(mLastFailure, rog_dovi_map_last_failure)
++    DOVI_RESOLVE(mDeclineReason, rog_dovi_map_decline_reason)
++    DOVI_RESOLVE(mProfiles, rog_dovi_map_profiles)
++    DOVI_RESOLVE(mNoBaseFallback, rog_dovi_map_profile5_has_no_base_fallback)
++#undef DOVI_RESOLVE
++    const uint32_t abi = core.mAbi();
++    if (abi != ROG_DOVI_MAP_ABI) {
++      MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
++                  "DolbyVisionMapper: core ABI {}, expected {}; no mapping",
++                  abi, ROG_DOVI_MAP_ABI);
++      return;
++    }
++    core.mSetLog(DolbyVisionCoreLog, nullptr, DolbyVisionCoreLogLevel());
++    rog_dovi_mapper_params params = {};
++    params.struct_size = sizeof(params);
++    params.flags = ROG_DOVI_MAPPER_KEEP_DEVICE;
++    params.input_node = 0;
++    params.output_node = node;
++    core.mOutputNode = node;
++    core.mProfileMask = core.mProfiles(&params);
++    MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Info,
++                "DolbyVisionMapper: core loaded, render node {}:{}, profile "
++                "mask {:#x}",
++                major(static_cast<dev_t>(node)),
++                minor(static_cast<dev_t>(node)), core.mProfileMask);
++    sCore = core;
++    sLoaded = &sCore;
++  });
++  return sLoaded;
++}
++
++rog_dovi_stream_config DolbyVisionCoreConfig(const DolbyVisionConfig& aConfig) {
++  rog_dovi_stream_config config = {};
++  config.version_major = aConfig.mVersionMajor;
++  config.version_minor = aConfig.mVersionMinor;
++  config.profile = aConfig.mProfile;
++  config.level = aConfig.mLevel;
++  config.rpu_present = aConfig.mRpuPresent ? 1 : 0;
++  config.el_present = aConfig.mElPresent ? 1 : 0;
++  config.bl_present = aConfig.mBlPresent ? 1 : 0;
++  config.bl_signal_compatibility_id = aConfig.mBlSignalCompatibilityId;
++  config.md_compression = aConfig.mMdCompression;
++  return config;
++}
++
++// The display-mapped tag of a destination. The tag's values are those of
++// SurfaceDescriptorDMABuf, not the core's enum.
++DMABufDisplayMappedKind DolbyVisionMappedKind(
++    rog_dovi_destination aDestination) {
++  switch (aDestination) {
++    case ROG_DOVI_DESTINATION_DISPLAY_PQ:
++      return DMABufDisplayMappedKind::DisplayPQ;
++    case ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB:
++      return DMABufDisplayMappedKind::StandardSdrSrgb;
++  }
++  return DMABufDisplayMappedKind::None;
++}
++
++// Blocks until a sync file signals. False when aFd is not a pollable fence.
++bool WaitForSyncFile(int aFd) {
++  struct pollfd fence = {};
++  fence.fd = aFd;
++  fence.events = POLLIN;
++  for (;;) {
++    const int ready = poll(&fence, 1, -1);
++    if (ready > 0) {
++      return !(fence.revents & (POLLERR | POLLNVAL));
++    }
++    if (ready < 0 && errno == EINTR) {
++      continue;
++    }
++    return false;
++  }
++}
++
++Atomic<uint64_t> sDolbyVisionNextStreamId(0);
++Atomic<uint64_t> sDolbyVisionNextPictureId(0);
++
++// A mapped picture as the frame's image. It keeps alive, for as long as it
++// lives, the image an unpatched Firefox would have emitted for the picture
++// (whose surface the frame pool and the shared-buffer allocator then do not
++// reuse), the picture's record and the mapper, so the picture can be mapped
++// again (docs/FIREFOX_DOLBY_VISION.md, section 7).
++class DolbyVisionMappedImage final : public layers::DMABUFSurfaceImage {
++ public:
++  DolbyVisionMappedImage(DMABufSurface* aMapped, layers::Image* aSource,
++                         DolbyVisionFrameRecord* aRecord,
++                         DolbyVisionMapper* aMapper)
++      : layers::DMABUFSurfaceImage(aMapped),
++        mSource(aSource),
++        mRecord(aRecord),
++        mMapper(aMapper) {}
++
++ private:
++  const RefPtr<layers::Image> mSource;
++  const RefPtr<DolbyVisionFrameRecord> mRecord;
++  const RefPtr<DolbyVisionMapper> mMapper;
++};
++
++}  // namespace
++
++/* static */
++uint64_t DolbyVisionMapper::DMABufRenderNode() {
++  static uint64_t sNode = 0;
++  static std::once_flag sOnce;
++  std::call_once(sOnce, [] {
++    // The node Firefox's DMABuf device opens (MOZ_DRM_DEVICE, else the
++    // parent's DrmRenderDevice), which VA-API also decodes on.
++    widget::DMABufDeviceLock device;
++    const int fd = device.GetDMABufDevice()->OpenDRMFd();
++    if (fd < 0) {
++      return;
++    }
++    struct stat st = {};
++    if (fstat(fd, &st) == 0 && S_ISCHR(st.st_mode)) {
++      sNode = static_cast<uint64_t>(st.st_rdev);
++    }
++    close(fd);
++  });
++  return sNode;
++}
++
++/* static */
++bool DolbyVisionMapper::HasNoBaseFallback(const DolbyVisionConfig& aConfig) {
++  if (const DolbyVisionCore* core = LoadDolbyVisionCore()) {
++    const rog_dovi_stream_config config = DolbyVisionCoreConfig(aConfig);
++    return core->mNoBaseFallback(&config) != 0;
++  }
++  return aConfig.mProfile == 5;
++}
++
++/* static */
++already_AddRefed<DolbyVisionMapper> DolbyVisionMapper::Create(
++    const DolbyVisionConfig& aConfig, uint64_t aInputNode) {
++  const DolbyVisionCore* core = LoadDolbyVisionCore();
++  if (!core) {
++    return nullptr;
++  }
++  if (aConfig.mProfile >= 32 ||
++      !(core->mProfileMask & (1u << aConfig.mProfile))) {
++    MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Info,
++                "DolbyVisionMapper: the core cannot map profile {} (mask "
++                "{:#x}); no mapping",
++                static_cast<unsigned>(aConfig.mProfile), core->mProfileMask);
++    return nullptr;
++  }
++  // The output is ABGR2101010, offered the modifiers the parent configured
++  // for that format from the compositor's DMABuf feedback or EGL
++  // (gfxVars::DMABufModifiersABGR2101010, which GlobalDMABufFormats reads in
++  // this process). RDD has no Wayland connection of its own. Without them no
++  // modifier is offered and the core declines the output; another format's
++  // list is never borrowed.
++  nsTArray<uint64_t> modifiers;
++  if (widget::DRMFormat* format = widget::GetGlobalDMABufFormats()->GetDRMFormat(
++          GBM_FORMAT_ABGR2101010)) {
++    for (uint64_t modifier : *format->GetModifiers()) {
++      if (modifier != DRM_FORMAT_MOD_INVALID) {
++        modifiers.AppendElement(modifier);
++      }
++    }
++  }
++  if (modifiers.IsEmpty()) {
++    MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
++                "DolbyVisionMapper: no ABGR2101010 modifiers from the parent; "
++                "the core will decline every output");
++  }
++  rog_dovi_mapper_params params = {};
++  params.struct_size = sizeof(params);
++  params.flags = ROG_DOVI_MAPPER_KEEP_DEVICE;
++  params.input_node = aInputNode;
++  params.output_node = core->mOutputNode;
++  rog_dovi_mapper* mapper = core->mMapperNew(&params);
++  if (!mapper) {
++    MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
++                "DolbyVisionMapper: rog_dovi_mapper_new failed; no mapping");
++    return nullptr;
++  }
++  RefPtr<DolbyVisionMapper> result = new DolbyVisionMapper(
++      mapper, DolbyVisionCoreConfig(aConfig), aInputNode,
++      HasNoBaseFallback(aConfig), std::move(modifiers));
++  MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Debug,
++              "DolbyVisionMapper: stream {} profile {} input node {}:{}",
++              result->mStreamId, static_cast<unsigned>(aConfig.mProfile),
++              major(static_cast<dev_t>(aInputNode)),
++              minor(static_cast<dev_t>(aInputNode)));
++  return result.forget();
++}
++
++DolbyVisionMapper::DolbyVisionMapper(rog_dovi_mapper* aCore,
++                                     const rog_dovi_stream_config& aConfig,
++                                     uint64_t aInputNode, bool aNoBaseFallback,
++                                     nsTArray<uint64_t>&& aModifiers)
++    : mCore(aCore),
++      mConfig(aConfig),
++      mInputNode(aInputNode),
++      mStreamId(++sDolbyVisionNextStreamId),
++      mNoBaseFallback(aNoBaseFallback),
++      mModifiers(std::move(aModifiers)) {}
++
++DolbyVisionMapper::~DolbyVisionMapper() {
++  // A mapper exists only over a loaded core.
++  LoadDolbyVisionCore()->mMapperFree(mCore);
++}
++
++void DolbyVisionMapper::Reset() { LoadDolbyVisionCore()->mMapperReset(mCore); }
++
++rog_dovi_picture DolbyVisionMapper::PictureRecord(
++    const DolbyVisionFrameRecord& aRecord) const {
++  rog_dovi_picture record = {};
++  record.struct_size = sizeof(record);
++  record.libavutil_version = aRecord.LibAVUtilVersion();
++  record.rpu = aRecord.Rpu().Elements();
++  record.rpu_size = aRecord.Rpu().Length();
++  record.metadata = aRecord.DoviMetadata().Elements();
++  record.metadata_size = aRecord.DoviMetadata().Length();
++  record.has_config = 1;
++  record.config = mConfig;
++  record.profile = aRecord.StreamProfile();
++  // Firefox decodes no enhancement layer; the core checks this against the
++  // record's disable_residual_flag.
++  record.enhancement = ROG_DOVI_ENHANCEMENT_NOT_REQUIRED;
++  record.width = aRecord.Width();
++  record.height = aRecord.Height();
++  const DolbyVisionFrameRecord::Geometry& geometry = aRecord.GetGeometry();
++  record.has_geometry = 1;
++  record.geometry.coded_width = geometry.mCodedWidth;
++  record.geometry.coded_height = geometry.mCodedHeight;
++  record.geometry.x = geometry.mX;
++  record.geometry.y = geometry.mY;
++  record.geometry.width = geometry.mWidth;
++  record.geometry.height = geometry.mHeight;
++  return record;
++}
++
++rog_dovi_output DolbyVisionMapper::Output(
++    const DolbyVisionFrameRecord& aRecord) const {
++  rog_dovi_output output = {};
++  output.struct_size = sizeof(output);
++  output.kind = ROG_DOVI_OUTPUT_DMABUF;
++  output.width = aRecord.Width();
++  output.height = aRecord.Height();
++  // Full-range sRGB in DRM_FORMAT_ABGR2101010, the format of the DISPLAY_PQ
++  // destination and of Firefox's own HLG-to-PQ conversion
++  // (docs/FIREFOX_DOLBY_VISION.md, section 5.4 item 6).
++  output.drm_fourcc = GBM_FORMAT_ABGR2101010;
++  output.num_modifiers = static_cast<uint32_t>(mModifiers.Length());
++  output.modifiers = mModifiers.IsEmpty() ? nullptr : mModifiers.Elements();
++  for (auto& plane : output.planes) {
++    plane.fd = -1;
++  }
++  return output;
++}
++
++DolbyVisionMapper::Outcome DolbyVisionMapper::Undescribable(
++    const char* aReason) {
++  if (!mLoggedNotDescribable) {
++    mLoggedNotDescribable = true;
++    MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
++                "DolbyVisionMapper: stream {}: {}; not logged again", mStreamId,
++                aReason);
++  }
++  Outcome outcome;
++  if (mNoBaseFallback) {
++    outcome.mResult = Result::Failed;
++    outcome.mError.Assign(aReason);
++  } else {
++    outcome.mResult = Result::Declined;
++  }
++  return outcome;
++}
++
++void DolbyVisionMapper::LogDeclines(uint32_t aDeclines) {
++  const DolbyVisionCore* core = LoadDolbyVisionCore();
++  uint32_t pending = aDeclines & ~mLoggedDeclines;
++  for (uint32_t bit = 1; pending; bit <<= 1) {
++    if (!(pending & bit)) {
++      continue;
++    }
++    pending &= ~bit;
++    mLoggedDeclines |= bit;
++    const char* reason = core->mDeclineReason(bit);
++    MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
++                "DolbyVisionMapper: stream {}: picture declined: {}; not "
++                "logged again",
++                mStreamId, reason ? reason : "unnamed reason");
++  }
++}
++
++DolbyVisionMapper::Outcome DolbyVisionMapper::Finish(
++    int aResult, const char* aError, rog_dovi_output& aOutput,
++    DolbyVisionFrameRecord& aRecord, layers::Image* aSource) {
++  const DolbyVisionCore* core = LoadDolbyVisionCore();
++  // The caller owns every returned fd; planes may share one.
++  RefPtr<gfx::FileHandleWrapper> handles[4];
++  for (size_t i = 0; i < 4; i++) {
++    const int fd = aOutput.planes[i].fd;
++    if (fd < 0) {
++      continue;
++    }
++    for (size_t j = 0; j < i; j++) {
++      if (aOutput.planes[j].fd == fd) {
++        handles[i] = handles[j];
++        break;
++      }
++    }
++    if (!handles[i]) {
++      handles[i] = new gfx::FileHandleWrapper(UniqueFileHandle(fd));
++    }
++  }
++
++  Outcome outcome;
++  if (aResult == 1) {
++    const uint32_t planes = aOutput.num_planes;
++    AutoTArray<RefPtr<gfx::FileHandleWrapper>, 4> fds;
++    AutoTArray<uint32_t, 4> offsets;
++    AutoTArray<uint32_t, 4> strides;
++    for (uint32_t i = 0; i < planes && i < 4; i++) {
++      fds.AppendElement(handles[i]);
++      offsets.AppendElement(aOutput.planes[i].offset);
++      strides.AppendElement(aOutput.planes[i].pitch);
++    }
++    RefPtr<DMABufSurfaceRGBA> surface;
++    if (planes >= 1 && planes <= 4) {
++      surface = DMABufSurfaceRGBA::ImportDMABufSurface(
++          static_cast<int32_t>(aOutput.drm_fourcc), aOutput.modifier,
++          static_cast<int>(aOutput.width), static_cast<int>(aOutput.height),
++          fds, offsets, strides);
++    }
++    if (!surface) {
++      outcome.mError.AssignLiteral(
++          "the mapped picture could not be wrapped as a DMABuf surface");
++      MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
++                  "DolbyVisionMapper: stream {}: {} ({} planes)", mStreamId,
++                  outcome.mError.get(), planes);
++      return outcome;
++    }
++    surface->SetDisplayMapped(
++        DolbyVisionMappedKind(ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB),
++        /* aTargetGeneration */ 0, mStreamId, ++sDolbyVisionNextPictureId);
++    outcome.mImage =
++        new DolbyVisionMappedImage(surface, aSource, &aRecord, this);
++    outcome.mResult = Result::Mapped;
++    return outcome;
++  }
++
++  if (aResult == 0) {
++    LogDeclines(core->mLastDecline(mCore));
++    if (!mNoBaseFallback) {
++      outcome.mResult = Result::Declined;
++      return outcome;
++    }
++    outcome.mError.AssignLiteral(
++        "the mapping core declined a picture of a stream without a base");
++    return outcome;
++  }
++
++  outcome.mError.Assign(aError ? aError : "Dolby Vision mapping failed");
++  MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
++              "DolbyVisionMapper: stream {}: mapping failed (class {}): {}",
++              mStreamId, core->mLastFailure(mCore), outcome.mError.get());
++  return outcome;
++}
++
++DolbyVisionMapper::Outcome DolbyVisionMapper::MapPlanes(
++    const rog_dovi_planes& aPicture, DolbyVisionFrameRecord& aRecord,
++    layers::Image* aSource) {
++  const rog_dovi_picture record = PictureRecord(aRecord);
++  rog_dovi_output output = Output(aRecord);
++  const char* error = nullptr;
++  const int result = LoadDolbyVisionCore()->mMapPlanes(
++      mCore, &aPicture, /* enhancement */ nullptr, &record,
++      ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB, /* target */ nullptr, &output,
++      /* flags */ 0, &error);
++  return Finish(result, error, output, aRecord, aSource);
++}
++
++/* static */
++void DolbyVisionMapper::DescribeVADescriptor(
++    const VADRMPRIMESurfaceDescriptor& aDesc, DMABufInput& aInput) {
++  aInput.mUndescribable = DescribeVAPlanes(aDesc, aInput.mPicture);
++}
++
++/* static */
++const char* DolbyVisionMapper::DescribeVAPlanes(
++    const VADRMPRIMESurfaceDescriptor& aDesc, rog_dovi_dmabuf& aPicture) {
++  for (auto& plane : aPicture.planes) {
++    plane.fd = -1;
++    plane.offset = 0;
++    plane.pitch = 0;
++  }
++  aPicture.num_planes = 0;
++  // vaExportSurfaceHandle reports the VA fourcc; the core takes DRM
++  // fourccs. Any other layout is left to the core, which names it.
++  uint32_t fourcc = 0;
++  switch (aDesc.fourcc) {
++    case VA_FOURCC_NV12:
++      fourcc = GBM_FORMAT_NV12;
++      break;
++    case VA_FOURCC_P010:
++      fourcc = GBM_FORMAT_P010;
++      break;
++    default:
++      break;
++  }
++  if (aDesc.num_layers > 4 || aDesc.num_objects > 4) {
++    return "the picture's VA-API export has too many layers or objects";
++  }
++  // Separate layers of one plane each, or one composed layer: the planes in
++  // order, each in its object.
++  uint32_t planes = 0;
++  uint64_t modifier = 0;
++  for (uint32_t layer = 0; layer < aDesc.num_layers; layer++) {
++    if (aDesc.layers[layer].num_planes > 4) {
++      return "the picture's VA-API export has too many planes";
++    }
++    for (uint32_t i = 0; i < aDesc.layers[layer].num_planes; i++) {
++      const uint32_t object = aDesc.layers[layer].object_index[i];
++      if (planes == 4 || object >= aDesc.num_objects) {
++        return "the picture's VA-API export is malformed";
++      }
++      const uint64_t objectModifier =
++          aDesc.objects[object].drm_format_modifier;
++      // rog_dovi_dmabuf carries one modifier for the picture.
++      if (planes && objectModifier != modifier) {
++        return "the picture's planes have different modifiers";
++      }
++      modifier = objectModifier;
++      aPicture.planes[planes].fd = aDesc.objects[object].fd;
++      aPicture.planes[planes].offset = aDesc.layers[layer].offset[i];
++      aPicture.planes[planes].pitch = aDesc.layers[layer].pitch[i];
++      planes++;
++    }
++  }
++  if (!planes) {
++    return "the picture's VA-API export has no planes";
++  }
++  aPicture.drm_fourcc = fourcc;
++  aPicture.modifier = modifier;
++  aPicture.num_planes = planes;
++  return nullptr;
++}
++
++DolbyVisionMapper::Outcome DolbyVisionMapper::MapDMABuf(
++    const DMABufInput& aInput, DolbyVisionFrameRecord& aRecord,
++    layers::Image* aSource) {
++  if (aInput.mUndescribable) {
++    return Undescribable(aInput.mUndescribable);
++  }
++  // The core imports the picture as it is when called, so its producer must
++  // have finished.
++  if (aInput.mAcquireFence && !WaitForSyncFile(aInput.mAcquireFence.get())) {
++    return Undescribable(
++        "the picture's completion fence could not be waited on");
++  }
++  rog_dovi_dmabuf picture = aInput.mPicture;
++  picture.struct_size = sizeof(picture);
++  const rog_dovi_picture record = PictureRecord(aRecord);
++  rog_dovi_output output = Output(aRecord);
++  const char* error = nullptr;
++  const int result = LoadDolbyVisionCore()->mMapDMABuf(
++      mCore, &picture, /* enhancement */ nullptr, &record,
++      ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB, /* target */ nullptr, &output,
++      /* flags */ 0, &error);
++  return Finish(result, error, output, aRecord, aSource);
++}
++
++}  // namespace mozilla
+--- /dev/null
++++ b/dom/media/platforms/ffmpeg/DolbyVisionMapper.h
+@@ -0,0 +1,162 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef DOM_MEDIA_PLATFORMS_FFMPEG_DOLBYVISIONMAPPER_H_
++#define DOM_MEDIA_PLATFORMS_FFMPEG_DOLBYVISIONMAPPER_H_
++
++#include <stdint.h>
++
++// The ABI of librog-dovi-map, from its development package
++// (librog-dovi-map-dev). Firefox loads the library at run time and uses only
++// the header's types and constants; the qualification and mapping rules stay
++// in the library.
++#include <rog-dovi-map-1/rog-dovi-map.h>
++
++#include "DolbyVisionFrameRecord.h"
++#include "ImageContainer.h"
++#include "MediaInfo.h"
++#include "mozilla/AlreadyAddRefed.h"
++#include "mozilla/RefPtr.h"
++#include "mozilla/UniquePtrExtensions.h"
++#include "mozilla/widget/va_drmcommon.h"
++#include "nsISupportsImpl.h"
++#include "nsString.h"
++#include "nsTArray.h"
++
++namespace mozilla {
++
++// The Dolby Vision mapper of one FFmpeg video decoder in the RDD process
++// (docs/FIREFOX_DOLBY_VISION.md, section 5.4 of the ROG HDR project). It hands
++// each decoded picture and its own DolbyVisionFrameRecord to the project's
++// mapping core, librog-dovi-map.so.1, and turns a mapped picture into a
++// DMABuf RGB image tagged as display-mapped.
++//
++// The library is loaded once per process, its ABI checked and its profile
++// mask established once, with the Vulkan device kept for the process
++// lifetime. An absent library, a different ABI, an unknown render node or a
++// profile the core cannot map means no mapper.
++//
++// A mapper is used on its decoder's task queue only. It is reference
++// counted because the images it produced keep it, and their source picture
++// and record, alive after the decoder has gone.
++//
++// This slice maps to the standard SDR destination only: a stream has no
++// display target until the parent reports one (section 6.3, bootstrap).
++class DolbyVisionMapper final {
++ public:
++  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(DolbyVisionMapper)
++
++  // The render node (st_rdev) of Firefox's DMABuf device in this process: the
++  // node VA-API decodes on and Firefox allocates DMABuf surfaces on. 0 when
++  // unknown.
++  static uint64_t DMABufRenderNode();
++
++  // True when a stream of aConfig has no ordinary base picture (Profile 5).
++  // The mapping core answers when it is installed. Without it, the stream's
++  // own profile is the only fact available and Profile 5 is taken to have no
++  // base, so its base layer is never shown.
++  static bool HasNoBaseFallback(const DolbyVisionConfig& aConfig);
++
++  // The mapper of one stream, or null when the core is not installed or not
++  // usable, or cannot map aConfig's profile. aInputNode is the render node of
++  // the GPU that produces the stream's DMABuf pictures, or 0 when the
++  // pictures are in host memory. The output node is DMABufRenderNode().
++  static already_AddRefed<DolbyVisionMapper> Create(
++      const DolbyVisionConfig& aConfig, uint64_t aInputNode);
++
++  enum class Result {
++    // mImage is the mapped picture.
++    Mapped,
++    // The core declined the picture (Profile 8): present the ordinary one.
++    Declined,
++    // The picture cannot be shown: a core failure, or anything but a mapped
++    // picture for a stream without a base (Profile 5).
++    Failed,
++  };
++  struct Outcome {
++    Result mResult = Result::Failed;
++    RefPtr<layers::Image> mImage;
++    nsCString mError;
++  };
++
++  // A VA-API or Vulkan picture as the decoder itself exported it, never a
++  // copy the frame pool may have made for its own use.
++  struct DMABufInput {
++    // Visible size, colour fields, ROG_DOVI_PICTURE_* flags, fourcc,
++    // modifier and planes.
++    rog_dovi_dmabuf mPicture = {};
++    // Duplicates of the export's fds that mPicture's planes refer to, when
++    // the export does not outlive the call (Vulkan); empty when it does.
++    AutoTArray<UniqueFileHandle, 4> mFds;
++    // A sync file the producer signals when the picture is complete (a
++    // Vulkan copy), or none when it already is.
++    UniqueFileHandle mAcquireFence;
++    // Why the picture could not be described, or nullptr.
++    const char* mUndescribable = nullptr;
++  };
++
++  // Describes the decoder's VA-API export of the picture, which
++  // vaSyncSurface() has completed, into aInput. The fds stay owned by aDesc,
++  // which outlives the mapping call.
++  static void DescribeVADescriptor(const VADRMPRIMESurfaceDescriptor& aDesc,
++                                   DMABufInput& aInput);
++
++  // Maps a VA-API or Vulkan picture. aSource is the image an unpatched
++  // Firefox emits for this picture; the mapped image keeps it and aRecord
++  // alive for as long as it lives.
++  Outcome MapDMABuf(const DMABufInput& aInput, DolbyVisionFrameRecord& aRecord,
++                    layers::Image* aSource);
++  // Maps a software picture in host memory; see MapDMABuf for aSource.
++  Outcome MapPlanes(const rog_dovi_planes& aPicture,
++                    DolbyVisionFrameRecord& aRecord, layers::Image* aSource);
++  // The outcome for a picture that cannot be described to the core: the
++  // ordinary picture for Profile 8, a failure for Profile 5. aReason is
++  // logged once per stream.
++  Outcome Undescribable(const char* aReason);
++
++  // Flush and seek: resets the core's per-stream state.
++  void Reset();
++
++  // The stream's identifier, unique in this process.
++  uint64_t StreamId() const { return mStreamId; }
++  uint64_t InputNode() const { return mInputNode; }
++  bool NoBaseFallback() const { return mNoBaseFallback; }
++
++ private:
++  DolbyVisionMapper(rog_dovi_mapper* aCore,
++                    const rog_dovi_stream_config& aConfig, uint64_t aInputNode,
++                    bool aNoBaseFallback, nsTArray<uint64_t>&& aModifiers);
++  ~DolbyVisionMapper();
++
++  // DescribeVADescriptor's planes; returns why they cannot be described, or
++  // nullptr.
++  static const char* DescribeVAPlanes(const VADRMPRIMESurfaceDescriptor& aDesc,
++                                      rog_dovi_dmabuf& aPicture);
++  rog_dovi_picture PictureRecord(const DolbyVisionFrameRecord& aRecord) const;
++  rog_dovi_output Output(const DolbyVisionFrameRecord& aRecord) const;
++  // The outcome of one core call that filled aOutput.
++  Outcome Finish(int aResult, const char* aError, rog_dovi_output& aOutput,
++                 DolbyVisionFrameRecord& aRecord, layers::Image* aSource);
++  void LogDeclines(uint32_t aDeclines);
++
++  rog_dovi_mapper* const mCore;
++  const rog_dovi_stream_config mConfig;
++  const uint64_t mInputNode;
++  const uint64_t mStreamId;
++  const bool mNoBaseFallback;
++  // Modifiers offered for the ABGR2101010 output: the parent's, from
++  // gfxVars::DMABufModifiersABGR2101010. Empty when the parent has none; the
++  // core then declines the output.
++  const nsTArray<uint64_t> mModifiers;
++  // Decline reasons and not-describable pictures already logged for this
++  // stream.
++  uint32_t mLoggedDeclines = 0;
++  bool mLoggedNotDescribable = false;
++};
++
++}  // namespace mozilla
++
++#endif  // DOM_MEDIA_PLATFORMS_FFMPEG_DOLBYVISIONMAPPER_H_
+--- a/dom/media/platforms/ffmpeg/FFmpegVideoDecoder.cpp
++++ b/dom/media/platforms/ffmpeg/FFmpegVideoDecoder.cpp
+@@ -30,6 +30,9 @@
+ #ifdef XP_UNIX
+ #  include <unistd.h>
+ #endif
++#ifdef FFMPEG_DOLBY_VISION_MAPPER
++#  include <sys/sysmacros.h>
++#endif
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -1110,6 +1113,12 @@ RefPtr<MediaDataDecoder::InitPromise> FFmpegVideoDecoder<LIBAV_VER>::Init() {
+              IsHardwareAccelerated());
+   // We've finished the HW decoder initialization in the ctor.
+   if (IsHardwareAccelerated()) {
++#ifdef FFMPEG_DOLBY_VISION_MAPPER
++    MediaResult doviResult = InitDolbyVisionMapper();
++    if (NS_FAILED(doviResult)) {
++      return InitPromise::CreateAndReject(doviResult, __func__);
++    }
++#endif
+     return InitPromise::CreateAndResolve(TrackInfo::kVideoTrack, __func__);
+   }
+ #ifdef FFMPEG_DOLBY_VISION
+@@ -1124,6 +1133,12 @@ RefPtr<MediaDataDecoder::InitPromise> FFmpegVideoDecoder<LIBAV_VER>::Init() {
+   if (NS_FAILED(rv)) {
+     return InitPromise::CreateAndReject(rv, __func__);
+   }
++#ifdef FFMPEG_DOLBY_VISION_MAPPER
++  rv = InitDolbyVisionMapper();
++  if (NS_FAILED(rv)) {
++    return InitPromise::CreateAndReject(rv, __func__);
++  }
++#endif
+   m8BitOutput = m8BitOutput && ShouldEnable8BitConversion(mCodecContext->codec);
+   if (m8BitOutput) {
+     FFMPEG_LOG("Enable 8-bit output for {}", mCodecContext->codec->name);
+@@ -1847,6 +1862,295 @@ bool FFmpegVideoDecoder<LIBAV_VER>::HEVCDecoderHasDolbyVisionStrictOption(
+ }
+ #endif
+ 
++#ifdef FFMPEG_DOLBY_VISION_MAPPER
++#  ifdef MOZ_USE_HWDECODE_VULKAN
++// The render node of the GPU a Vulkan decoder runs on, or 0 when its driver
++// does not report one (VK_EXT_physical_device_drm).
++static uint64_t VulkanDecoderRenderNode(AVBufferRef* aDeviceContext) {
++  auto* devCtx = (AVHWDeviceContext*)aDeviceContext->data;
++  auto* vkCtx = (AVVulkanDeviceContext*)devCtx->hwctx;
++  auto getProperties2 =
++      (PFN_vkGetPhysicalDeviceProperties2)vkCtx->get_proc_addr(
++          vkCtx->inst, "vkGetPhysicalDeviceProperties2");
++  if (!getProperties2) {
++    return 0;
++  }
++  VkPhysicalDeviceDrmPropertiesEXT drmProps = {};
++  drmProps.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT;
++  VkPhysicalDeviceProperties2 props2 = {};
++  props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
++  props2.pNext = &drmProps;
++  getProperties2(vkCtx->phys_dev, &props2);
++  if (!drmProps.hasRender) {
++    return 0;
++  }
++  return static_cast<uint64_t>(
++      makedev(static_cast<unsigned int>(drmProps.renderMajor),
++              static_cast<unsigned int>(drmProps.renderMinor)));
++}
++#  endif
++
++MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitDolbyVisionMapper() {
++  mDolbyVisionMapper = nullptr;
++  mDolbyVisionNoBaseFallback = false;
++  if (!mInfo.mDolbyVisionConfig || mCodecID != AV_CODEC_ID_HEVC) {
++    return NS_OK;
++  }
++  const DolbyVisionConfig& config = *mInfo.mDolbyVisionConfig;
++  mDolbyVisionNoBaseFallback = DolbyVisionMapper::HasNoBaseFallback(config);
++  // The GPU that produces the pictures. VA-API decodes on Firefox's DMABuf
++  // device, a Vulkan decoder reports its own node, and software pictures are
++  // in host memory (no input node: the core renders on the output node).
++  // V4L2 pictures have no mapper input.
++  uint64_t inputNode = 0;
++  bool hasInput = true;
++#  ifdef MOZ_USE_HWDECODE
++  if (IsHardwareAccelerated()) {
++#    ifdef MOZ_USE_HWDECODE_VULKAN
++    if (mVulkanDeviceContext) {
++      inputNode = VulkanDecoderRenderNode(mVulkanDeviceContext);
++    }
++#    endif
++    if (!mVulkanDeviceContext && mVAAPIDeviceContext) {
++      inputNode = DolbyVisionMapper::DMABufRenderNode();
++    }
++    hasInput = inputNode != 0;
++  }
++#  endif
++  if (hasInput) {
++    mDolbyVisionMapper = DolbyVisionMapper::Create(config, inputNode);
++  }
++  const char* state = mDolbyVisionMapper ? "mapped through librog-dovi-map"
++                      : hasInput ? "no usable mapping core for this profile"
++                                 : "no mapper input on this route";
++  FFMPEG_LOG("  Dolby Vision profile {}: {}, {}",
++             static_cast<unsigned>(config.mProfile), state,
++             mDolbyVisionNoBaseFallback ? "no base fallback" : "base fallback");
++  // Known before any picture: a stream without a base that this decoder can
++  // never map would otherwise fail at every picture and be retried.
++  if (!mDolbyVisionMapper && mDolbyVisionNoBaseFallback) {
++    return MediaResult(
++        NS_ERROR_DOM_MEDIA_FATAL_ERR,
++        RESULT_DETAIL("Dolby Vision stream without a base cannot be shown: %s",
++                      state));
++  }
++  return NS_OK;
++}
++
++uint32_t FFmpegVideoDecoder<LIBAV_VER>::DolbyVisionPictureFlags() const {
++  uint32_t flags = 0;
++  if (mFrame->flags & AV_FRAME_FLAG_INTERLACED) {
++    flags |= ROG_DOVI_PICTURE_INTERLACED;
++  }
++  if (mFrame->flags & AV_FRAME_FLAG_CORRUPT) {
++    flags |= ROG_DOVI_PICTURE_CORRUPTED;
++  }
++  return flags;
++}
++
++bool FFmpegVideoDecoder<LIBAV_VER>::TakeDolbyVisionPictureToMap(
++    RefPtr<DolbyVisionFrameRecord>& aRecord, MediaResult& aResult) {
++  aRecord = TakeFrameDolbyVisionRecord();
++  aResult = NS_OK;
++  if (!mInfo.mDolbyVisionConfig) {
++    return false;
++  }
++  if (aRecord && mDolbyVisionMapper) {
++    return true;
++  }
++  // A picture that is not mapped is shown as an unpatched Firefox shows it,
++  // unless the stream has no base picture: a Profile 5 base layer is never
++  // shown.
++  if (mDolbyVisionNoBaseFallback) {
++    aResult = MediaResult(
++        NS_ERROR_DOM_MEDIA_DECODE_ERR,
++        RESULT_DETAIL("Dolby Vision picture without a base cannot be mapped: "
++                      "%s",
++                      mDolbyVisionMapper ? "it has no record"
++                                         : "no mapper for this stream"));
++  }
++  return false;
++}
++
++MediaResult FFmpegVideoDecoder<LIBAV_VER>::ApplyDolbyVisionOutcome(
++    RefPtr<VideoData>& aData, DolbyVisionMapper::Outcome&& aOutcome) {
++  switch (aOutcome.mResult) {
++    case DolbyVisionMapper::Result::Mapped: {
++      RefPtr<VideoData> mapped = VideoData::CreateFromImage(
++          aData->mDisplay, aData->mOffset, aData->mTime, aData->mDuration,
++          aOutcome.mImage, aData->mKeyframe, aData->mTimecode);
++      if (!mapped) {
++        return MediaResult(
++            NS_ERROR_DOM_MEDIA_DECODE_ERR,
++            RESULT_DETAIL("Dolby Vision image allocation error"));
++      }
++      aData = std::move(mapped);
++      return NS_OK;
++    }
++    case DolbyVisionMapper::Result::Declined:
++      return NS_OK;
++    case DolbyVisionMapper::Result::Failed:
++      break;
++  }
++  return MediaResult(NS_ERROR_DOM_MEDIA_DECODE_ERR,
++                     RESULT_DETAIL("Dolby Vision mapping failed: %s",
++                                   aOutcome.mError.get()));
++}
++
++// The core's host layout for an FFmpeg software picture format; any other
++// format is left to the core, which names it.
++static uint32_t DolbyVisionHostFormat(int aFormat) {
++  switch (aFormat) {
++    case AV_PIX_FMT_NV12:
++      return ROG_DOVI_FORMAT_NV12;
++    case AV_PIX_FMT_P010LE:
++      return ROG_DOVI_FORMAT_P010LE;
++    case AV_PIX_FMT_YUV420P:
++      return ROG_DOVI_FORMAT_YUV420P;
++    case AV_PIX_FMT_YUV420P10LE:
++      return ROG_DOVI_FORMAT_YUV420P10LE;
++    default:
++      return ROG_DOVI_FORMAT_NONE;
++  }
++}
++
++MediaResult FFmpegVideoDecoder<LIBAV_VER>::MapDolbyVisionHostPicture(
++    RefPtr<VideoData>& aData) {
++  RefPtr<DolbyVisionFrameRecord> record;
++  MediaResult rv = NS_OK;
++  if (!TakeDolbyVisionPictureToMap(record, rv)) {
++    return rv;
++  }
++  // The record matched this picture with no crop left on it, so the storage
++  // is the visible picture.
++  rog_dovi_planes picture = {};
++  picture.struct_size = sizeof(picture);
++  picture.format = DolbyVisionHostFormat(mFrame->format);
++  picture.storage_width = static_cast<uint32_t>(mFrame->width);
++  picture.storage_height = static_cast<uint32_t>(mFrame->height);
++  picture.width = static_cast<uint32_t>(mFrame->width);
++  picture.height = static_cast<uint32_t>(mFrame->height);
++  for (size_t i = 0; i < 4; i++) {
++    picture.data[i] = mFrame->data[i];
++    picture.stride[i] = mFrame->linesize[i];
++  }
++  picture.color_range = mFrame->color_range;
++  picture.colorspace = mFrame->colorspace;
++  picture.color_primaries = mFrame->color_primaries;
++  picture.color_trc = mFrame->color_trc;
++  picture.chroma_location = mFrame->chroma_location;
++  picture.sar_num = mFrame->sample_aspect_ratio.num;
++  picture.sar_den = mFrame->sample_aspect_ratio.den;
++  picture.flags = DolbyVisionPictureFlags();
++  return ApplyDolbyVisionOutcome(
++      aData, mDolbyVisionMapper->MapPlanes(picture, *record, aData->mImage));
++}
++
++#  ifdef MOZ_USE_HWDECODE
++MediaResult FFmpegVideoDecoder<LIBAV_VER>::MapDolbyVisionDMABufPicture(
++    RefPtr<VideoData>& aData, DolbyVisionMapper::DMABufInput* aInput) {
++  RefPtr<DolbyVisionFrameRecord> record;
++  MediaResult rv = NS_OK;
++  if (!TakeDolbyVisionPictureToMap(record, rv)) {
++    return rv;
++  }
++  if (!aInput) {
++    // InitDolbyVisionMapper() creates no mapper for a route without input,
++    // so this is not reached; keep the Profile 5 rule anyway.
++    if (mDolbyVisionNoBaseFallback) {
++      return MediaResult(
++          NS_ERROR_DOM_MEDIA_DECODE_ERR,
++          RESULT_DETAIL("Dolby Vision picture without a base on a route "
++                        "without mapper input"));
++    }
++    return NS_OK;
++  }
++  // The visible size and colour of the picture; the export gave the planes.
++  rog_dovi_dmabuf& picture = aInput->mPicture;
++  picture.struct_size = sizeof(picture);
++  picture.width = static_cast<uint32_t>(mFrame->width);
++  picture.height = static_cast<uint32_t>(mFrame->height);
++  picture.flags = DolbyVisionPictureFlags();
++  picture.color_range = mFrame->color_range;
++  picture.colorspace = mFrame->colorspace;
++  picture.color_primaries = mFrame->color_primaries;
++  picture.color_trc = mFrame->color_trc;
++  picture.chroma_location = mFrame->chroma_location;
++  return ApplyDolbyVisionOutcome(
++      aData, mDolbyVisionMapper->MapDMABuf(*aInput, *record, aData->mImage));
++}
++
++#    ifdef MOZ_USE_HWDECODE_VULKAN
++// Describes a Vulkan decoder's own DRM export of the picture into aInput,
++// duplicating its object fds: the export is freed before the picture is
++// mapped. One layer holding every plane (both Vulkan routes export that) gives
++// the picture's DRM fourcc; separate layers have none and are left to the
++// core, which names the format.
++static void DescribeDolbyVisionDRMDescriptor(
++    const AVDRMFrameDescriptor& aDesc, DolbyVisionMapper::DMABufInput& aInput) {
++  rog_dovi_dmabuf& picture = aInput.mPicture;
++  for (auto& plane : picture.planes) {
++    plane.fd = -1;
++    plane.offset = 0;
++    plane.pitch = 0;
++  }
++  picture.num_planes = 0;
++  if (aDesc.nb_objects < 1 || aDesc.nb_objects > 4 || aDesc.nb_layers < 1 ||
++      aDesc.nb_layers > 4) {
++    aInput.mUndescribable = "the picture's DRM export is malformed";
++    return;
++  }
++  for (int object = 0; object < aDesc.nb_objects; object++) {
++    UniqueFileHandle fd(dup(aDesc.objects[object].fd));
++    if (!fd) {
++      aInput.mUndescribable = "the picture's DRM export could not be kept";
++      return;
++    }
++    aInput.mFds.AppendElement(std::move(fd));
++  }
++  uint32_t planes = 0;
++  uint64_t modifier = 0;
++  for (int layer = 0; layer < aDesc.nb_layers; layer++) {
++    if (aDesc.layers[layer].nb_planes < 0 ||
++        aDesc.layers[layer].nb_planes > 4) {
++      aInput.mUndescribable = "the picture's DRM export is malformed";
++      return;
++    }
++    for (int i = 0; i < aDesc.layers[layer].nb_planes; i++) {
++      const int object = aDesc.layers[layer].planes[i].object_index;
++      if (planes == 4 || object < 0 || object >= aDesc.nb_objects ||
++          aDesc.layers[layer].planes[i].offset < 0 ||
++          aDesc.layers[layer].planes[i].pitch <= 0) {
++        aInput.mUndescribable = "the picture's DRM export is malformed";
++        return;
++      }
++      // rog_dovi_dmabuf carries one modifier for the picture.
++      const uint64_t objectModifier = aDesc.objects[object].format_modifier;
++      if (planes && objectModifier != modifier) {
++        aInput.mUndescribable = "the picture's planes have different modifiers";
++        return;
++      }
++      modifier = objectModifier;
++      picture.planes[planes].fd = aInput.mFds[object].get();
++      picture.planes[planes].offset =
++          static_cast<uint32_t>(aDesc.layers[layer].planes[i].offset);
++      picture.planes[planes].pitch =
++          static_cast<uint32_t>(aDesc.layers[layer].planes[i].pitch);
++      planes++;
++    }
++  }
++  if (!planes) {
++    aInput.mUndescribable = "the picture's DRM export has no planes";
++    return;
++  }
++  picture.drm_fourcc = aDesc.nb_layers == 1 ? aDesc.layers[0].format : 0;
++  picture.modifier = modifier;
++  picture.num_planes = planes;
++}
++#    endif
++#  endif
++#endif
++
+ nsCString FFmpegVideoDecoder<LIBAV_VER>::GetCodecName() const {
+ #if LIBAVCODEC_VERSION_MAJOR > 53
+   return nsCString(mLib->avcodec_descriptor_get(mCodecID)->name);
+@@ -2445,11 +2749,6 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImage(
+   b.mYUVColorSpace = GetFrameColorSpace();
+   b.mColorPrimaries = GetFrameColorPrimaries();
+   b.mColorRange = GetFrameColorRange();
+-#ifdef FFMPEG_DOLBY_VISION
+-  // This picture's Dolby Vision record, or null. Patch 0005 maps the picture
+-  // with it here; until then the record is dropped with the picture.
+-  RefPtr<DolbyVisionFrameRecord> doviRecord = TakeFrameDolbyVisionRecord();
+-#endif
+ 
+   RefPtr<VideoData> v;
+ #ifdef CUSTOMIZED_BUFFER_ALLOCATION
+@@ -2501,6 +2800,14 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImage(
+     v = r.unwrap();
+   }
+   MOZ_ASSERT(v);
++#ifdef FFMPEG_DOLBY_VISION_MAPPER
++  // v is what an unpatched Firefox emits; a mapped picture replaces it and
++  // keeps v's image (the shared buffer or the copy) alive.
++  MediaResult doviResult = MapDolbyVisionHostPicture(v);
++  if (NS_FAILED(doviResult)) {
++    return doviResult;
++  }
++#endif
+   aResults.AppendElement(std::move(v));
+   return NS_OK;
+ }
+@@ -2563,11 +2870,6 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageVAAPI(
+   if (mInfo.mHDRMetadata) {
+     surface->SetHDRMetadata(mInfo.mHDRMetadata.value());
+   }
+-#  ifdef FFMPEG_DOLBY_VISION
+-  // This picture's Dolby Vision record, or null. Patch 0005 maps the picture
+-  // with it here; until then the record is dropped with the picture.
+-  RefPtr<DolbyVisionFrameRecord> doviRecord = TakeFrameDolbyVisionRecord();
+-#  endif
+ 
+   FFMPEG_LOG(
+       "VA-API frame pts={} dts={} duration={} color space {}/{} transfer {}",
+@@ -2586,6 +2888,22 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageVAAPI(
+     return MediaResult(NS_ERROR_DOM_MEDIA_DECODE_ERR,
+                        RESULT_DETAIL("VAAPI image allocation error"));
+   }
++#  ifdef FFMPEG_DOLBY_VISION_MAPPER
++  // vp is what an unpatched Firefox emits; a mapped picture replaces it and
++  // keeps vp's DMABUFSurfaceImage, and so the VA surface, alive. The mapper
++  // reads the decoder's own export (vaDesc, synced and open until this
++  // function returns), never a copy the frame pool may have made.
++  if (mInfo.mDolbyVisionConfig) {
++    DolbyVisionMapper::DMABufInput doviInput;
++    if (WantsDolbyVisionInput()) {
++      DolbyVisionMapper::DescribeVADescriptor(vaDesc, doviInput);
++    }
++    MediaResult doviResult = MapDolbyVisionDMABufPicture(vp, &doviInput);
++    if (NS_FAILED(doviResult)) {
++      return doviResult;
++    }
++  }
++#  endif
+ 
+   aResults.AppendElement(std::move(vp));
+   return NS_OK;
+@@ -2754,6 +3072,31 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageVulkan(
+              desc->nb_objects, desc->nb_layers,
+              directExport ? "direct export" : "copy");
+ 
++#    ifdef FFMPEG_DOLBY_VISION_MAPPER
++  // The mapper reads this export of the decoder's own, never a copy the
++  // frame pool may make, so it is described here, before the direct export
++  // is freed. A Firefox copy completes on its copy-done semaphore; a sync
++  // file is waited on, an opaque semaphore cannot be.
++  DolbyVisionMapper::DMABufInput doviInput;
++  if (WantsDolbyVisionInput()) {
++    DescribeDolbyVisionDRMDescriptor(*desc, doviInput);
++    if (!directExport && vulkanCopyBufIdx >= 0 &&
++        mVulkanDecoder.mCopyDoneSemFd[vulkanCopyBufIdx] >= 0) {
++      if (mVulkanDecoder.mSemHandleType ==
++          VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT) {
++        doviInput.mAcquireFence =
++            UniqueFileHandle(dup(mVulkanDecoder.mCopyDoneSemFd[vulkanCopyBufIdx]));
++        if (!doviInput.mAcquireFence && !doviInput.mUndescribable) {
++          doviInput.mUndescribable = "the copy's semaphore could not be kept";
++        }
++      } else if (!doviInput.mUndescribable) {
++        doviInput.mUndescribable =
++            "the copy completes on an opaque semaphore";
++      }
++    }
++  }
++#    endif
++
+   frameForPool->format = AV_PIX_FMT_DRM_PRIME;
+   frameForPool->width = static_cast<int>(width);
+   frameForPool->height = static_cast<int>(height);
+@@ -2794,11 +3137,6 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageVulkan(
+   if (mInfo.mHDRMetadata) {
+     surface->SetHDRMetadata(mInfo.mHDRMetadata.value());
+   }
+-#    ifdef FFMPEG_DOLBY_VISION
+-  // This picture's Dolby Vision record, or null. Patch 0005 maps the picture
+-  // with it here; until then the record is dropped with the picture.
+-  RefPtr<DolbyVisionFrameRecord> doviRecord = TakeFrameDolbyVisionRecord();
+-#    endif
+ 
+   RefPtr<VideoData> vp = VideoData::CreateFromImage(
+       mInfo.mDisplay, aOffset, TimeUnit::FromMicroseconds(aPts),
+@@ -2810,6 +3148,15 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageVulkan(
+     return MediaResult(NS_ERROR_DOM_MEDIA_DECODE_ERR,
+                        RESULT_DETAIL("Vulkan image allocation error"));
+   }
++#    ifdef FFMPEG_DOLBY_VISION_MAPPER
++  // As for VA-API: the mapped picture keeps vp's image alive.
++  if (mInfo.mDolbyVisionConfig) {
++    MediaResult doviResult = MapDolbyVisionDMABufPicture(vp, &doviInput);
++    if (NS_FAILED(doviResult)) {
++      return doviResult;
++    }
++  }
++#    endif
+ 
+   aResults.AppendElement(std::move(vp));
+   return NS_OK;
+@@ -2859,6 +3206,14 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageV4L2(
+     return MediaResult(NS_ERROR_DOM_MEDIA_DECODE_ERR,
+                        RESULT_DETAIL("V4L2 image creation error"));
+   }
++#  ifdef FFMPEG_DOLBY_VISION_MAPPER
++  // The mapper has no V4L2 input: Profile 8 is shown as it is, Profile 5
++  // fails.
++  MediaResult doviResult = MapDolbyVisionDMABufPicture(vp, nullptr);
++  if (NS_FAILED(doviResult)) {
++    return doviResult;
++  }
++#  endif
+ 
+   aResults.AppendElement(std::move(vp));
+   return NS_OK;
+@@ -2872,6 +3227,11 @@ FFmpegVideoDecoder<LIBAV_VER>::ProcessFlush() {
+ #ifdef FFMPEG_DOLBY_VISION
+   mFrameDolbyVisionRecord = nullptr;
+ #endif
++#ifdef FFMPEG_DOLBY_VISION_MAPPER
++  if (mDolbyVisionMapper) {
++    mDolbyVisionMapper->Reset();
++  }
++#endif
+ #if LIBAVCODEC_VERSION_MAJOR >= 58
+   mHasSentDrainPacket = false;
+ #endif
+@@ -2988,6 +3348,10 @@ void FFmpegVideoDecoder<LIBAV_VER>::ProcessShutdown() {
+ #ifdef FFMPEG_DOLBY_VISION
+   mFrameDolbyVisionRecord = nullptr;
+ #endif
++#ifdef FFMPEG_DOLBY_VISION_MAPPER
++  // Images the mapper produced keep it alive until they are released.
++  mDolbyVisionMapper = nullptr;
++#endif
+ #ifdef MOZ_WIDGET_ANDROID
+   mShouldResumeDrain = false;
+   ReleaseFramesMediaCodec();
+--- a/dom/media/platforms/ffmpeg/FFmpegVideoDecoder.h
++++ b/dom/media/platforms/ffmpeg/FFmpegVideoDecoder.h
+@@ -31,6 +31,12 @@
+ // Dolby Vision mapper.
+ #  define FFMPEG_DOLBY_VISION 1
+ #  include "DolbyVisionFrameRecord.h"
++#  ifdef MOZ_WIDGET_GTK
++// The mapper maps each picture with its record through librog-dovi-map and
++// emits a display-mapped DMABuf RGB picture.
++#    define FFMPEG_DOLBY_VISION_MAPPER 1
++#    include "DolbyVisionMapper.h"
++#  endif
+ #endif
+ 
+ #ifdef MOZ_WIDGET_ANDROID
+@@ -221,6 +227,39 @@ class FFmpegVideoDecoder<LIBAV_VER>
+   // Logs the first reason a picture of this stream has no record.
+   void LogNoDolbyVisionRecordOnce(const char* aReason);
+ #endif
++#ifdef FFMPEG_DOLBY_VISION_MAPPER
++  // For a Dolby Vision track, once the decoder is open: whether the stream
++  // has a base picture, and its mapper on the decode route's render node.
++  // Fails, fatally, for a stream without a base picture (Profile 5) that this
++  // decoder can never map: no usable core, a profile outside the core's
++  // mask, or a route without mapper input (V4L2).
++  MediaResult InitDolbyVisionMapper();
++  // True when this picture will be handed to the mapper, so its DMABuf
++  // export is worth describing.
++  bool WantsDolbyVisionInput() const {
++    return mDolbyVisionMapper && mFrameDolbyVisionRecord;
++  }
++  // Maps the picture aData holds, which is what an unpatched Firefox emits
++  // for mFrame, with this picture's record (taken here). On success aData is
++  // replaced by the mapped picture; a declined Profile 8 picture leaves aData
++  // as it is; a picture that cannot be shown is a decode error.
++  MediaResult MapDolbyVisionHostPicture(RefPtr<VideoData>& aData);
++#  ifdef MOZ_USE_HWDECODE
++  // The same for a VA-API or Vulkan picture, described in aInput from the
++  // decoder's own export; a null aInput is a picture on a route the mapper
++  // has no input for (V4L2).
++  MediaResult MapDolbyVisionDMABufPicture(
++      RefPtr<VideoData>& aData, DolbyVisionMapper::DMABufInput* aInput);
++#  endif
++  // Takes this picture's record. False when aData is to be emitted as it is;
++  // aResult is then the decode error for a picture that cannot be shown.
++  bool TakeDolbyVisionPictureToMap(RefPtr<DolbyVisionFrameRecord>& aRecord,
++                                   MediaResult& aResult);
++  MediaResult ApplyDolbyVisionOutcome(RefPtr<VideoData>& aData,
++                                      DolbyVisionMapper::Outcome&& aOutcome);
++  // mFrame's ROG_DOVI_PICTURE_* flags.
++  uint32_t DolbyVisionPictureFlags() const;
++#endif
+ 
+   MediaResult CreateImage(int64_t aOffset, int64_t aPts, int64_t aDuration,
+                           MediaDataDecoder::DecodedData& aResults);
+@@ -252,6 +291,14 @@ class FFmpegVideoDecoder<LIBAV_VER>
+   bool mDolbyVisionStrictMetadata = false;
+   bool mDolbyVisionNoRecordLogged = false;
+ #endif
++#ifdef FFMPEG_DOLBY_VISION_MAPPER
++  // The stream's mapper, or null without a usable core. Images it produced
++  // keep it alive after this decoder.
++  RefPtr<DolbyVisionMapper> mDolbyVisionMapper;
++  // True for a stream without an ordinary base picture (Profile 5): every
++  // picture is mapped or the decode fails.
++  bool mDolbyVisionNoBaseFallback = false;
++#endif
+ 
+ #ifdef MOZ_USE_HWDECODE
+  public:
+--- a/dom/media/platforms/ffmpeg/moz.build
++++ b/dom/media/platforms/ffmpeg/moz.build
+@@ -23,8 +23,11 @@ UNIFIED_SOURCES += ["FFmpegRuntimeLinker.cpp"]
+ 
+ if CONFIG["MOZ_WIDGET_TOOLKIT"] == "gtk":
+     include("/ipc/chromium/chromium-config.mozbuild")
+-    UNIFIED_SOURCES += ["VALibWrapper.cpp"]
++    # DolbyVisionMapper emits DMABuf surfaces (widget/gtk), like the VA-API
++    # code here, and is built once for every FFmpeg version's decoder.
++    UNIFIED_SOURCES += ["DolbyVisionMapper.cpp", "VALibWrapper.cpp"]
+     SOURCE_HEADERS += [
++        "DolbyVisionMapper.h",
+         "VALibWrapper.h",
+     ]
+     if CONFIG["MOZ_ENABLE_VULKAN_VIDEO"]:
+--- a/gfx/config/gfxVars.h
++++ b/gfx/config/gfxVars.h
+@@ -136,6 +136,7 @@ class MOZ_STACK_CLASS gfxVarsCollectUpdates;
+   _(GPUProcessEnabled, bool, false)                                \
+   _(DMABufModifiersP010, ArrayOfuint64_t, nsTArray<uint64_t>())    \
+   _(DMABufModifiersNV12, ArrayOfuint64_t, nsTArray<uint64_t>())    \
++  _(DMABufModifiersABGR2101010, ArrayOfuint64_t, nsTArray<uint64_t>()) \
+   _(AllowGLNorm16Textures, bool, false)                            \
+   _(WebRenderLayerCompositorDCompTexture, bool, false)             \
+   _(WebRenderOverlayHDR, bool, false)                              \
+--- a/security/sandbox/linux/broker/SandboxBrokerPolicyFactory.cpp
++++ b/security/sandbox/linux/broker/SandboxBrokerPolicyFactory.cpp
+@@ -12,6 +12,7 @@
+ #include <sys/stat.h>
+ #include <sys/sysmacros.h>
+ #include <sys/types.h>
++#include <unistd.h>
+ #ifndef ANDROID
+ #  include <glob.h>
+ #endif
+@@ -289,10 +290,10 @@ static void CachePathsFromFile(FileCacheT& aCache, const nsACString& aPath) {
+   CachePathsFromFileInternal(aCache, parentPath, aPath);
+ }
+ 
+-static void AddLdconfigPaths(SandboxBroker::Policy* aPolicy) {
+-  static StaticMutex sMutex;
+-  StaticMutexAutoLock lock(sMutex);
++static StaticMutex sLdconfigMutex;
+ 
++// The directories /etc/ld.so.conf names, read once.
++static const FileCacheT& LdconfigPathsLocked(const StaticMutexAutoLock&) {
+   static FileCacheT ldConfigCache{};
+   static bool ldConfigCachePopulated = false;
+   if (!ldConfigCachePopulated) {
+@@ -303,7 +304,12 @@ static void AddLdconfigPaths(SandboxBroker::Policy* aPolicy) {
+       MOZ_ASSERT(ldConfigCache.IsEmpty(), "ldconfig cache should be empty");
+     });
+   }
+-  for (const CacheE& e : ldConfigCache) {
++  return ldConfigCache;
++}
++
++static void AddLdconfigPaths(SandboxBroker::Policy* aPolicy) {
++  StaticMutexAutoLock lock(sLdconfigMutex);
++  for (const CacheE& e : LdconfigPathsLocked(lock)) {
+     aPolicy->AddTree(e.second, e.first.get());
+   }
+ }
+@@ -936,10 +942,12 @@ static void AddV4l2Dependencies(SandboxBroker::Policy* policy) {
+ }
+ #endif  // MOZ_ENABLE_V4L2
+ 
+-#ifdef MOZ_ENABLE_VULKAN_VIDEO
+-
+-static void AddVulkanDependencies(SandboxBroker::Policy* policy, int aPid) {
+-  // RDD Vulkan Video decode: ICD manifests (paths beyond AddGLDependencies).
++// What creating a Vulkan device in RDD needs beyond AddGLDependencies: the
++// loader's ICD manifests and their environment overrides, and the NVIDIA
++// driver's device nodes. Used by Vulkan video decode and by the Dolby Vision
++// mapping core.
++static void AddVulkanDeviceDependencies(SandboxBroker::Policy* policy) {
++  // ICD manifests.
+   policy->AddTree(rdonly, "/usr/share/vulkan/icd.d");
+   policy->AddTree(rdonly, "/usr/local/share/vulkan/icd.d");
+   policy->AddTree(rdonly, "/etc/vulkan/icd.d");
+@@ -981,14 +989,46 @@ static void AddVulkanDependencies(SandboxBroker::Policy* policy, int aPid) {
+                   SandboxBroker::Policy::AddAlways);
+   policy->AddPath(rdwr, "/dev/nvidia-modeset",
+                   SandboxBroker::Policy::AddAlways);
+-  // Read by InitVulkanDecoder to skip Vulkan when nvidia_drm modeset is off.
+-  policy->AddPath(rdonly, "/sys/module/nvidia_drm/parameters/modeset",
+-                  SandboxBroker::Policy::AddAlways);
+   policy->AddTree(rdonly, "/dev/nvidia-caps");
+   for (int i = 0; i < 8; i++) {
+     policy->AddPath(rdwr, nsPrintfCString("/dev/nvidia%d", i).get(),
+                     SandboxBroker::Policy::AddIfExistsNow);
+   }
++}
++
++// True when the ROG HDR Dolby Vision mapping core (librog-dovi-map1) is
++// installed: its library is in one of the directories the dynamic loader
++// searches and the RDD policy already makes readable (the standard library
++// directories and those /etc/ld.so.conf names). The FFmpeg video decoder in
++// RDD then loads it and renders Dolby Vision pictures with Vulkan.
++static bool DolbyVisionMappingCoreInstalled() {
++  static const char kLibrary[] = "librog-dovi-map.so.1";
++  static const char* const kLibraryDirs[] = {"/lib", "/lib64", "/usr/lib",
++                                             "/usr/lib32", "/usr/lib64"};
++  for (const char* dir : kLibraryDirs) {
++    if (access(nsPrintfCString("%s/%s", dir, kLibrary).get(), R_OK) == 0) {
++      return true;
++    }
++  }
++  StaticMutexAutoLock lock(sLdconfigMutex);
++  for (const CacheE& e : LdconfigPathsLocked(lock)) {
++    if (access(nsPrintfCString("%s/%s", e.first.get(), kLibrary).get(),
++               R_OK) == 0) {
++      return true;
++    }
++  }
++  return false;
++}
++
++#ifdef MOZ_ENABLE_VULKAN_VIDEO
++
++static void AddVulkanDependencies(SandboxBroker::Policy* policy, int aPid) {
++  // RDD Vulkan Video decode: the device dependencies, and what the decoder
++  // itself and the drivers' video paths need.
++  AddVulkanDeviceDependencies(policy);
++  // Read by InitVulkanDecoder to skip Vulkan when nvidia_drm modeset is off.
++  policy->AddPath(rdonly, "/sys/module/nvidia_drm/parameters/modeset",
++                  SandboxBroker::Policy::AddAlways);
+   // NVIDIA Wayland DMA-BUF export for Vulkan video (EGL / copy-ring NV12).
+   // AddAlways because the udmabuf misc device only exists while its module is
+   // loaded, which may happen after this policy is built.
+@@ -1086,8 +1126,15 @@ SandboxBrokerPolicyFactory::GetRDDPolicy(int aPid) {
+       }
+     }
+ #  endif
+-  }
++  } else
+ #endif  // MOZ_ENABLE_VULKAN_VIDEO
++  if (DolbyVisionMappingCoreInstalled()) {
++    // The Dolby Vision mapping core creates a Vulkan device in RDD (the FFmpeg
++    // video decoder's DolbyVisionMapper). It needs the device dependencies
++    // only: no display server, and none of Vulkan video decode's own paths.
++    // With Vulkan video decode its allowances already include these.
++    AddVulkanDeviceDependencies(policy.get());
++  }
+ 
+ #ifdef MOZ_ENABLE_V4L2
+   AddV4l2Dependencies(policy.get());
+--- a/widget/gtk/DMABufFormats.cpp
++++ b/widget/gtk/DMABufFormats.cpp
+@@ -481,7 +481,12 @@ void GlobalDMABufFormats::SetModifiersToGfxVars() {
+   }
+ 
+   ConfigureFormat(formats, mFormatYUV420, GBM_FORMAT_YUV420);
+-  ConfigureFormat(formats, mFormatABGR2101010, GBM_FORMAT_ABGR2101010);
++  // Published for the RDD process, whose Dolby Vision mapper allocates its
++  // output in this format.
++  if (ConfigureFormat(formats, mFormatABGR2101010, GBM_FORMAT_ABGR2101010)) {
++    gfxVars::SetDMABufModifiersABGR2101010(
++        *mFormatABGR2101010->GetModifiers());
++  }
+ }
+ 
+ void GlobalDMABufFormats::GetModifiersFromGfxVars() {
+@@ -497,6 +502,10 @@ void GlobalDMABufFormats::GetModifiersFromGfxVars() {
+     mFormatNV12 =
+         new DRMFormat(GBM_FORMAT_NV12, gfxVars::DMABufModifiersNV12());
+   }
++  if (!gfxVars::DMABufModifiersABGR2101010().IsEmpty()) {
++    mFormatABGR2101010 = new DRMFormat(GBM_FORMAT_ABGR2101010,
++                                       gfxVars::DMABufModifiersABGR2101010());
++  }
+ }
+ 
+ DRMFormat* GlobalDMABufFormats::GetDRMFormat(int32_t aFOURCCFormat) {
+--- a/widget/gtk/DMABufSurface.cpp
++++ b/widget/gtk/DMABufSurface.cpp
+@@ -1133,6 +1133,42 @@ bool DMABufSurfaceRGBA::Create(
+   return true;
+ }
+ 
++bool DMABufSurfaceRGBA::Import(
++    int32_t aFOURCCFormat, uint64_t aModifier, int aWidth, int aHeight,
++    mozilla::Span<const RefPtr<mozilla::gfx::FileHandleWrapper>> aFds,
++    mozilla::Span<const uint32_t> aOffsets,
++    mozilla::Span<const uint32_t> aStrides) {
++  if (aWidth <= 0 || aHeight <= 0 || aFds.IsEmpty() ||
++      aFds.Length() > BUFFER_SURFACE_PLANES ||
++      aOffsets.Length() != aFds.Length() ||
++      aStrides.Length() != aFds.Length()) {
++    return false;
++  }
++  for (const auto& fd : aFds) {
++    if (!fd) {
++      return false;
++    }
++  }
++  mWidth[0] = aWidth;
++  mHeight[0] = aHeight;
++  mFOURCCFormat = aFOURCCFormat;
++  mBufferModifier = aModifier;
++  mGbmBufferFlags = GBM_BO_USE_RENDERING;
++  mBufferPlaneCount = static_cast<int>(aFds.Length());
++  for (int i = 0; i < mBufferPlaneCount; i++) {
++    mDmabufFds[i] = aFds[i];
++    mStrides[i] = static_cast<int32_t>(aStrides[i]);
++    mOffsets[i] = static_cast<int32_t>(aOffsets[i]);
++  }
++  LOGDMABUF(
++      "DMABufSurfaceRGBA::Import() UID %d size %d x %d format %x modifier "
++      "%" PRIx64 " planes %d",
++      mUID, mWidth[0], mHeight[0], mFOURCCFormat, mBufferModifier,
++      mBufferPlaneCount);
++  LogMemoryAddRGBA(GetUID(), GetUsedMemory(mWidth[0], mHeight[0]));
++  return true;
++}
++
+ // An out-of-range kind imports as no tag.
+ static DMABufDisplayMappedKind DMABufDisplayMappedKindFromDescriptor(
+     uint8_t aKind) {
+@@ -1561,6 +1597,26 @@ already_AddRefed<DMABufSurface> DMABufSurfaceRGBA::CreateDMABufSurface(
+   return surf.forget();
+ }
+ 
++already_AddRefed<DMABufSurfaceRGBA> DMABufSurfaceRGBA::ImportDMABufSurface(
++    int32_t aFOURCCFormat, uint64_t aModifier, int aWidth, int aHeight,
++    mozilla::Span<const RefPtr<mozilla::gfx::FileHandleWrapper>> aFds,
++    mozilla::Span<const uint32_t> aOffsets,
++    mozilla::Span<const uint32_t> aStrides) {
++  auto surf = MakeRefPtr<DMABufSurfaceRGBA>();
++  if (!surf->Import(aFOURCCFormat, aModifier, aWidth, aHeight, aFds, aOffsets,
++                    aStrides)) {
++    return nullptr;
++  }
++  // DMABUFSurfaceImage references the global ref count, so the surface needs
++  // one, as VideoFrameSurface creates for the frame pool's surfaces.
++  surf->GlobalRefCountCreate();
++  // An imported buffer is presented once and never recycled: Serialize()
++  // then sends pid 0, so the compositor keeps no wl_buffer for it (as for
++  // other one-shot surfaces such as the frame pool's copies).
++  surf->DisableRecycle();
++  return surf.forget();
++}
++
+ already_AddRefed<DMABufSurfaceYUV> DMABufSurfaceYUV::CreateYUVSurface(
+     const VADRMPRIMESurfaceDescriptor& aDesc, int aWidth, int aHeight) {
+   auto surf = MakeRefPtr<DMABufSurfaceYUV>();
+--- a/widget/gtk/DMABufSurface.h
++++ b/widget/gtk/DMABufSurface.h
+@@ -259,6 +259,16 @@ class DMABufSurfaceRGBA final : public DMABufSurface {
+       RefPtr<mozilla::gfx::FileHandleWrapper>&& aFd,
+       const mozilla::webgpu::ffi::WGPUDMABufInfo& aDMABufInfo, int aWidth,
+       int aHeight);
++  // Wraps an RGB DMABuf another allocator in this process made on Firefox's
++  // DMABuf device: one file handle per plane (planes may share one), with
++  // its offset and pitch, the fourcc and the modifier of the whole buffer.
++  // The surface has this process's next UID and a global ref count, and is
++  // never recycled.
++  static already_AddRefed<DMABufSurfaceRGBA> ImportDMABufSurface(
++      int32_t aFOURCCFormat, uint64_t aModifier, int aWidth, int aHeight,
++      mozilla::Span<const RefPtr<mozilla::gfx::FileHandleWrapper>> aFds,
++      mozilla::Span<const uint32_t> aOffsets,
++      mozilla::Span<const uint32_t> aStrides);
+ 
+   bool Serialize(mozilla::layers::SurfaceDescriptor& aOutDescriptor) override;
+ 
+@@ -326,6 +336,11 @@ class DMABufSurfaceRGBA final : public DMABufSurface {
+   bool Create(RefPtr<mozilla::gfx::FileHandleWrapper>&& aFd,
+               const mozilla::webgpu::ffi::WGPUDMABufInfo& aDMABufInfo,
+               int aWidth, int aHeight);
++  bool Import(int32_t aFOURCCFormat, uint64_t aModifier, int aWidth,
++              int aHeight,
++              mozilla::Span<const RefPtr<mozilla::gfx::FileHandleWrapper>> aFds,
++              mozilla::Span<const uint32_t> aOffsets,
++              mozilla::Span<const uint32_t> aStrides);
+   bool Create(mozilla::gl::GLContext* aGLContext, GLuint aSrcTexture,
+               mozilla::gfx::IntSize aSize, int32_t aFOURCCFormat);
+ 

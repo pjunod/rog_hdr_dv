@@ -1,0 +1,5 @@
+0001-mp4parse-dolby-vision-hevc-sample-entries.patch
+0002-dom-media-carry-dolby-vision-config-in-videoinfo.patch
+0003-ffmpeg-build-dolby-vision-frame-record.patch
+0004-layers-tag-display-mapped-dmabuf-surface.patch
+0005-ffmpeg-map-dolby-vision-in-rdd-sdr.patch

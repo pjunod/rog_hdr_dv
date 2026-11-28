@@ -1,0 +1,1467 @@
+Description: ffmpeg: build each frame's Dolby Vision record for the decoder's mapper
+ Add DolbyVisionFrameRecord (dom/media/platforms/ffmpeg), an immutable
+ thread-safe ref-counted record of one decoded picture: its RPU
+ (AV_FRAME_DATA_DOVI_RPU_BUFFER) and AVDOVIMetadata allocation
+ (AV_FRAME_DATA_DOVI_METADATA) copied verbatim, the producer's runtime
+ avutil_version(), the stream's Dolby Vision profile, and the native size and
+ source geometry (coded size and visible rectangle) as plain integers, in the
+ order of struct rog_dovi_picture and struct rog_dovi_geometry. Create()
+ refuses a producer older than libavutil 59.12.100 (where AVDOVIMetadata
+ gained its extension block head fields), buffers over 64 KiB, metadata
+ whose size differs from what the loaded av_dovi_metadata_alloc() reports, AVDOVIMetadata head offsets outside
+ the buffer, and an empty or out-of-bounds geometry. No other blob field is
+ read through Firefox's bundled structure definitions. The class has no
+ layers or IPC dependency; it is compiled with the platform-independent
+ FFmpegLibWrapper so that its gtest builds everywhere.
+ .
+ With libavcodec 61 or later (system FFmpeg, not ffvpx), FFmpegVideoDecoder
+ keeps giving a Dolby Vision HEVC track's DolbyVisionConfig to the codec
+ context as AV_PKT_DATA_DOVI_CONF coded side data, and passes
+ dovi_metadata_strict=1 in the avcodec_open2 options. Every open of a Dolby
+ Vision context (software, VA-API, Vulkan including its retry, V4L2) has
+ both, since a failed open frees them; a context counts as strict only when
+ it opened and consumed the option. A picture gets a record only when the
+ RPU side data's metadata has lavc.dovi.strict equal to crc+references+geometry-v2 as a
+ whole string, every lavc.dovi.geometry.{coded_width,coded_height,x,y,width,
+ height} value is a plain decimal integer, and the picture is exactly the
+ geometry's rectangle, as the GTK bridge requires: the rectangle is aligned
+ to the chroma subsampling of a planar YUV format, a software picture has
+ no crop left on it, and a hardware picture (where libavcodec applies only
+ the right and bottom crop) has crop_left and crop_top equal to x and y.
+ Otherwise the picture has no record, and the first reason is logged once
+ per stream. disable_residual_flag is not read: the mapper will declare no
+ enhancement layer and the mapping core cross-checks that against the
+ record.
+ .
+ The record is built after each avcodec_receive_frame and handed over by
+ TakeFrameDolbyVisionRecord() in CreateImage, CreateImageVAAPI and
+ CreateImageVulkan in the same DoDecode iteration, where the Dolby Vision
+ mapper (a later patch) will consume it; this patch drops it there. It is
+ attached to no surface, buffer or descriptor, and Dolby software frames
+ keep decoding into the shared buffers.
+ .
+ FFmpegLibWrapper resolves av_packet_side_data_add, avutil_version,
+ av_frame_get_side_data, av_dict_get, av_opt_find, av_dovi_alloc and
+ av_dovi_metadata_alloc as optional symbols; without them a picture has no
+ record. FFmpegVideoDecoder::HEVCDecoderHasDolbyVisionStrictOption() reports
+ whether the loaded HEVC decoder's AVClass has dovi_metadata_strict, for the
+ capability answers; capability answers are unchanged here. Rendering is
+ unchanged.
+Author: ROG HDR contributors <rog-hdr@invalid>
+Forwarded: not-needed
+--- /dev/null
++++ b/dom/media/gtest/TestDolbyVisionFrameRecord.cpp
+@@ -0,0 +1,238 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include <string.h>
++
++#include <algorithm>
++
++#include "DolbyVisionFrameRecord.h"
++#include "gtest/gtest.h"
++#include "mozilla/RefPtr.h"
++
++// A named namespace, so that the helpers stay apart from those of other
++// tests in the same unified source.
++namespace dolby_vision_frame_record_test {
++
++using mozilla::DolbyVisionFrameRecord;
++using Geometry = DolbyVisionFrameRecord::Geometry;
++
++// The leading fields of struct AVDOVIMetadata.
++struct Head {
++  size_t header;
++  size_t mapping;
++  size_t color;
++  size_t ext;
++  size_t extSize;
++  int numExt;
++};
++
++struct Layout {
++  size_t mSize;
++  size_t mAlign;
++};
++
++// Sizes and alignments of the libavutil 60 structures on x86-64, used only
++// to lay out a plausible allocation.
++constexpr Layout kHeader{20, 2};
++constexpr Layout kMapping{5144, 8};
++constexpr Layout kColor{196, 4};
++constexpr Layout kExtBlock{76, 4};
++
++// AV_VERSION_INT(60, 26, 102), the ROG's libavutil.
++constexpr uint32_t kVersion = (60u << 16) | (26u << 8) | 102u;
++constexpr uint32_t kProfile = 8;
++
++size_t AlignUp(size_t aValue, size_t aAlign) {
++  return (aValue + aAlign - 1) / aAlign * aAlign;
++}
++
++// A head laid out the way av_dovi_metadata_alloc() lays out its allocation.
++Head MakeHead() {
++  Head head{};
++  head.header = AlignUp(sizeof(Head), kHeader.mAlign);
++  head.mapping = AlignUp(head.header + kHeader.mSize, kMapping.mAlign);
++  head.color = AlignUp(head.mapping + kMapping.mSize, kColor.mAlign);
++  head.ext = AlignUp(head.color + kColor.mSize, kExtBlock.mAlign);
++  head.extSize = kExtBlock.mSize;
++  head.numExt = 3;
++  return head;
++}
++
++size_t FullSize(const Head& aHead) {
++  return AlignUp(
++      aHead.ext + DolbyVisionFrameRecord::kMaxExtBlocks * aHead.extSize, 8);
++}
++
++nsTArray<uint8_t> MakeBuffer(const Head& aHead, size_t aSize) {
++  nsTArray<uint8_t> buffer;
++  buffer.SetLength(aSize);
++  memset(buffer.Elements(), 0, aSize);
++  memcpy(buffer.Elements(), &aHead, std::min(aSize, sizeof(aHead)));
++  return buffer;
++}
++
++nsTArray<uint8_t> MakeRpu(size_t aSize = 300) {
++  nsTArray<uint8_t> rpu;
++  rpu.SetLength(aSize);
++  memset(rpu.Elements(), 0x19, rpu.Length());
++  return rpu;
++}
++
++// 3840x2160 visible inside a 3840x2176 coded picture.
++Geometry MakeGeometry() {
++  Geometry geometry;
++  geometry.mCodedWidth = 3840;
++  geometry.mCodedHeight = 2176;
++  geometry.mX = 0;
++  geometry.mY = 0;
++  geometry.mWidth = 3840;
++  geometry.mHeight = 2160;
++  return geometry;
++}
++
++RefPtr<DolbyVisionFrameRecord> Wrap(
++    already_AddRefed<DolbyVisionFrameRecord> aRecord) {
++  return aRecord;
++}
++
++RefPtr<DolbyVisionFrameRecord> Create(const Head& aHead, size_t aSize,
++                                      uint32_t aVersion = kVersion,
++                                      const Geometry& aGeometry = MakeGeometry(),
++                                      size_t aAllocationSize = 0) {
++  return DolbyVisionFrameRecord::Create(
++      aVersion, kProfile, aGeometry, aAllocationSize ? aAllocationSize : aSize,
++      MakeRpu(), MakeBuffer(aHead, aSize));
++}
++
++TEST(DolbyVisionFrameRecord, Valid)
++{
++  const Head head = MakeHead();
++  RefPtr<DolbyVisionFrameRecord> record = Create(head, FullSize(head));
++  ASSERT_TRUE(record);
++  EXPECT_EQ(record->LibAVUtilVersion(), kVersion);
++  EXPECT_EQ(record->LibAVUtilVersionMajor(), 60u);
++  EXPECT_EQ(record->StreamProfile(), kProfile);
++  EXPECT_EQ(record->Width(), 3840u);
++  EXPECT_EQ(record->Height(), 2160u);
++  EXPECT_TRUE(record->GetGeometry() == MakeGeometry());
++  EXPECT_EQ(record->Rpu().Length(), 300u);
++  EXPECT_EQ(record->DoviMetadata().Length(), FullSize(head));
++  auto offsets = DolbyVisionFrameRecord::ReadOffsets(record->DoviMetadata());
++  ASSERT_TRUE(offsets.isSome());
++  EXPECT_EQ(offsets->mMapping, head.mapping);
++  EXPECT_EQ(offsets->mNumExtBlocks, 3);
++}
++
++TEST(DolbyVisionFrameRecord, BothBuffersRequired)
++{
++  const Head head = MakeHead();
++  const size_t size = FullSize(head);
++  EXPECT_FALSE(Wrap(DolbyVisionFrameRecord::Create(
++      kVersion, kProfile, MakeGeometry(), size, nsTArray<uint8_t>(),
++      MakeBuffer(head, size))));
++  EXPECT_FALSE(Wrap(DolbyVisionFrameRecord::Create(
++      kVersion, kProfile, MakeGeometry(), 0, MakeRpu(), nsTArray<uint8_t>())));
++}
++
++TEST(DolbyVisionFrameRecord, Sizes)
++{
++  const Head head = MakeHead();
++  const size_t size = FullSize(head);
++  // An oversized RPU.
++  EXPECT_FALSE(Wrap(DolbyVisionFrameRecord::Create(
++      kVersion, kProfile, MakeGeometry(), size,
++      MakeRpu(DolbyVisionFrameRecord::kMaxBufferSize + 1),
++      MakeBuffer(head, size))));
++  EXPECT_TRUE(Wrap(DolbyVisionFrameRecord::Create(
++      kVersion, kProfile, MakeGeometry(), size,
++      MakeRpu(DolbyVisionFrameRecord::kMaxBufferSize),
++      MakeBuffer(head, size))));
++  // Metadata of a size other than the producing library's allocation.
++  EXPECT_FALSE(Create(head, size, kVersion, MakeGeometry(), size + 8));
++  EXPECT_FALSE(Create(head, size, kVersion, MakeGeometry(), size - 8));
++  // Oversized metadata, even when it matches the reported size.
++  EXPECT_FALSE(Create(head, DolbyVisionFrameRecord::kMaxBufferSize + 8));
++}
++
++TEST(DolbyVisionFrameRecord, Version)
++{
++  const Head head = MakeHead();
++  const size_t size = FullSize(head);
++  // A libavutil without the extension block fields.
++  EXPECT_FALSE(Create(head, size, (58u << 16) | (39u << 8) | 100u));
++  EXPECT_TRUE(Create(head, size, (59u << 16) | (8u << 8) | 100u));
++}
++
++TEST(DolbyVisionFrameRecord, Offsets)
++{
++  const Head valid = MakeHead();
++  const size_t size = FullSize(valid);
++
++  // Too short to hold the head, or the extension blocks.
++  EXPECT_FALSE(Create(valid, sizeof(Head) - 1));
++  EXPECT_FALSE(Create(valid, valid.ext + 2 * valid.extSize));
++
++  Head head = valid;
++  head.header = 8;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.mapping = head.header;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.color = static_cast<size_t>(-8);
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.ext = size + 1;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.numExt = DolbyVisionFrameRecord::kMaxExtBlocks + 1;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.numExt = -1;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.extSize = 0;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.extSize = static_cast<size_t>(-1) / 2;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.numExt = 0;
++  head.extSize = 0;
++  EXPECT_TRUE(Create(head, size));
++}
++
++TEST(DolbyVisionFrameRecord, Geometry)
++{
++  const Head head = MakeHead();
++  const size_t size = FullSize(head);
++
++  Geometry geometry = MakeGeometry();
++  geometry.mX = 8;
++  geometry.mY = 8;
++  geometry.mWidth = 3832;
++  geometry.mHeight = 2160;
++  EXPECT_TRUE(Create(head, size, kVersion, geometry));
++
++  geometry = MakeGeometry();
++  geometry.mWidth = 0;
++  EXPECT_FALSE(Create(head, size, kVersion, geometry));
++  geometry = MakeGeometry();
++  geometry.mHeight = 0;
++  EXPECT_FALSE(Create(head, size, kVersion, geometry));
++  // The visible rectangle leaves the coded picture.
++  geometry = MakeGeometry();
++  geometry.mX = 1;
++  EXPECT_FALSE(Create(head, size, kVersion, geometry));
++  geometry = MakeGeometry();
++  geometry.mY = 17;
++  EXPECT_FALSE(Create(head, size, kVersion, geometry));
++  geometry = MakeGeometry();
++  geometry.mX = UINT32_MAX;
++  EXPECT_FALSE(Create(head, size, kVersion, geometry));
++}
++
++}  // namespace dolby_vision_frame_record_test
+--- /dev/null
++++ b/dom/media/gtest/TestDolbyVisionFrameRecord.cpp
+@@ -0,0 +1,241 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include <string.h>
++
++#include <algorithm>
++
++#include "DolbyVisionFrameRecord.h"
++#include "gtest/gtest.h"
++#include "mozilla/RefPtr.h"
++
++// A named namespace, so that the helpers stay apart from those of other
++// tests in the same unified source.
++namespace dolby_vision_frame_record_test {
++
++using mozilla::DolbyVisionFrameRecord;
++using Geometry = DolbyVisionFrameRecord::Geometry;
++
++// The leading fields of struct AVDOVIMetadata.
++struct Head {
++  size_t header;
++  size_t mapping;
++  size_t color;
++  size_t ext;
++  size_t extSize;
++  int numExt;
++};
++
++struct Layout {
++  size_t mSize;
++  size_t mAlign;
++};
++
++// Sizes and alignments of the libavutil 60 structures on x86-64, used only
++// to lay out a plausible allocation.
++constexpr Layout kHeader{20, 2};
++constexpr Layout kMapping{5144, 8};
++constexpr Layout kColor{196, 4};
++constexpr Layout kExtBlock{76, 4};
++
++// AV_VERSION_INT(60, 26, 102), the ROG's libavutil.
++constexpr uint32_t kVersion = (60u << 16) | (26u << 8) | 102u;
++constexpr uint32_t kProfile = 8;
++
++size_t AlignUp(size_t aValue, size_t aAlign) {
++  return (aValue + aAlign - 1) / aAlign * aAlign;
++}
++
++// A head laid out the way av_dovi_metadata_alloc() lays out its allocation.
++Head MakeHead() {
++  Head head{};
++  head.header = AlignUp(sizeof(Head), kHeader.mAlign);
++  head.mapping = AlignUp(head.header + kHeader.mSize, kMapping.mAlign);
++  head.color = AlignUp(head.mapping + kMapping.mSize, kColor.mAlign);
++  head.ext = AlignUp(head.color + kColor.mSize, kExtBlock.mAlign);
++  head.extSize = kExtBlock.mSize;
++  head.numExt = 3;
++  return head;
++}
++
++size_t FullSize(const Head& aHead) {
++  return AlignUp(
++      aHead.ext + DolbyVisionFrameRecord::kMaxExtBlocks * aHead.extSize, 8);
++}
++
++nsTArray<uint8_t> MakeBuffer(const Head& aHead, size_t aSize) {
++  nsTArray<uint8_t> buffer;
++  buffer.SetLength(aSize);
++  memset(buffer.Elements(), 0, aSize);
++  memcpy(buffer.Elements(), &aHead, std::min(aSize, sizeof(aHead)));
++  return buffer;
++}
++
++nsTArray<uint8_t> MakeRpu(size_t aSize = 300) {
++  nsTArray<uint8_t> rpu;
++  rpu.SetLength(aSize);
++  memset(rpu.Elements(), 0x19, rpu.Length());
++  return rpu;
++}
++
++// 3840x2160 visible inside a 3840x2176 coded picture.
++Geometry MakeGeometry() {
++  Geometry geometry;
++  geometry.mCodedWidth = 3840;
++  geometry.mCodedHeight = 2176;
++  geometry.mX = 0;
++  geometry.mY = 0;
++  geometry.mWidth = 3840;
++  geometry.mHeight = 2160;
++  return geometry;
++}
++
++RefPtr<DolbyVisionFrameRecord> Wrap(
++    already_AddRefed<DolbyVisionFrameRecord> aRecord) {
++  return aRecord;
++}
++
++RefPtr<DolbyVisionFrameRecord> Create(const Head& aHead, size_t aSize,
++                                      uint32_t aVersion = kVersion,
++                                      const Geometry& aGeometry = MakeGeometry(),
++                                      size_t aAllocationSize = 0) {
++  return DolbyVisionFrameRecord::Create(
++      aVersion, kProfile, aGeometry, aAllocationSize ? aAllocationSize : aSize,
++      MakeRpu(), MakeBuffer(aHead, aSize));
++}
++
++TEST(DolbyVisionFrameRecord, Valid)
++{
++  const Head head = MakeHead();
++  RefPtr<DolbyVisionFrameRecord> record = Create(head, FullSize(head));
++  ASSERT_TRUE(record);
++  EXPECT_EQ(record->LibAVUtilVersion(), kVersion);
++  EXPECT_EQ(record->LibAVUtilVersionMajor(), 60u);
++  EXPECT_EQ(record->StreamProfile(), kProfile);
++  EXPECT_EQ(record->Width(), 3840u);
++  EXPECT_EQ(record->Height(), 2160u);
++  EXPECT_TRUE(record->GetGeometry() == MakeGeometry());
++  EXPECT_EQ(record->Rpu().Length(), 300u);
++  EXPECT_EQ(record->DoviMetadata().Length(), FullSize(head));
++  auto offsets = DolbyVisionFrameRecord::ReadOffsets(record->DoviMetadata());
++  ASSERT_TRUE(offsets.isSome());
++  EXPECT_EQ(offsets->mMapping, head.mapping);
++  EXPECT_EQ(offsets->mNumExtBlocks, 3);
++}
++
++TEST(DolbyVisionFrameRecord, BothBuffersRequired)
++{
++  const Head head = MakeHead();
++  const size_t size = FullSize(head);
++  EXPECT_FALSE(Wrap(DolbyVisionFrameRecord::Create(
++      kVersion, kProfile, MakeGeometry(), size, nsTArray<uint8_t>(),
++      MakeBuffer(head, size))));
++  EXPECT_FALSE(Wrap(DolbyVisionFrameRecord::Create(
++      kVersion, kProfile, MakeGeometry(), 0, MakeRpu(), nsTArray<uint8_t>())));
++}
++
++TEST(DolbyVisionFrameRecord, Sizes)
++{
++  const Head head = MakeHead();
++  const size_t size = FullSize(head);
++  // An oversized RPU.
++  EXPECT_FALSE(Wrap(DolbyVisionFrameRecord::Create(
++      kVersion, kProfile, MakeGeometry(), size,
++      MakeRpu(DolbyVisionFrameRecord::kMaxBufferSize + 1),
++      MakeBuffer(head, size))));
++  EXPECT_TRUE(Wrap(DolbyVisionFrameRecord::Create(
++      kVersion, kProfile, MakeGeometry(), size,
++      MakeRpu(DolbyVisionFrameRecord::kMaxBufferSize),
++      MakeBuffer(head, size))));
++  // Metadata of a size other than the producing library's allocation.
++  EXPECT_FALSE(Create(head, size, kVersion, MakeGeometry(), size + 8));
++  EXPECT_FALSE(Create(head, size, kVersion, MakeGeometry(), size - 8));
++  // Oversized metadata, even when it matches the reported size.
++  EXPECT_FALSE(Create(head, DolbyVisionFrameRecord::kMaxBufferSize + 8));
++}
++
++TEST(DolbyVisionFrameRecord, Version)
++{
++  const Head head = MakeHead();
++  const size_t size = FullSize(head);
++  // libavutil before the extension block fields (59.12.100).
++  EXPECT_FALSE(Create(head, size, (58u << 16) | (39u << 8) | 100u));
++  EXPECT_FALSE(Create(head, size, (59u << 16) | (11u << 8) | 100u));
++  EXPECT_FALSE(Create(head, size, (59u << 16) | (12u << 8) | 99u));
++  EXPECT_TRUE(Create(head, size, DolbyVisionFrameRecord::kMinAVUtilVersion));
++  EXPECT_TRUE(Create(head, size, (61u << 16) | (1u << 8) | 101u));
++}
++
++TEST(DolbyVisionFrameRecord, Offsets)
++{
++  const Head valid = MakeHead();
++  const size_t size = FullSize(valid);
++
++  // Too short to hold the head, or the extension blocks.
++  EXPECT_FALSE(Create(valid, sizeof(Head) - 1));
++  EXPECT_FALSE(Create(valid, valid.ext + 2 * valid.extSize));
++
++  Head head = valid;
++  head.header = 8;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.mapping = head.header;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.color = static_cast<size_t>(-8);
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.ext = size + 1;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.numExt = DolbyVisionFrameRecord::kMaxExtBlocks + 1;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.numExt = -1;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.extSize = 0;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.extSize = static_cast<size_t>(-1) / 2;
++  EXPECT_FALSE(Create(head, size));
++  head = valid;
++  head.numExt = 0;
++  head.extSize = 0;
++  EXPECT_TRUE(Create(head, size));
++}
++
++TEST(DolbyVisionFrameRecord, Geometry)
++{
++  const Head head = MakeHead();
++  const size_t size = FullSize(head);
++
++  Geometry geometry = MakeGeometry();
++  geometry.mX = 8;
++  geometry.mY = 8;
++  geometry.mWidth = 3832;
++  geometry.mHeight = 2160;
++  EXPECT_TRUE(Create(head, size, kVersion, geometry));
++
++  geometry = MakeGeometry();
++  geometry.mWidth = 0;
++  EXPECT_FALSE(Create(head, size, kVersion, geometry));
++  geometry = MakeGeometry();
++  geometry.mHeight = 0;
++  EXPECT_FALSE(Create(head, size, kVersion, geometry));
++  // The visible rectangle leaves the coded picture.
++  geometry = MakeGeometry();
++  geometry.mX = 1;
++  EXPECT_FALSE(Create(head, size, kVersion, geometry));
++  geometry = MakeGeometry();
++  geometry.mY = 17;
++  EXPECT_FALSE(Create(head, size, kVersion, geometry));
++  geometry = MakeGeometry();
++  geometry.mX = UINT32_MAX;
++  EXPECT_FALSE(Create(head, size, kVersion, geometry));
++}
++
++}  // namespace dolby_vision_frame_record_test
+--- a/dom/media/gtest/moz.build
++++ b/dom/media/gtest/moz.build
+@@ -54,6 +54,7 @@ UNIFIED_SOURCES += [
+     "TestDataMutex.cpp",
+     "TestDecodedStream.cpp",
+     "TestDeviceInputTrack.cpp",
++    "TestDolbyVisionFrameRecord.cpp",
+     "TestDriftCompensation.cpp",
+     "TestFFmpegDecodeStats.cpp",
+     "TestGMPUtils.cpp",
+--- /dev/null
++++ b/dom/media/platforms/ffmpeg/DolbyVisionFrameRecord.cpp
+@@ -0,0 +1,128 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "DolbyVisionFrameRecord.h"
++
++#include <string.h>
++
++#include <utility>
++
++#include "mozilla/CheckedInt.h"
++#include "mozilla/RefPtr.h"
++
++namespace mozilla {
++
++namespace {
++
++// The leading fields of struct AVDOVIMetadata (libavutil/dovi_meta.h,
++// libavutil 59.12.100 and later). Their layout is part of the libavutil ABI.
++struct DolbyVisionAVDOVIMetadataHead {
++  size_t header_offset;
++  size_t mapping_offset;
++  size_t color_offset;
++  size_t ext_block_offset;
++  size_t ext_block_size;
++  int num_ext_blocks;
++};
++
++}  // namespace
++
++/* static */
++already_AddRefed<DolbyVisionFrameRecord> DolbyVisionFrameRecord::Create(
++    uint32_t aLibAVUtilVersion, uint32_t aStreamProfile,
++    const Geometry& aGeometry, size_t aMetadataAllocationSize,
++    nsTArray<uint8_t>&& aRpu, nsTArray<uint8_t>&& aDoviMetadata) {
++  if (aLibAVUtilVersion < kMinAVUtilVersion) {
++    return nullptr;
++  }
++  if (aRpu.IsEmpty() || aRpu.Length() > kMaxBufferSize ||
++      aDoviMetadata.IsEmpty() || aDoviMetadata.Length() > kMaxBufferSize ||
++      aDoviMetadata.Length() != aMetadataAllocationSize) {
++    return nullptr;
++  }
++  if (!OffsetsInBounds(aDoviMetadata) || !GeometryIsValid(aGeometry)) {
++    return nullptr;
++  }
++  RefPtr<DolbyVisionFrameRecord> record =
++      new DolbyVisionFrameRecord(aLibAVUtilVersion, aStreamProfile, aGeometry,
++                                 std::move(aRpu), std::move(aDoviMetadata));
++  return record.forget();
++}
++
++DolbyVisionFrameRecord::DolbyVisionFrameRecord(
++    uint32_t aLibAVUtilVersion, uint32_t aStreamProfile,
++    const Geometry& aGeometry, nsTArray<uint8_t>&& aRpu,
++    nsTArray<uint8_t>&& aDoviMetadata)
++    : mLibAVUtilVersion(aLibAVUtilVersion),
++      mStreamProfile(aStreamProfile),
++      mGeometry(aGeometry),
++      mRpu(std::move(aRpu)),
++      mDoviMetadata(std::move(aDoviMetadata)) {}
++
++/* static */
++Maybe<DolbyVisionFrameRecord::Offsets> DolbyVisionFrameRecord::ReadOffsets(
++    const nsTArray<uint8_t>& aDoviMetadata) {
++  if (aDoviMetadata.Length() < sizeof(DolbyVisionAVDOVIMetadataHead)) {
++    return Nothing();
++  }
++  DolbyVisionAVDOVIMetadataHead head;
++  memcpy(&head, aDoviMetadata.Elements(), sizeof(head));
++  Offsets offsets;
++  offsets.mHeader = head.header_offset;
++  offsets.mMapping = head.mapping_offset;
++  offsets.mColor = head.color_offset;
++  offsets.mExtBlocks = head.ext_block_offset;
++  offsets.mExtBlockSize = head.ext_block_size;
++  offsets.mNumExtBlocks = head.num_ext_blocks;
++  return Some(offsets);
++}
++
++/* static */
++bool DolbyVisionFrameRecord::OffsetsInBounds(
++    const nsTArray<uint8_t>& aDoviMetadata) {
++  const Maybe<Offsets> offsets = ReadOffsets(aDoviMetadata);
++  if (!offsets) {
++    return false;
++  }
++  const size_t size = aDoviMetadata.Length();
++  if (offsets->mHeader < sizeof(DolbyVisionAVDOVIMetadataHead) ||
++      offsets->mHeader >= offsets->mMapping ||
++      offsets->mMapping >= offsets->mColor ||
++      offsets->mColor >= offsets->mExtBlocks || offsets->mExtBlocks > size) {
++    return false;
++  }
++  if (offsets->mNumExtBlocks < 0 || offsets->mNumExtBlocks > kMaxExtBlocks) {
++    return false;
++  }
++  if (offsets->mNumExtBlocks > 0) {
++    if (offsets->mExtBlockSize == 0) {
++      return false;
++    }
++    CheckedInt<size_t> end = CheckedInt<size_t>(offsets->mExtBlockSize) *
++                                 static_cast<size_t>(offsets->mNumExtBlocks) +
++                             offsets->mExtBlocks;
++    if (!end.isValid() || end.value() > size) {
++      return false;
++    }
++  }
++  return true;
++}
++
++/* static */
++bool DolbyVisionFrameRecord::GeometryIsValid(const Geometry& aGeometry) {
++  if (!aGeometry.mWidth || !aGeometry.mHeight) {
++    return false;
++  }
++  CheckedInt<uint32_t> right = CheckedInt<uint32_t>(aGeometry.mX) +
++                               aGeometry.mWidth;
++  CheckedInt<uint32_t> bottom = CheckedInt<uint32_t>(aGeometry.mY) +
++                                aGeometry.mHeight;
++  return right.isValid() && bottom.isValid() &&
++         right.value() <= aGeometry.mCodedWidth &&
++         bottom.value() <= aGeometry.mCodedHeight;
++}
++
++}  // namespace mozilla
+--- /dev/null
++++ b/dom/media/platforms/ffmpeg/DolbyVisionFrameRecord.h
+@@ -0,0 +1,134 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef DOM_MEDIA_PLATFORMS_FFMPEG_DOLBYVISIONFRAMERECORD_H_
++#define DOM_MEDIA_PLATFORMS_FFMPEG_DOLBYVISIONFRAMERECORD_H_
++
++#include <stddef.h>
++#include <stdint.h>
++
++#include "mozilla/AlreadyAddRefed.h"
++#include "mozilla/Maybe.h"
++#include "nsISupportsImpl.h"
++#include "nsTArray.h"
++
++namespace mozilla {
++
++// The Dolby Vision record of one decoded picture, built by the FFmpeg video
++// decoder in the RDD process for the Dolby Vision mapper of the same decoder.
++// It never leaves that process: it is not attached to surfaces, images or IPC
++// descriptors.
++//
++// It holds, copied verbatim from the picture's AVFrame:
++// - the RPU payload (AV_FRAME_DATA_DOVI_RPU_BUFFER);
++// - the parsed AVDOVIMetadata allocation (AV_FRAME_DATA_DOVI_METADATA);
++// and, as plain integers:
++// - the full runtime version of the libavutil that produced the metadata, as
++//   avutil_version() of the loaded library reports it (AV_VERSION_INT form).
++//   The blob's layout is that library's, not the one of the headers Firefox
++//   is compiled against;
++// - the stream's Dolby Vision profile;
++// - the native picture size and the source geometry (coded size and visible
++//   rectangle) that libavcodec's strict Dolby Vision record states for this
++//   picture.
++//
++// The fields mirror struct rog_dovi_picture and struct rog_dovi_geometry of
++// librog-dovi-map. Firefox interprets no AVDOVIMetadata field beyond the head
++// offsets that Create() bounds-checks; the mapping core validates the
++// contents. A record is immutable once created, so it can be shared between
++// threads without copies, and a picture without a record never sees another
++// picture's RPU.
++class DolbyVisionFrameRecord final {
++ public:
++  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(DolbyVisionFrameRecord)
++
++  // Upper bound for either buffer. An RPU is below 2 KiB in practice and
++  // AVDOVIMetadata takes 7848 bytes with libavutil 60 on x86-64.
++  static constexpr size_t kMaxBufferSize = 64 * 1024;
++  // The oldest libavutil whose AVDOVIMetadata head has the extension block
++  // fields (ext_block_offset, ext_block_size, num_ext_blocks) that Create()
++  // bounds-checks: 59.12.100 (FFmpeg doc/APIchanges, 2024-04-03), as
++  // AV_VERSION_INT.
++  static constexpr uint32_t kMinAVUtilVersion = (59u << 16) | (12u << 8) | 100u;
++  // AV_DOVI_MAX_EXT_BLOCKS.
++  static constexpr int kMaxExtBlocks = 32;
++
++  // Exact source geometry in luma pixels, as struct rog_dovi_geometry: the
++  // coded size and the visible rectangle inside it, before cropping.
++  struct Geometry {
++    uint32_t mCodedWidth = 0;
++    uint32_t mCodedHeight = 0;
++    uint32_t mX = 0;
++    uint32_t mY = 0;
++    uint32_t mWidth = 0;
++    uint32_t mHeight = 0;
++    bool operator==(const Geometry&) const = default;
++  };
++
++  // Returns nullptr unless:
++  // - aLibAVUtilVersion is at least kMinAVUtilVersion;
++  // - both buffers are non-empty and at most kMaxBufferSize bytes, and
++  //   aDoviMetadata is exactly aMetadataAllocationSize bytes, the size
++  //   av_dovi_metadata_alloc() of the producing library reports;
++  // - the AVDOVIMetadata head offsets lie inside aDoviMetadata, in order:
++  //   sizeof(head) <= header < mapping < colour < extension blocks <= size,
++  //   0 <= num_ext_blocks <= kMaxExtBlocks, ext_block_size is non-zero when
++  //   there are blocks, and every block lies inside the buffer;
++  // - the geometry is non-empty and its visible rectangle lies inside its
++  //   coded size.
++  // All arithmetic is overflow-checked. The native picture size is the
++  // geometry's visible size.
++  static already_AddRefed<DolbyVisionFrameRecord> Create(
++      uint32_t aLibAVUtilVersion, uint32_t aStreamProfile,
++      const Geometry& aGeometry, size_t aMetadataAllocationSize,
++      nsTArray<uint8_t>&& aRpu, nsTArray<uint8_t>&& aDoviMetadata);
++
++  // avutil_version() of the library that produced DoviMetadata().
++  uint32_t LibAVUtilVersion() const { return mLibAVUtilVersion; }
++  uint32_t LibAVUtilVersionMajor() const { return mLibAVUtilVersion >> 16; }
++  // The Dolby Vision profile of the stream's configuration record.
++  uint32_t StreamProfile() const { return mStreamProfile; }
++  // Native picture dimensions.
++  uint32_t Width() const { return mGeometry.mWidth; }
++  uint32_t Height() const { return mGeometry.mHeight; }
++  const Geometry& GetGeometry() const { return mGeometry; }
++  // The RPU payload as exported by the decoder.
++  const nsTArray<uint8_t>& Rpu() const { return mRpu; }
++  // The AVDOVIMetadata allocation, verbatim.
++  const nsTArray<uint8_t>& DoviMetadata() const { return mDoviMetadata; }
++
++  // The leading fields of struct AVDOVIMetadata, which hold the offsets of
++  // its sub-structures. Their layout is part of the libavutil ABI.
++  struct Offsets {
++    size_t mHeader = 0;
++    size_t mMapping = 0;
++    size_t mColor = 0;
++    size_t mExtBlocks = 0;
++    size_t mExtBlockSize = 0;
++    int mNumExtBlocks = 0;
++  };
++  // Nothing() when aDoviMetadata is too short to hold the offsets.
++  static Maybe<Offsets> ReadOffsets(const nsTArray<uint8_t>& aDoviMetadata);
++
++ private:
++  DolbyVisionFrameRecord(uint32_t aLibAVUtilVersion, uint32_t aStreamProfile,
++                         const Geometry& aGeometry, nsTArray<uint8_t>&& aRpu,
++                         nsTArray<uint8_t>&& aDoviMetadata);
++  ~DolbyVisionFrameRecord() = default;
++
++  static bool OffsetsInBounds(const nsTArray<uint8_t>& aDoviMetadata);
++  static bool GeometryIsValid(const Geometry& aGeometry);
++
++  const uint32_t mLibAVUtilVersion;
++  const uint32_t mStreamProfile;
++  const Geometry mGeometry;
++  const nsTArray<uint8_t> mRpu;
++  const nsTArray<uint8_t> mDoviMetadata;
++};
++
++}  // namespace mozilla
++
++#endif  // DOM_MEDIA_PLATFORMS_FFMPEG_DOLBYVISIONFRAMERECORD_H_
+--- a/dom/media/platforms/ffmpeg/FFmpegLibWrapper.cpp
++++ b/dom/media/platforms/ffmpeg/FFmpegLibWrapper.cpp
+@@ -300,6 +300,23 @@ FFmpegLibWrapper::LinkResult FFmpegLibWrapper::Link() {
+                                                    AV_FUNC_60 | AV_FUNC_61 |
+                                                    AV_FUNC_62 | AV_FUNC_63)
+   AV_FUNC_OPTION_SILENT(avcodec_get_supported_config, AV_FUNC_62 | AV_FUNC_63)
++  AV_FUNC_OPTION_SILENT(av_packet_side_data_add,
++                        AV_FUNC_61 | AV_FUNC_62 | AV_FUNC_63)
++  AV_FUNC_OPTION_SILENT(avutil_version, AV_FUNC_AVUTIL_61 | AV_FUNC_AVUTIL_62 |
++                                            AV_FUNC_AVUTIL_63)
++  AV_FUNC_OPTION_SILENT(av_frame_get_side_data, AV_FUNC_AVUTIL_61 |
++                                                    AV_FUNC_AVUTIL_62 |
++                                                    AV_FUNC_AVUTIL_63)
++  AV_FUNC_OPTION_SILENT(av_dict_get, AV_FUNC_AVUTIL_61 | AV_FUNC_AVUTIL_62 |
++                                         AV_FUNC_AVUTIL_63)
++  AV_FUNC_OPTION_SILENT(av_opt_find, AV_FUNC_AVUTIL_61 | AV_FUNC_AVUTIL_62 |
++                                         AV_FUNC_AVUTIL_63)
++  AV_FUNC_OPTION_SILENT(av_dovi_alloc,
++                        AV_FUNC_AVUTIL_61 | AV_FUNC_AVUTIL_62 |
++                            AV_FUNC_AVUTIL_63)
++  AV_FUNC_OPTION_SILENT(av_dovi_metadata_alloc,
++                        AV_FUNC_AVUTIL_61 | AV_FUNC_AVUTIL_62 |
++                            AV_FUNC_AVUTIL_63)
+   AV_FUNC_OPTION_SILENT(av_codec_is_decoder, AV_FUNC_58 | AV_FUNC_59 |
+                                                  AV_FUNC_60 | AV_FUNC_61 |
+                                                  AV_FUNC_62 | AV_FUNC_63)
+--- a/dom/media/platforms/ffmpeg/FFmpegLibWrapper.h
++++ b/dom/media/platforms/ffmpeg/FFmpegLibWrapper.h
+@@ -36,6 +36,10 @@ struct AVVAAPIHWConfig;
+ struct AVHWFramesConstraints;
+ #endif
+ struct AVBufferRef;
++struct AVDictionaryEntry;
++struct AVFrameSideData;
++struct AVOption;
++struct AVPacketSideData;
+ #ifdef MOZ_WIDGET_ANDROID
+ typedef struct MediaCodecBuffer AVMediaCodecBuffer;
+ #endif
+@@ -131,6 +135,10 @@ struct MOZ_ONLY_USED_TO_AVOID_STATIC_CONSTRUCTORS FFmpegLibWrapper {
+ 
+   // libavcodec >= 61
+   AVPacket* (*av_packet_alloc)();
++  AVPacketSideData* (*av_packet_side_data_add)(AVPacketSideData** sd,
++                                               int* nb_sd, int type,
++                                               void* data, size_t size,
++                                               int flags);
+ 
+   // libavcodec v58 and later only
+   int (*avcodec_send_packet)(AVCodecContext* avctx, const AVPacket* avpkt);
+@@ -179,6 +187,20 @@ struct MOZ_ONLY_USED_TO_AVOID_STATIC_CONSTRUCTORS FFmpegLibWrapper {
+   // libavutil >= v56
+   void* (*av_buffer_get_opaque)(const AVBufferRef* buf);
+ 
++  // libavutil, optional, used with libavcodec >= 61 (Dolby Vision). Without
++  // any of them a decoded picture has no Dolby Vision record.
++  unsigned (*avutil_version)();
++  AVFrameSideData* (*av_frame_get_side_data)(const AVFrame* frame, int type);
++  AVDictionaryEntry* (*av_dict_get)(const AVDictionary* m, const char* key,
++                                    const AVDictionaryEntry* prev, int flags);
++  const AVOption* (*av_opt_find)(void* obj, const char* name,
++                                 const char* unit, int opt_flags,
++                                 int search_flags);
++  // Returns an AVDOVIDecoderConfigurationRecord.
++  void* (*av_dovi_alloc)(size_t* size);
++  // Returns an AVDOVIMetadata.
++  void* (*av_dovi_metadata_alloc)(size_t* size);
++
+   // libavutil optional
+   int (*av_frame_get_colorspace)(const AVFrame* frame);
+   int (*av_frame_get_color_range)(const AVFrame* frame);
+--- a/dom/media/platforms/ffmpeg/FFmpegVideoDecoder.cpp
++++ b/dom/media/platforms/ffmpeg/FFmpegVideoDecoder.cpp
+@@ -33,6 +33,7 @@
+ 
+ #include <algorithm>
+ #include <memory>
++#include <utility>
+ 
+ #include "mozilla/ToString.h"
+ #include "mozilla/gfx/gfxVars.h"
+@@ -608,6 +609,20 @@ void FFmpegVideoDecoder<LIBAV_VER>::AdjustHWDecodeLogging() {
+   }
+ }
+ 
++int FFmpegVideoDecoder<LIBAV_VER>::OpenHWCodecContext(AVCodec* aCodec) {
++#  ifdef FFMPEG_DOLBY_VISION
++  AttachDolbyVisionConfig();
++  AVDictionary* options = nullptr;
++  const bool doviStrict = AddDolbyVisionStrictOption(&options);
++  int rv = mLib->avcodec_open2(mCodecContext, aCodec, &options);
++  ConfirmDolbyVisionStrictOption(doviStrict, rv >= 0, options);
++  mLib->av_dict_free(&options);
++  return rv;
++#  else
++  return mLib->avcodec_open2(mCodecContext, aCodec, nullptr);
++#  endif
++}
++
+ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitVAAPIDecoder() {
+   FFMPEG_LOG("Initialising VA-API FFmpeg decoder");
+ 
+@@ -677,7 +692,7 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitVAAPIDecoder() {
+     return ret;
+   }
+ 
+-  if (mLib->avcodec_open2(mCodecContext, codec, nullptr) < 0) {
++  if (OpenHWCodecContext(codec) < 0) {
+     FFMPEG_LOG("  Couldn't initialise VA-API decoder");
+     return NS_ERROR_DOM_MEDIA_FATAL_ERR;
+   }
+@@ -790,14 +805,14 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitVulkanDecoder() {
+     // query; Intel accepts "Main without film grain", not "Main with".
+   }
+ 
+-  if (mLib->avcodec_open2(mCodecContext, codec, nullptr) < 0) {
++  if (OpenHWCodecContext(codec) < 0) {
+     if (mCodecContext->hw_frames_ctx) {
+       FFMPEG_LOG(
+           "  Vulkan: avcodec_open2 failed with app-provided pool, retrying "
+           "with FFmpeg "
+           "pool");
+       mLib->av_buffer_unref(&mCodecContext->hw_frames_ctx);
+-      if (mLib->avcodec_open2(mCodecContext, codec, nullptr) < 0) {
++      if (OpenHWCodecContext(codec) < 0) {
+         FFMPEG_LOG("  Couldn't initialise Vulkan decoder");
+         return NS_ERROR_DOM_MEDIA_FATAL_ERR;
+       }
+@@ -859,7 +874,7 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitV4L2Decoder() {
+     return ret;
+   }
+ 
+-  if (mLib->avcodec_open2(mCodecContext, codec, nullptr) < 0) {
++  if (OpenHWCodecContext(codec) < 0) {
+     FFMPEG_LOG("  Couldn't initialise V4L2 decoder");
+     return NS_ERROR_DOM_MEDIA_FATAL_ERR;
+   }
+@@ -1097,7 +1112,15 @@ RefPtr<MediaDataDecoder::InitPromise> FFmpegVideoDecoder<LIBAV_VER>::Init() {
+   if (IsHardwareAccelerated()) {
+     return InitPromise::CreateAndResolve(TrackInfo::kVideoTrack, __func__);
+   }
++#ifdef FFMPEG_DOLBY_VISION
++  AVDictionary* options = nullptr;
++  const bool doviStrict = AddDolbyVisionStrictOption(&options);
++  MediaResult rv = InitSWDecoder(&options);
++  ConfirmDolbyVisionStrictOption(doviStrict, NS_SUCCEEDED(rv), options);
++  mLib->av_dict_free(&options);
++#else
+   MediaResult rv = InitSWDecoder(nullptr);
++#endif
+   if (NS_FAILED(rv)) {
+     return InitPromise::CreateAndReject(rv, __func__);
+   }
+@@ -1513,7 +1536,316 @@ void FFmpegVideoDecoder<LIBAV_VER>::InitCodecContext() {
+   mCodecContext->thread_safe_callbacks = 1;
+ #  endif
+ #endif
++#ifdef FFMPEG_DOLBY_VISION
++  AttachDolbyVisionConfig();
++#endif
++}
++
++#ifdef FFMPEG_DOLBY_VISION
++// The strict per-picture Dolby Vision record of the patched system FFmpeg:
++// the HEVC decoder option that enables it, and the keys it writes on the
++// metadata dictionary of the AV_FRAME_DATA_DOVI_RPU_BUFFER side data. The
++// marker is written only when every geometry key is present and the output
++// window equals the SPS conformance window.
++static constexpr char kDolbyVisionStrictOption[] = "dovi_metadata_strict";
++static constexpr char kDolbyVisionStrictKey[] = "lavc.dovi.strict";
++static constexpr char kDolbyVisionStrictMarker[] =
++    "crc+references+geometry-v2";
++// AV_OPT_SEARCH_FAKE_OBJ (libavutil/opt.h, not among the bundled headers).
++static constexpr int kAVOptSearchFakeObj = 1 << 1;
++
++// A decimal value as av_dict_set_int() writes it: digits only, without sign,
++// whitespace or anything after them, and at most UINT32_MAX.
++static Maybe<uint32_t> ParseDolbyVisionGeometryValue(const char* aValue) {
++  if (!aValue || !*aValue) {
++    return Nothing();
++  }
++  uint64_t value = 0;
++  for (const char* c = aValue; *c; ++c) {
++    if (*c < '0' || *c > '9') {
++      return Nothing();
++    }
++    value = value * 10 + static_cast<uint64_t>(*c - '0');
++    if (value > UINT32_MAX) {
++      return Nothing();
++    }
++  }
++  return Some(static_cast<uint32_t>(value));
++}
++
++// The chroma subsampling shifts (log2 width, log2 height) of the planar YUV
++// formats a Dolby Vision HEVC picture decodes to, or Nothing() for any other
++// format: RGB, packed and unknown formats get no record.
++static Maybe<std::pair<uint32_t, uint32_t>> DolbyVisionChromaShift(
++    int aFormat) {
++  switch (aFormat) {
++    case AV_PIX_FMT_YUV420P:
++    case AV_PIX_FMT_YUVJ420P:
++    case AV_PIX_FMT_YUV420P10LE:
++    case AV_PIX_FMT_YUV420P12LE:
++    case AV_PIX_FMT_NV12:
++    case AV_PIX_FMT_P010LE:
++    case AV_PIX_FMT_P012LE:
++      return Some(std::make_pair(1u, 1u));
++    case AV_PIX_FMT_YUV422P:
++    case AV_PIX_FMT_YUV422P10LE:
++    case AV_PIX_FMT_YUV422P12LE:
++      return Some(std::make_pair(1u, 0u));
++    case AV_PIX_FMT_YUV444P:
++    case AV_PIX_FMT_YUV444P10LE:
++    case AV_PIX_FMT_YUV444P12LE:
++      return Some(std::make_pair(0u, 0u));
++    default:
++      return Nothing();
++  }
++}
++
++void FFmpegVideoDecoder<LIBAV_VER>::AttachDolbyVisionConfig() {
++  if (!mInfo.mDolbyVisionConfig || mCodecID != AV_CODEC_ID_HEVC) {
++    return;
++  }
++  // A context keeps the configuration until a failed avcodec_open2() frees
++  // its coded side data; attach it once per context.
++  for (int i = 0; i < mCodecContext->nb_coded_side_data; i++) {
++    if (mCodecContext->coded_side_data[i].type == AV_PKT_DATA_DOVI_CONF) {
++      return;
++    }
++  }
++  if (!mLib->av_dovi_alloc || !mLib->av_packet_side_data_add) {
++    FFMPEG_LOG("  Dolby Vision configuration not attached: missing symbols");
++    return;
++  }
++  const DolbyVisionConfig& config = *mInfo.mDolbyVisionConfig;
++  // AVDOVIDecoderConfigurationRecord (libavutil/dovi_meta.h) is a sequence of
++  // uint8_t fields in this order. Later libavutil versions append fields, so
++  // the size reported by av_dovi_alloc() tells how many this library has.
++  const uint8_t fields[] = {config.mVersionMajor,
++                            config.mVersionMinor,
++                            config.mProfile,
++                            config.mLevel,
++                            uint8_t(config.mRpuPresent),
++                            uint8_t(config.mElPresent),
++                            uint8_t(config.mBlPresent),
++                            config.mBlSignalCompatibilityId,
++                            config.mMdCompression};
++  // Up to and including dv_bl_signal_compatibility_id.
++  constexpr size_t kRequiredFields = 8;
++  size_t size = 0;
++  uint8_t* record = static_cast<uint8_t*>(mLib->av_dovi_alloc(&size));
++  if (!record) {
++    FFMPEG_LOG("  Dolby Vision configuration not attached: allocation failed");
++    return;
++  }
++  if (size < kRequiredFields) {
++    FFMPEG_LOG("  Dolby Vision configuration not attached: record of {} bytes",
++               size);
++    mLib->av_freep(&record);
++    return;
++  }
++  memcpy(record, fields, std::min(size, sizeof(fields)));
++  // On success the side data array owns the record.
++  if (!mLib->av_packet_side_data_add(&mCodecContext->coded_side_data,
++                                     &mCodecContext->nb_coded_side_data,
++                                     AV_PKT_DATA_DOVI_CONF, record, size, 0)) {
++    FFMPEG_LOG("  Dolby Vision configuration not attached: side data failed");
++    mLib->av_freep(&record);
++    return;
++  }
++  FFMPEG_LOG(
++      "  Dolby Vision profile {} level {} compatibility {} configuration "
++      "attached",
++      static_cast<unsigned>(config.mProfile),
++      static_cast<unsigned>(config.mLevel),
++      static_cast<unsigned>(config.mBlSignalCompatibilityId));
++}
++
++bool FFmpegVideoDecoder<LIBAV_VER>::AddDolbyVisionStrictOption(
++    AVDictionary** aOptions) {
++  // A context that opens without the option publishes no strict record.
++  mDolbyVisionStrictMetadata = false;
++  if (!mInfo.mDolbyVisionConfig || mCodecID != AV_CODEC_ID_HEVC) {
++    return false;
++  }
++  if (!mLib->avutil_version || !mLib->av_frame_get_side_data ||
++      !mLib->av_dict_get || !mLib->av_dovi_metadata_alloc) {
++    FFMPEG_LOG("  Dolby Vision records unavailable: missing libavutil symbols");
++    return false;
++  }
++  // The size of an AVDOVIMetadata allocation of the loaded libavutil, which
++  // every picture's metadata must have.
++  size_t metadataSize = 0;
++  void* metadata = mLib->av_dovi_metadata_alloc(&metadataSize);
++  if (!metadata) {
++    FFMPEG_LOG("  Dolby Vision records unavailable: allocation failed");
++    return false;
++  }
++  mLib->av_freep(&metadata);
++  if (mLib->av_dict_set(aOptions, kDolbyVisionStrictOption, "1", 0) < 0) {
++    FFMPEG_LOG("  Dolby Vision records unavailable: options failed");
++    return false;
++  }
++  mDolbyVisionAVUtilVersion = mLib->avutil_version();
++  mDolbyVisionMetadataSize = metadataSize;
++  return true;
++}
++
++void FFmpegVideoDecoder<LIBAV_VER>::ConfirmDolbyVisionStrictOption(
++    bool aRequested, bool aOpened, const AVDictionary* aOptions) {
++  if (!aRequested || !aOpened) {
++    return;
++  }
++  // avcodec_open2() removes every option it applied and leaves the ones the
++  // codec does not have.
++  if (mLib->av_dict_get(aOptions, kDolbyVisionStrictOption, nullptr,
++                        AV_DICT_MATCH_CASE)) {
++    FFMPEG_LOG("  Dolby Vision records unavailable: decoder {} has no {}",
++               mCodecContext->codec ? mCodecContext->codec->name : "?",
++               kDolbyVisionStrictOption);
++    return;
++  }
++  mDolbyVisionStrictMetadata = true;
++  FFMPEG_LOG(
++      "  Dolby Vision strict records requested from {} (libavutil {}.{}.{}, "
++      "metadata {} bytes)",
++      mCodecContext->codec ? mCodecContext->codec->name : "?",
++      mDolbyVisionAVUtilVersion >> 16,
++      (mDolbyVisionAVUtilVersion >> 8) & 0xFFu,
++      mDolbyVisionAVUtilVersion & 0xFFu, mDolbyVisionMetadataSize);
++}
++
++void FFmpegVideoDecoder<LIBAV_VER>::LogNoDolbyVisionRecordOnce(
++    const char* aReason) {
++  if (mDolbyVisionNoRecordLogged) {
++    return;
++  }
++  mDolbyVisionNoRecordLogged = true;
++  FFMPEG_LOG("Dolby Vision picture without a record ({}); not logged again",
++             aReason);
++}
++
++already_AddRefed<DolbyVisionFrameRecord>
++FFmpegVideoDecoder<LIBAV_VER>::BuildFrameDolbyVisionRecord() {
++  // Only a track that declared Dolby Vision gets records.
++  if (!mInfo.mDolbyVisionConfig) {
++    return nullptr;
++  }
++  if (!mDolbyVisionStrictMetadata) {
++    LogNoDolbyVisionRecordOnce("the decoder publishes no strict record");
++    return nullptr;
++  }
++  const AVFrameSideData* rpu =
++      mLib->av_frame_get_side_data(mFrame, AV_FRAME_DATA_DOVI_RPU_BUFFER);
++  const AVFrameSideData* metadata =
++      mLib->av_frame_get_side_data(mFrame, AV_FRAME_DATA_DOVI_METADATA);
++  if (!rpu || !metadata) {
++    LogNoDolbyVisionRecordOnce("no RPU and metadata side data");
++    return nullptr;
++  }
++  // The strict record lives on the RPU side data's dictionary. Its marker is
++  // compared as a whole string, so any other contract fails closed.
++  const AVDictionaryEntry* marker = mLib->av_dict_get(
++      rpu->metadata, kDolbyVisionStrictKey, nullptr, AV_DICT_MATCH_CASE);
++  if (!marker || !marker->value ||
++      strcmp(marker->value, kDolbyVisionStrictMarker) != 0) {
++    LogNoDolbyVisionRecordOnce("no strict marker");
++    return nullptr;
++  }
++  DolbyVisionFrameRecord::Geometry geometry;
++  const struct {
++    const char* mKey;
++    uint32_t* mValue;
++  } geometryFields[] = {
++      {"lavc.dovi.geometry.coded_width", &geometry.mCodedWidth},
++      {"lavc.dovi.geometry.coded_height", &geometry.mCodedHeight},
++      {"lavc.dovi.geometry.x", &geometry.mX},
++      {"lavc.dovi.geometry.y", &geometry.mY},
++      {"lavc.dovi.geometry.width", &geometry.mWidth},
++      {"lavc.dovi.geometry.height", &geometry.mHeight},
++  };
++  for (const auto& field : geometryFields) {
++    const AVDictionaryEntry* entry = mLib->av_dict_get(
++        rpu->metadata, field.mKey, nullptr, AV_DICT_MATCH_CASE);
++    Maybe<uint32_t> value =
++        ParseDolbyVisionGeometryValue(entry ? entry->value : nullptr);
++    if (!value) {
++      LogNoDolbyVisionRecordOnce("a geometry value is missing or malformed");
++      return nullptr;
++    }
++    *field.mValue = *value;
++  }
++  // The picture must be exactly the geometry's visible rectangle, as the
++  // GTK bridge requires (gstdovipicture.c): the rectangle is aligned to the
++  // chroma subsampling, and the native picture size is its size.
++  // libavcodec crops a software picture fully, so no crop is left on it. On a
++  // hardware picture it applies only the right and bottom crop and leaves the
++  // left and top crop on the frame; that origin must be the geometry's.
++  const bool hardwarePicture = !!mFrame->hw_frames_ctx;
++  const Maybe<std::pair<uint32_t, uint32_t>> chromaShift =
++      DolbyVisionChromaShift(hardwarePicture ? mCodecContext->sw_pix_fmt
++                                             : mFrame->format);
++  if (!chromaShift) {
++    LogNoDolbyVisionRecordOnce("the picture format is not planar YUV");
++    return nullptr;
++  }
++  const uint32_t chromaWidth = 1u << chromaShift->first;
++  const uint32_t chromaHeight = 1u << chromaShift->second;
++  if (geometry.mX % chromaWidth || geometry.mY % chromaHeight ||
++      geometry.mWidth % chromaWidth || geometry.mHeight % chromaHeight) {
++    LogNoDolbyVisionRecordOnce("the geometry is not chroma aligned");
++    return nullptr;
++  }
++  const size_t originX = hardwarePicture ? geometry.mX : 0;
++  const size_t originY = hardwarePicture ? geometry.mY : 0;
++  if (mFrame->crop_left != originX || mFrame->crop_top != originY ||
++      mFrame->crop_right || mFrame->crop_bottom ||
++      static_cast<int64_t>(mFrame->width) !=
++          static_cast<int64_t>(originX) + geometry.mWidth ||
++      static_cast<int64_t>(mFrame->height) !=
++          static_cast<int64_t>(originY) + geometry.mHeight) {
++    LogNoDolbyVisionRecordOnce("the picture is not the geometry's rectangle");
++    return nullptr;
++  }
++  if (rpu->size > DolbyVisionFrameRecord::kMaxBufferSize ||
++      metadata->size > DolbyVisionFrameRecord::kMaxBufferSize) {
++    LogNoDolbyVisionRecordOnce("oversized side data");
++    return nullptr;
++  }
++  nsTArray<uint8_t> rpuBytes;
++  nsTArray<uint8_t> metadataBytes;
++  if (!rpuBytes.AppendElements(rpu->data, rpu->size, fallible) ||
++      !metadataBytes.AppendElements(metadata->data, metadata->size,
++                                    fallible)) {
++    LogNoDolbyVisionRecordOnce("out of memory");
++    return nullptr;
++  }
++  // Firefox does not read disable_residual_flag from the metadata. The
++  // mapper passes ROG_DOVI_ENHANCEMENT_NOT_REQUIRED for every picture, and
++  // the mapping core cross-checks that against the record itself, so a
++  // Profile 8 picture that carries a residual is declined there, as in GTK.
++  RefPtr<DolbyVisionFrameRecord> record = DolbyVisionFrameRecord::Create(
++      mDolbyVisionAVUtilVersion, mInfo.mDolbyVisionConfig->mProfile, geometry,
++      mDolbyVisionMetadataSize, std::move(rpuBytes), std::move(metadataBytes));
++  if (!record) {
++    LogNoDolbyVisionRecordOnce("the side data failed validation");
++  }
++  return record.forget();
++}
++
++/* static */
++bool FFmpegVideoDecoder<LIBAV_VER>::HEVCDecoderHasDolbyVisionStrictOption(
++    const FFmpegLibWrapper* aLib) {
++  if (!aLib->av_opt_find) {
++    return false;
++  }
++  // VA-API and Vulkan decode through the same AVCodec as software decode.
++  AVCodec* codec = FindSoftwareAVCodec(aLib, AV_CODEC_ID_HEVC);
++  if (!codec || !codec->priv_class) {
++    return false;
++  }
++  return aLib->av_opt_find(&codec->priv_class, kDolbyVisionStrictOption,
++                           nullptr, 0, kAVOptSearchFakeObj) != nullptr;
+ }
++#endif
+ 
+ nsCString FFmpegVideoDecoder<LIBAV_VER>::GetCodecName() const {
+ #if LIBAVCODEC_VERSION_MAJOR > 53
+@@ -1744,6 +2076,12 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::DoDecode(
+           NS_ERROR_DOM_MEDIA_DECODE_ERR,
+           RESULT_DETAIL("avcodec_receive_frame error: %s", errStr));
+     }
++#  ifdef FFMPEG_DOLBY_VISION
++    // Set for every picture, also to null, so that no picture is output with
++    // a previous picture's record. FFmpeg has already reordered, so the
++    // record belongs to the picture it arrives with.
++    mFrameDolbyVisionRecord = BuildFrameDolbyVisionRecord();
++#  endif
+ 
+     MediaResult rv;
+ #  ifdef MOZ_USE_HWDECODE
+@@ -2107,6 +2445,11 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImage(
+   b.mYUVColorSpace = GetFrameColorSpace();
+   b.mColorPrimaries = GetFrameColorPrimaries();
+   b.mColorRange = GetFrameColorRange();
++#ifdef FFMPEG_DOLBY_VISION
++  // This picture's Dolby Vision record, or null. Patch 0005 maps the picture
++  // with it here; until then the record is dropped with the picture.
++  RefPtr<DolbyVisionFrameRecord> doviRecord = TakeFrameDolbyVisionRecord();
++#endif
+ 
+   RefPtr<VideoData> v;
+ #ifdef CUSTOMIZED_BUFFER_ALLOCATION
+@@ -2220,6 +2563,11 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageVAAPI(
+   if (mInfo.mHDRMetadata) {
+     surface->SetHDRMetadata(mInfo.mHDRMetadata.value());
+   }
++#  ifdef FFMPEG_DOLBY_VISION
++  // This picture's Dolby Vision record, or null. Patch 0005 maps the picture
++  // with it here; until then the record is dropped with the picture.
++  RefPtr<DolbyVisionFrameRecord> doviRecord = TakeFrameDolbyVisionRecord();
++#  endif
+ 
+   FFMPEG_LOG(
+       "VA-API frame pts={} dts={} duration={} color space {}/{} transfer {}",
+@@ -2446,6 +2794,11 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageVulkan(
+   if (mInfo.mHDRMetadata) {
+     surface->SetHDRMetadata(mInfo.mHDRMetadata.value());
+   }
++#    ifdef FFMPEG_DOLBY_VISION
++  // This picture's Dolby Vision record, or null. Patch 0005 maps the picture
++  // with it here; until then the record is dropped with the picture.
++  RefPtr<DolbyVisionFrameRecord> doviRecord = TakeFrameDolbyVisionRecord();
++#    endif
+ 
+   RefPtr<VideoData> vp = VideoData::CreateFromImage(
+       mInfo.mDisplay, aOffset, TimeUnit::FromMicroseconds(aPts),
+@@ -2516,6 +2869,9 @@ RefPtr<MediaDataDecoder::FlushPromise>
+ FFmpegVideoDecoder<LIBAV_VER>::ProcessFlush() {
+   FFMPEG_LOG("ProcessFlush()");
+   MOZ_ASSERT(mTaskQueue->IsOnCurrentThread());
++#ifdef FFMPEG_DOLBY_VISION
++  mFrameDolbyVisionRecord = nullptr;
++#endif
+ #if LIBAVCODEC_VERSION_MAJOR >= 58
+   mHasSentDrainPacket = false;
+ #endif
+@@ -2629,6 +2985,9 @@ AVCodecID FFmpegVideoDecoder<LIBAV_VER>::GetCodecId(
+ 
+ void FFmpegVideoDecoder<LIBAV_VER>::ProcessShutdown() {
+   MOZ_ASSERT(mTaskQueue->IsOnCurrentThread());
++#ifdef FFMPEG_DOLBY_VISION
++  mFrameDolbyVisionRecord = nullptr;
++#endif
+ #ifdef MOZ_WIDGET_ANDROID
+   mShouldResumeDrain = false;
+   ReleaseFramesMediaCodec();
+--- a/dom/media/platforms/ffmpeg/FFmpegVideoDecoder.h
++++ b/dom/media/platforms/ffmpeg/FFmpegVideoDecoder.h
+@@ -25,6 +25,13 @@
+ #if LIBAVCODEC_VERSION_MAJOR < 54
+ #  define AVPixelFormat PixelFormat
+ #endif
++#if !defined(FFVPX_VERSION) && LIBAVCODEC_VERSION_MAJOR >= 61
++// Dolby Vision: the configuration is handed to libavcodec as coded side data
++// and each picture's strict Dolby Vision record is built for the decoder's
++// Dolby Vision mapper.
++#  define FFMPEG_DOLBY_VISION 1
++#  include "DolbyVisionFrameRecord.h"
++#endif
+ 
+ #ifdef MOZ_WIDGET_ANDROID
+ #  include "mozilla/java/GeckoSurfaceWrappers.h"
+@@ -132,6 +139,15 @@ class FFmpegVideoDecoder<LIBAV_VER>
+ 
+   static AVCodecID GetCodecId(const nsACString& aMimeType);
+ 
++#ifdef FFMPEG_DOLBY_VISION
++  // True when the HEVC decoder of aLib has the dovi_metadata_strict option on
++  // its AVClass, so it can publish the strict per-picture Dolby Vision record
++  // (lavc.dovi.strict and lavc.dovi.geometry.*) that DolbyVisionFrameRecord
++  // is built from. Looked up on the decoder, never inferred from a version.
++  static bool HEVCDecoderHasDolbyVisionStrictOption(
++      const FFmpegLibWrapper* aLib);
++#endif
++
+ #ifdef MOZ_WIDGET_ANDROID
+   // Returns true if MediaCodec can decode aCodec with aColorDepth.
+   static bool MediaCodecSupportsColorDepth(AVCodecID aCodec,
+@@ -181,6 +197,30 @@ class FFmpegVideoDecoder<LIBAV_VER>
+   Maybe<gfx::TransferFunction> GetFrameTransferFunction() const;
+   gfx::ColorRange GetFrameColorRange() const;
+   gfx::SurfaceFormat GetSurfaceFormat() const;
++#ifdef FFMPEG_DOLBY_VISION
++  // Gives mInfo's Dolby Vision configuration to mCodecContext as
++  // AV_PKT_DATA_DOVI_CONF coded side data; called before avcodec_open2().
++  void AttachDolbyVisionConfig();
++  // For a Dolby Vision HEVC track whose libavutil has what building records
++  // needs, adds dovi_metadata_strict=1 to the options of the next
++  // avcodec_open2() and returns true. Clears mDolbyVisionStrictMetadata.
++  bool AddDolbyVisionStrictOption(AVDictionary** aOptions);
++  // After that avcodec_open2(): sets mDolbyVisionStrictMetadata when the
++  // context opened and consumed the option, i.e. the decoder has it.
++  void ConfirmDolbyVisionStrictOption(bool aRequested, bool aOpened,
++                                      const AVDictionary* aOptions);
++  // The Dolby Vision record of mFrame, or null when the track has no Dolby
++  // Vision configuration, the decoder publishes no strict record, or this
++  // picture's strict record is absent or does not match the picture.
++  already_AddRefed<DolbyVisionFrameRecord> BuildFrameDolbyVisionRecord();
++  // Hands over the record of the picture being output by this DoDecode
++  // iteration and leaves none behind.
++  RefPtr<DolbyVisionFrameRecord> TakeFrameDolbyVisionRecord() {
++    return std::move(mFrameDolbyVisionRecord);
++  }
++  // Logs the first reason a picture of this stream has no record.
++  void LogNoDolbyVisionRecordOnce(const char* aReason);
++#endif
+ 
+   MediaResult CreateImage(int64_t aOffset, int64_t aPts, int64_t aDuration,
+                           MediaDataDecoder::DecodedData& aResults);
+@@ -200,6 +240,19 @@ class FFmpegVideoDecoder<LIBAV_VER>
+   RefPtr<ImageContainer> mImageContainer;
+   VideoInfo mInfo;
+ 
++#ifdef FFMPEG_DOLBY_VISION
++  // The record of mFrame, set after each avcodec_receive_frame() and taken by
++  // the picture's CreateImage* call in the same DoDecode iteration.
++  RefPtr<DolbyVisionFrameRecord> mFrameDolbyVisionRecord;
++  // avutil_version() of the loaded libavutil, and the size its
++  // av_dovi_metadata_alloc() reports; set when the strict option is set.
++  uint32_t mDolbyVisionAVUtilVersion = 0;
++  size_t mDolbyVisionMetadataSize = 0;
++  // True once the decoder accepted dovi_metadata_strict=1.
++  bool mDolbyVisionStrictMetadata = false;
++  bool mDolbyVisionNoRecordLogged = false;
++#endif
++
+ #ifdef MOZ_USE_HWDECODE
+  public:
+   static AVCodec* FindVideoHardwareAVCodec(
+@@ -297,6 +350,10 @@ class FFmpegVideoDecoder<LIBAV_VER>
+                                 MediaDataDecoder::DecodedData& aResults);
+ #  endif
+   void AdjustHWDecodeLogging();
++  // avcodec_open2() of a hardware mCodecContext. For a Dolby Vision track
++  // every open, retries included, attaches the configuration and requests
++  // the strict record, because a failed open frees both.
++  int OpenHWCodecContext(AVCodec* aCodec);
+ 
+   AVBufferRef* mVAAPIDeviceContext = nullptr;
+   AVBufferRef* mVulkanDeviceContext = nullptr;
+--- a/dom/media/platforms/ffmpeg/moz.build
++++ b/dom/media/platforms/ffmpeg/moz.build
+@@ -45,6 +45,7 @@ if CONFIG["MOZ_SYSTEM_AV1"]:
+ FINAL_LIBRARY = "xul"
+ 
+ SOURCE_HEADERS += [
++    "DolbyVisionFrameRecord.h",
+     "FFmpegAudioDecoder.h",
+     "FFmpegAudioEncoder.h",
+     "FFmpegDataDecoder.h",
+--- a/dom/media/platforms/moz.build
++++ b/dom/media/platforms/moz.build
+@@ -50,6 +50,7 @@ if CONFIG["MOZ_WMF"]:
+     DIRS += ["wmf"]
+ 
+ UNIFIED_SOURCES += [
++    "ffmpeg/DolbyVisionFrameRecord.cpp",
+     "ffmpeg/FFmpegLibWrapper.cpp",
+ ]
+ 
