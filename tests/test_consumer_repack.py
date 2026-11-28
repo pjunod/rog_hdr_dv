@@ -86,7 +86,7 @@ class ReleaseControl(unittest.TestCase):
 class RecordedReleases(unittest.TestCase):
     def test_real_file_is_accepted(self):
         releases = repack.consumer_releases()
-        self.assertEqual(releases['showtime']['release']['version'], '50.0-2+rogdv5.16+depfix1')
+        self.assertEqual(releases['showtime']['release']['version'], '50.0-2+rogdv5.18+depfix1')
         sink = releases['rust-gst-plugin-gtk4']
         self.assertEqual(sink['release']['input']['version'], '0.15.2-1ubuntu2+rogdv5.8+depfix2')
         pins = repack.current_pins()
@@ -95,6 +95,9 @@ class RecordedReleases(unittest.TestCase):
         self.assertEqual(pins['libgtk-4-1'], '4.24.1+ds-1+rogdv7')
 
     def test_historical_release_retains_its_original_pins(self):
+        rollback = repack._recorded('showtime', '50.0-2+rogdv5.16+depfix1')
+        self.assertEqual(rollback['release']['deb_sha256'],
+                         'efde9bb2edb0b18ad7dfa8f38aeae4347f22f004379b2d8801cb438f7b00a700')
         entry = repack._recorded('showtime', '50.0-2+rogdv5.15+depfix3')
         self.assertEqual(entry['base']['version'], '50.0-2+rogdv5.15')
         self.assertEqual(entry['release']['pins']['libgtk-4-1'], '4.24.1+ds-1+rogdv6')
@@ -129,7 +132,7 @@ class RecordedReleases(unittest.TestCase):
     def test_publisher_uses_recorded_release_versions(self):
         self.assertEqual(managed.expected_version('rust-gst-plugin-gtk4', {}),
                          '0.15.2-1ubuntu2+rogdv5.8+depfix4')
-        self.assertEqual(managed.expected_version('showtime', {}), '50.0-2+rogdv5.16+depfix1')
+        self.assertEqual(managed.expected_version('showtime', {}), '50.0-2+rogdv5.18+depfix1')
 
 
 class AtomicArchivePublication(unittest.TestCase):
@@ -189,8 +192,11 @@ class RepackRoundTrip(unittest.TestCase):
         base_sha = hashlib.sha256(self.base.read_bytes()).hexdigest()
         releases = repack.consumer_releases()
         current = dict(releases['showtime'])
-        historical = current['history'][0]
-        current['history'] = [{**historical, 'base': {**historical['base'], 'deb_sha256': base_sha}}]
+        current['history'] = [
+            {**item, 'base': {**item['base'], 'deb_sha256': base_sha}}
+            if item['release']['version'] == '50.0-2+rogdv5.15+depfix3' else item
+            for item in current['history']
+        ]
         self.patcher = unittest.mock.patch.object(
             repack, 'consumer_releases', lambda: dict(releases, showtime=current))
         self.patcher.start()

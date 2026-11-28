@@ -53,8 +53,8 @@
       "package": "showtime",
       "architecture": "all",
       "base": {
-        "version": "50.0-2+rogdv5.16",
-        "deb_sha256": "fc9aada5374d1eb827b7ef158068a059d8f4c19ba4c5f339db43c4474a0556a0",
+        "version": "50.0-2+rogdv5.18",
+        "deb_sha256": "aae75b967dc6f595765f33179c8a987343839642d5d9892dae8b6e2612af602d",
         "build_pins": {
           "libgtk-4-1": "4.24.1+ds-1+rogdv6",
           "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
@@ -62,16 +62,37 @@
         }
       },
       "release": {
-        "version": "50.0-2+rogdv5.16+depfix1",
-        "deb_sha256": "efde9bb2edb0b18ad7dfa8f38aeae4347f22f004379b2d8801cb438f7b00a700",
+        "version": "50.0-2+rogdv5.18+depfix1",
+        "deb_sha256": "b715ab3c935f74c7645bb1c21ae5058d699b83676dc57ce86865f0cdd98b07dd",
         "archive_method": "control-member-xz",
         "pins": {
           "libgtk-4-1": "4.24.1+ds-1+rogdv7",
           "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix4"
         },
-        "receipt": "evidence/gtk-consumer-pin-repacks-20261128.json"
+        "receipt": "evidence/showtime-subtitle-startup-20261128.json"
       },
       "history": [
+        {
+          "base": {
+            "version": "50.0-2+rogdv5.16",
+            "deb_sha256": "fc9aada5374d1eb827b7ef158068a059d8f4c19ba4c5f339db43c4474a0556a0",
+            "build_pins": {
+              "libgtk-4-1": "4.24.1+ds-1+rogdv6",
+              "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
+              "gstreamer1.0-gtk-dovi": "0.1.0+rogdv11"
+            }
+          },
+          "release": {
+            "version": "50.0-2+rogdv5.16+depfix1",
+            "deb_sha256": "efde9bb2edb0b18ad7dfa8f38aeae4347f22f004379b2d8801cb438f7b00a700",
+            "archive_method": "control-member-xz",
+            "pins": {
+              "libgtk-4-1": "4.24.1+ds-1+rogdv7",
+              "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix4"
+            },
+            "receipt": "evidence/gtk-consumer-pin-repacks-20261128.json"
+          }
+        },
         {
           "base": {
             "version": "50.0-2+rogdv5.15",

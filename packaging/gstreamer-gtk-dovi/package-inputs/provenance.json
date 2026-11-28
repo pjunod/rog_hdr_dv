@@ -48,6 +48,24 @@
           "result_mpris_sha256": "28a4b0bf40e9533e9b0761f50d7ece183cf1477622036e3b969bcde5e5278137"
         }
       ]
+    },
+    "subtitle_startup": {
+      "file": "0010-showtime-wait-for-subtitle-stream-discovery.patch",
+      "sha256": "0055c00b3581d808fb90d4c8868c7a35cfedbba199bc9978ff7ce0b1ef8d1abf",
+      "files": {
+        "play.py": {
+          "input_sha256": "7c3d62a10e8aac354dc77f0fe195e44570afc0359b1bd56daebc488d0008cc85",
+          "result_sha256": "698ca48244c0b60b7a755cfa88753ee580bad88af5931f7e07c44393663ec82b"
+        },
+        "widgets/options.py": {
+          "input_sha256": "4fe90955017028ffd392c44c18ecd3a41c47aa82c0595fe19dda9eb94e0ac42e",
+          "result_sha256": "5a3f624d43da43d930c6e469ab529cb6c08438c196d78b62ea16847017c428f3"
+        },
+        "widgets/window.py": {
+          "input_sha256": "a63a0008c7b4a40f546a280e01fde853552ae56a4fc60ae91f823ef21939cc3d",
+          "result_sha256": "6609e502672cd969e07eb55a3f10d3c21b6bb02d3b34a0e6510fc253174fda16"
+        }
+      }
     }
   }
 }

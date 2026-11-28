@@ -4,7 +4,10 @@
 
 Set SHOWTIME_PINNED_PLAY to the exact upstream play.py. The test reads its
 sibling mpris.py unless SHOWTIME_PINNED_MPRIS names a separate fixture.
+The original widgets may be supplied by SHOWTIME_PINNED_WIDGETS, which
+defaults to the widgets directory next to play.py.
 """
+import ast
 import hashlib
 import importlib.util
 import json
@@ -12,6 +15,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +39,7 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
         provenance = json.loads((FOLDER / 'package-inputs/provenance.json').read_text())['showtime']
         cls.series = provenance['source_series']
         cls.mpris_series = provenance['mpris_series']
+        cls.subtitle_series = provenance['subtitle_startup']
         if hashlib.sha256(cls.upstream).hexdigest() != cls.series['upstream_play_sha256']:
             raise AssertionError(f'Showtime play.py at {play} does not match the pinned upstream source')
         override = os.environ.get('SHOWTIME_PINNED_MPRIS')
@@ -48,6 +53,15 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
             ) from error
         if hashlib.sha256(cls.upstream_mpris).hexdigest() != cls.mpris_series['upstream_mpris_sha256']:
             raise AssertionError(f'Showtime mpris.py at {mpris} does not match the pinned upstream source')
+        widgets = Path(os.environ.get('SHOWTIME_PINNED_WIDGETS', play.resolve().parent / 'widgets'))
+        cls.widgets = {}
+        for name, stage in cls.subtitle_series['files'].items():
+            if name.startswith('widgets/'):
+                source = widgets / Path(name).name
+                data = source.read_bytes()
+                if hashlib.sha256(data).hexdigest() != stage['input_sha256']:
+                    raise AssertionError(f'Showtime {name} at {source} does not match the pinned upstream source')
+                cls.widgets[name] = data
 
     def workspace(self, root):
         for label, name in [('gtk', 'source'), ('showtime', 'showtime-50.0')]:
@@ -57,6 +71,9 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
         play = root / 'showtime-50.0/showtime/play.py'; play.parent.mkdir()
         play.write_bytes(self.upstream)
         play.with_name('mpris.py').write_bytes(self.upstream_mpris)
+        (play.parent / 'widgets').mkdir()
+        for name, data in self.widgets.items():
+            (play.parent / name).write_bytes(data)
         return play
 
     def test_real_pinned_source_replays_all_consumer_patches_and_records_version(self):
@@ -64,12 +81,16 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
             root = Path(directory); play = self.workspace(root)
             packages.prepare(root)
             receipt = json.loads((root / 'showtime-source-preparation.json').read_text())
-            self.assertEqual(receipt['source_version'], '50.0-2+rogdv5.16')
+            self.assertEqual(receipt['source_version'], '50.0-2+rogdv5.18')
             self.assertEqual(receipt['patches'], self.series['patches'])
-            self.assertEqual(hashlib.sha256(play.read_bytes()).hexdigest(), self.series['patches'][-1]['result_play_sha256'])
+            self.assertEqual(receipt['subtitle_startup'], self.subtitle_series)
+            for name, stage in self.subtitle_series['files'].items():
+                self.assertEqual(hashlib.sha256((play.parent / name).read_bytes()).hexdigest(), stage['result_sha256'])
             self.assertEqual(receipt['mpris']['output_sha256'], self.mpris_series['patches'][-1]['result_mpris_sha256'])
             self.assertEqual(hashlib.sha256(play.with_name('mpris.py').read_bytes()).hexdigest(), receipt['mpris']['output_sha256'])
-            self.assertTrue((root / 'showtime-50.0/debian/changelog').read_text().startswith('showtime (50.0-2+rogdv5.16)'))
+            changelog = root / 'showtime-50.0/debian/changelog'
+            self.assertEqual(hashlib.sha256(changelog.read_bytes()).hexdigest(),
+                             'ae58f414b7f1a04c90d233f3c61698f82b1e632bc5e7161382e01e1e3ddf6488')
             qualified = packages.qualified_pipeline()
             showtime_control = (root / 'showtime-50.0/debian/control').read_text()
             gtk_control = (root / 'source/debian/control').read_text()
@@ -81,6 +102,7 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
                          'libgstreamer-plugins-base1.0-0'):
                 self.assertIn(f'{name} (= {qualified[name]})', gtk_control)
             self.assertIn('gstreamer1.0-gtk4 (= 0.15.2-1ubuntu2+rogdv5.8+depfix2)', showtime_control)
+            self.assertIn('libgtk-4-1 (= 4.24.1+ds-1+rogdv6)', showtime_control)
             inventory = json.loads((root / 'package-output-inventory.json').read_text())
             self.assertEqual(inventory['showtime_source']['output_play_sha256'], receipt['output_play_sha256'])
             before = play.read_bytes()
@@ -88,6 +110,34 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
             self.assertEqual(play.read_bytes(), before, 'prepared source rerun is idempotent')
             self.assertEqual(packages.CORE_VERSION, '0.1.0+rogdv11')
             self.assertEqual(packages.GTK_VERSION, '0.15.2-1ubuntu2+rogdv5.8')
+
+    def test_rapid_same_uri_loads_do_not_consume_subtitle_default_early(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.workspace(root)
+            sources, _ = packages.showtime_source_candidate(root / 'showtime-50.0')
+        tree = ast.parse(sources['widgets/window.py'])
+        window = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'Window')
+        methods = [node for node in window.body if isinstance(node, ast.FunctionDef)
+                   and node.name in ('_on_uri_loaded', '_on_media_info_updated')]
+        env = {'GstPlay': SimpleNamespace(PlayMediaInfo=object), 'get_title': lambda _: None,
+               'GLib': SimpleNamespace(timeout_add=lambda *_: None)}
+        exec(compile(ast.Module(body=methods, type_ignores=[]), 'widgets/window.py', 'exec'), env)
+        calls = []
+        info = SimpleNamespace(get_uri=lambda: 'file:///same', get_subtitle_streams=lambda: [
+            SimpleNamespace(get_index=lambda: 0)])
+        state = SimpleNamespace(_startup_subtitle_uri='file:///same', _uri_loads_pending=2,
+                                play=SimpleNamespace(props=SimpleNamespace(uri='file:///same'),
+                                                     get_media_info=lambda: info),
+                                select_subtitles=calls.append, title_label=SimpleNamespace(props=SimpleNamespace()),
+                                options=SimpleNamespace(menus_building=0, build_menus=lambda *_: None),
+                                emit=lambda *_: None)
+        env['_on_uri_loaded'](state, None, 'file:///same')
+        env['_on_media_info_updated'](state, None, info)
+        self.assertEqual(calls, [])
+        env['_on_uri_loaded'](state, None, 'file:///same')
+        env['_on_media_info_updated'](state, None, info)
+        self.assertEqual(calls, [0])
 
     def test_showtime_only_preparation_preserves_unrelated_gtk_workspace(self):
         with tempfile.TemporaryDirectory() as directory:

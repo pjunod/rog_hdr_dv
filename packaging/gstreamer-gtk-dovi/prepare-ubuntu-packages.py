@@ -5,6 +5,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -16,7 +17,7 @@ import tempfile
 # a new payload build must use a version above every recorded release.
 CORE_VERSION = "0.1.0+rogdv11"
 GTK_VERSION = "0.15.2-1ubuntu2+rogdv5.8"
-SHOWTIME_VERSION = "50.0-2+rogdv5.16"
+SHOWTIME_VERSION = "50.0-2+rogdv5.18"
 FIXED_GTK = "4.24.1+ds-1+rogdv6"
 FEATURES = "gtk_v4_20,x11egl,x11glx,waylandegl,dmabuf,v1_28"
 INPUT_DIR = Path(__file__).with_name("package-inputs")
@@ -253,10 +254,12 @@ def pinned_inputs():
     return result
 
 
-def replay_showtime_source(source, filename, series, input_key, result_key):
+def replay_showtime_source(source, filename, series, input_key, result_key, prepared_sha256=None):
     """Replay the pinned stages of a single Showtime source file in isolation."""
     patches = series["patches"]
     stages = [series[input_key]] + [item[result_key] for item in patches]
+    if prepared_sha256:
+        stages.append(prepared_sha256)
     current = (source / "showtime" / filename).read_bytes()
     digest = hashlib.sha256(current).hexdigest()
     if digest not in stages:
@@ -278,23 +281,60 @@ def replay_showtime_source(source, filename, series, input_key, result_key):
             if result.returncode or hashlib.sha256(target.read_bytes()).hexdigest() != item[result_key]:
                 raise PreparationError("Showtime exact source replay failed: " + item["file"])
         candidate = target.read_bytes()
-    return candidate, digest, stages[-1]
+    return candidate, digest, hashlib.sha256(candidate).hexdigest()
+
+
+def replay_showtime_subtitle_startup(source, play_bytes, record):
+    patch = Path(__file__).parent / record["file"]
+    if hashlib.sha256(patch.read_bytes()).hexdigest() != record["sha256"]:
+        raise PreparationError("modified Showtime source patch: " + record["file"])
+    outputs, changed = {}, []
+    for name, stage in record["files"].items():
+        data = play_bytes if name == "play.py" else (source / "showtime" / name).read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        if digest == stage["input_sha256"]:
+            changed.append(name)
+        elif digest != stage["result_sha256"]:
+            raise PreparationError(f"unrecognized Showtime {name}; use the exact recorded source stage")
+        outputs[name] = data
+    if changed:
+        with tempfile.TemporaryDirectory(prefix=".showtime-subtitles-", dir=source) as directory:
+            staging = Path(directory)
+            for name in changed:
+                target = staging / "showtime" / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(outputs[name])
+            result = subprocess.run(["git", "apply", *(f"--include=showtime/{name}" for name in changed),
+                                     str(patch.resolve())], cwd=staging, capture_output=True, text=True,
+                                    env={**os.environ, "GIT_CEILING_DIRECTORIES": str(staging.parent)})
+            if result.returncode:
+                raise PreparationError("Showtime exact subtitle startup replay failed: " + record["file"])
+            for name in changed:
+                data = (staging / "showtime" / name).read_bytes()
+                if hashlib.sha256(data).hexdigest() != record["files"][name]["result_sha256"]:
+                    raise PreparationError(f"unexpected Showtime subtitle replay result: {name}")
+                outputs[name] = data
+    return outputs
 
 
 def showtime_source_candidate(source):
     provenance = json.loads((INPUT_DIR / "provenance.json").read_text())["showtime"]
     play = provenance["source_series"]
     mpris = provenance["mpris_series"]
-    play_bytes, play_input, play_output = replay_showtime_source(
-        source, "play.py", play, "upstream_play_sha256", "result_play_sha256")
+    subtitles = provenance["subtitle_startup"]
+    play_bytes, play_input, _ = replay_showtime_source(
+        source, "play.py", play, "upstream_play_sha256", "result_play_sha256",
+        subtitles["files"]["play.py"]["result_sha256"])
     mpris_bytes, mpris_input, mpris_output = replay_showtime_source(
         source, "mpris.py", mpris, "upstream_mpris_sha256", "result_mpris_sha256")
+    outputs = replay_showtime_subtitle_startup(source, play_bytes, subtitles)
     receipt = {
         "input_play_sha256": play_input,
-        "output_play_sha256": play_output,
+        "output_play_sha256": hashlib.sha256(outputs["play.py"]).hexdigest(),
         "source_version": SHOWTIME_VERSION,
         "patches": play["patches"],
         "upstream_play_sha256": play["upstream_play_sha256"],
+        "subtitle_startup": subtitles,
         "mpris": {
             "input_sha256": mpris_input,
             "output_sha256": mpris_output,
@@ -302,13 +342,14 @@ def showtime_source_candidate(source):
             "patches": mpris["patches"],
         },
     }
-    return {"play.py": play_bytes, "mpris.py": mpris_bytes}, receipt
+    outputs["mpris.py"] = mpris_bytes
+    return outputs, receipt
 
 
-def require_known_current(path, original, generated):
+def require_known_current(path, original, generated, *prior):
     if not path.is_file():
         raise PreparationError(f"missing source input: {path}")
-    if path.read_text() not in (original, generated):
+    if path.read_text() not in (original, generated, *prior):
         raise PreparationError(
             f"unrecognized edits in {path}; review them, then restore the pinned "
             "original before preparation (including when migrating the old recipe)"
@@ -321,6 +362,16 @@ def prepare(workspace, showtime_only=False):
     showtime = workspace / "showtime-50.0"
     backups = workspace / "package-originals"
     showtime_candidate, showtime_receipt = showtime_source_candidate(showtime)
+    previous_showtime_changelog = changelog(
+        "showtime", "50.0-2+rogdv5.16",
+        ["Bind Dolby streams to their native surface target and HDR lease.",
+         "Require the matching sink and mapper with paused overlay preservation.",
+         "Start the shared producer with an explicit SDR destination.",
+         "Preserve overlay composition features through the RGBA precision filter.",
+         "Pair with GTK 4.24.1+ds-1+rogdv6 normal image colour.",
+         "Require the matching GstPlay paused-subtitle refresh through exact bad/extra dependencies.",
+         "Expose the loaded MPRIS track and honor exact absolute seeks for that track."],
+        inputs["showtime"]["changelog"], date="Sat, 28 Nov 2026 10:30:00 +0000")
     outputs = {
         gtk / "debian/control": gtk_control(inputs["gtk"]["control"]),
         gtk / "debian/rules": GTK_RULES,
@@ -336,14 +387,10 @@ def prepare(workspace, showtime_only=False):
         showtime / "debian/rules": inputs["showtime"]["rules"],
         showtime / "debian/changelog": changelog(
             "showtime", SHOWTIME_VERSION,
-            ["Bind Dolby streams to their native surface target and HDR lease.",
-             "Require the matching sink and mapper with paused overlay preservation.",
-             "Start the shared producer with an explicit SDR destination.",
-             "Preserve overlay composition features through the RGBA precision filter.",
-             "Pair with GTK 4.24.1+ds-1+rogdv6 normal image colour.",
-             "Require the matching GstPlay paused-subtitle refresh through exact bad/extra dependencies.",
-             "Expose the loaded MPRIS track and honor exact absolute seeks for that track."],
-            inputs["showtime"]["changelog"], date="Sat, 28 Nov 2026 10:30:00 +0000"),
+            ["Wait for the current GstPlay URI and subtitle stream inventory before\n"
+             "    applying the default subtitle selection, including after rapid opens.",
+             "Preserve the current selection when a delayed menu rebuild has no tracks."],
+            previous_showtime_changelog, date="Sat, 28 Nov 2026 23:13:16 +0000"),
     }
     sources = [("showtime", showtime)] if showtime_only else [("gtk", gtk), ("showtime", showtime)]
     if showtime_only:
@@ -353,7 +400,8 @@ def prepare(workspace, showtime_only=False):
         for name in INPUT_FILES:
             original = inputs[label][name]
             path = source / "debian" / name
-            require_known_current(path, original, outputs[path])
+            prior = (previous_showtime_changelog,) if label == "showtime" and name == "changelog" else ()
+            require_known_current(path, original, outputs[path], *prior)
             backup = backups / f"{label}-{name}"
             if backup.exists() and backup.read_text() != original:
                 raise PreparationError(f"unrecognized original backup: {backup}")
