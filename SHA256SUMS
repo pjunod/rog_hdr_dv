@@ -381,3 +381,4 @@ b91d3320722f45d7cf4547e7766f0f02c65bf35e1ba31416b989d11664c0002a  patches/ubuntu
 8156af903e351c3d0c9341c1960aab858590f16d936e2a2ba2b4a9da91785617  patches/ubuntu-network-manager-suspend/0001-keep-network-filesystem-devices-up-through-suspend.patch
 9bf02939c38ef7a32e097e04401ff3d0e2063a39959ca3d9705fdd6e062513f4  patches/mpv-fel-system-dv/0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch
 79289be661396a81d38821f6198845c55a6ed0ef0cef34a4666755a82f10e6a9  patches/ubuntu-ffmpeg-system-dv/0017-preserve-pending-MAT-data-on-finalization.patch
+73763d7d844b200ddbc9589b7cde84b5f985eb9372717d34744f9ddef6a5e239  patches/mpv-fel-system-dv/0016-keep-pcm-when-clearing-passthrough-after-fallback.patch

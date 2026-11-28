@@ -16,6 +16,7 @@ NLQ_PATCH = "0012-report-whether-the-composed-enhancement-layer-nlq-is-active.pa
 PIPEWIRE_PATCH = "0013-fall-back-to-pcm-when-an-encoded-stream-cannot-link.patch"
 PIPEWIRE_LINK_LOSS_PATCH = "0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch"
 TRUEHD_EOF_PATCH = "0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch"
+PCM_FALLBACK_POLICY_PATCH = "0016-keep-pcm-when-clearing-passthrough-after-fallback.patch"
 
 
 def entry():
@@ -28,8 +29,9 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-7:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
-                                     PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH])
+        self.assertEqual(names[-8:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+                                     PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
+                                     PCM_FALLBACK_POLICY_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:

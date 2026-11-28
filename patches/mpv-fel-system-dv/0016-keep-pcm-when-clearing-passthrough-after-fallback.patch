@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex Agent <codex-agent@invalid>
+Subject: [PATCH] player: retain PCM when clearing passthrough after fallback
+
+Output negotiation can already have selected PCM by the time a route
+controller clears audio-spdif. The existing PCM decoder and its queued
+samples satisfy the new policy. Cancel retry without reopening the decoder.
+
+diff --git a/player/command.c b/player/command.c
+--- a/player/command.c
++++ b/player/command.c
+@@ -8464,6 +8464,22 @@
+     }
+ }
+ 
++static bool keep_pcm_when_clearing_passthrough(struct ao_chain *ao_c,
++                                               struct m_config_option *co)
++{
++    if (!ao_c->spdif_failed || !co || strcmp(co->name, "audio-spdif") != 0)
++        return false;
++
++    const char *codecs = *(char **)co->data;
++    if (codecs && codecs[0])
++        return false;
++
++    // The live decoder is already PCM. Keep its queued samples and cancel
++    // the passthrough retry until a client enables it again.
++    ao_c->spdif_failed = false;
++    return true;
++}
++
+ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *callback)
+ {
+     struct MPOpts *opts = mpctx->opts;
+@@ -8578,7 +8594,9 @@
+     if (flags & UPDATE_DEMUXER)
+         mpctx->demuxer_changed = true;
+ 
+-    if (flags & UPDATE_AD && mpctx->ao_chain) {
++    if ((flags & UPDATE_AD) && mpctx->ao_chain &&
++        !keep_pcm_when_clearing_passthrough(mpctx->ao_chain, co))
++    {
+         uninit_audio_chain(mpctx);
+         reinit_audio_chain(mpctx);
+     }

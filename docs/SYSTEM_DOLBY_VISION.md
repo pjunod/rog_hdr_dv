@@ -78,6 +78,23 @@ private graph.
 [FFmpeg DTS regression fixture](https://fate-suite.ffmpeg.org/dts/).
 [Binary and transport receipt](../evidence/mpv-pipewire-debian-binary-20261128.json).
 
+Cinema's former route update reselected the current audio track, which
+triggered a refresh seek during DTS-HD MA playback over muxed HLS. Removing
+that reselect stopped the seek. Clearing `audio-spdif` still restarted the
+already active PCM decoder and produced a 3,282-frame mismatch. Patch 0016
+keeps the decoder and its queued PCM when the policy is cleared after
+fallback. Setting a nonempty passthrough policy still reopens the decoder.
+
+With the private mpv `0.42.0-0ubuntu0+rogdv5.9+matbench2` package and the
+corrected Cinema launcher, all eight channels matched the 48 kHz reference
+over 156,672 and 157,696 consecutive frames in controlled runs. A third
+run through Cinema's PipeWire monitor matched 132,096 frames. All three
+kept one PCM decoder, performed zero refresh seeks during the PCM
+interval and restored exact DTS-HD MA passthrough spans in the same
+process. These checks cover the software policy update after PCM began.
+Attended HDMI receiver testing is deferred.
+[Patch 0016](../patches/mpv-fel-system-dv/0016-keep-pcm-when-clearing-passthrough-after-fallback.patch).
+
 ### TrueHD MAT at end of stream
 
 The FFmpeg 8.1.2 IEC 61937 muxer accumulates TrueHD access units in a

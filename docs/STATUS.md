@@ -1,5 +1,13 @@
 # Status — what is working and what remains
 
+**November 28, 2026 — DTS-HD MA software fallback keeps PCM continuous.**
+With the private matbench2 mpv package and the corrected Cinema launcher,
+an active muxed HLS title preserved eight-channel PCM sample for sample
+across a route policy update. In the monitor-driven bench run, 132,096
+frames matched and the same process returned to bit-exact DTS-HD MA
+passthrough. The attended HDMI check is deferred.
+[Cause, patch and controls](SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
+
 **November 28, 2026 — TrueHD MAT drain passed in private Debian packages.**
 The new FFmpeg and mpv source pins replay cleanly. The private prototype
 recovered 128 of 128 Atmos access units and all 1,869,792 bytes of a
