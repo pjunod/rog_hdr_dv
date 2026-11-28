@@ -145,7 +145,7 @@ A new class `DolbyVisionMapper` in `dom/media/platforms/ffmpeg/` (or `dom/media/
    - `0` (Profile 8 only): emit the ordinary decoded picture, exactly as an unpatched Firefox would. Log the named reason once per stream.
    - `-1`, or any non-mapped result for Profile 5: fail the decode with a decode error. Never emit a Profile 5 base picture.
 5. **Flush and seek** call `rog_dovi_mapper_reset()`.
-6. **Format.** `DISPLAY_PQ` output is `DRM_FORMAT_ABGR2101010`. This matches what Firefox's own HLG-to-PQ conversion allocates **[measured]**, so the presentation path already accepts it. `STANDARD_SDR_SRGB` output is the same format holding full-range sRGB.
+6. **Format.** `DISPLAY_PQ` output is `DRM_FORMAT_ABGR2101010`; `STANDARD_SDR_SRGB` output is `DRM_FORMAT_ABGR8888`, opaque and premultiplied, holding full-range sRGB. Each is allocated with its own modifier list, which the parent publishes to RDD; never another format's list. **[corrected]** An earlier version said the 10-bit output matches what Firefox's HLG-to-PQ conversion allocates, so the presentation path already accepts it. It does not: on Linux WebRender has no 10-bit RGBA image format (`DMABUFTextureHostOGL::PushResourceUpdates` and `PushDisplayItems` have no R10G10B10A2 case; neither `SurfaceFormatToImageFormat` nor `wr::ImageFormat` has one), and Firefox's HLG-to-PQ buffer is made inside `NativeLayerWaylandExternal::AttachExternalImage`, after promotion, so it never passes through WebRender. 8-bit RGBA is drawn in-scene and promoted today. Decision recorded as ask A-F51BCC4E for the owner's review.
 
 IPC: the mapped surface travels as an ordinary `SurfaceDescriptorDMABuf`. Add four small fields beside `hdrMetadata`: `displayMappedKind`, `targetGeneration`, `streamId`, `pictureId`. No RPU or metadata crosses to the parent or to content.
 
@@ -155,6 +155,8 @@ IPC: the mapped surface travels as an ordinary `SurfaceDescriptorDMABuf`. Add fo
 - Do not reuse `SetColorProperties`' existing derivation for these surfaces. **[measured]** it reads the monitor peak as 10000, passes a null `GdkWindow` and falls back to 80-nit SDR white for MaxCLL. Give display-mapped surfaces an explicit description path that touches none of that.
 - **[decision]** The Dolby path does not depend on `gfx.color_management.hdr`. That preference stays at its upstream default (false on Linux **[measured]**), so HDR10 and SDR video behave exactly as in an unpatched 161 (acceptance criterion 5). A display-mapped PQ surface takes the HDR subsurface route because of its tag.
 - A surface tagged `STANDARD_SDR_SRGB` is an ordinary sRGB RGB image for every consumer.
+- **A `DISPLAY_PQ` surface is only ever presented on a native layer [decision].** `DMABUFTextureHostOGL` pushes it as a compositor-surface item (prefer compositor surface, external compositing) with an opaque `RGBA8` descriptor; no WebRender format is added, because the descriptor is never sampled. **Invariant:** a `DISPLAY_PQ` surface never gets a GL texture. `RenderDMABUFTextureHost::Lock` with a GL context (in-scene drawing) returns an invalid image for it, which draws nothing, and that refusal demotes the stream's witness to SDR at once. RGB images promote only as overlays, so in-scene fallback (masks, complex transforms, filters, the overlay limit) is a steady state, not a rare case.
+- **The description follows the buffer.** The subsurface's image description is set from the attached surface's tag in the same commit as the buffer, through a re-describe entry on the existing colour surface. `SetColorProperties` describes a layer once, at `Map()`, and `WaylandSurface::SetColorManagementLocked` asserts it is not called twice, so it cannot do this. An SDR-tagged buffer never keeps a stale PQ description.
 - Fix the three description bugs upstream-style only if a criterion needs them; otherwise leave HDR10 presentation alone and record them in `docs/` as findings.
 
 ## 6. The display target
@@ -175,7 +177,7 @@ The GTK design requires an actual per-view native render witness before it uses 
 | Its layer is currently presented as an HDR subsurface, the compositor advertises parametric descriptions with PQ, and the window's target is valid | `DISPLAY_PQ` with that target |
 | Anything else: no colour management, SDR output, X11, software WebRender, video not promoted to its own layer, video not in any window | `STANDARD_SDR_SRGB` |
 
-A new stream starts at `STANDARD_SDR_SRGB`. It is upgraded when the parent first reports the witness for it.
+A new stream starts at `STANDARD_SDR_SRGB`. It is upgraded when the parent first reports the witness for it. The witness is issued at attach, which is the actual presentation and the only point where the layer's window and target are known. A `DISPLAY_PQ` surface refused for in-scene drawing (section 5.5) demotes its stream to `STANDARD_SDR_SRGB` at once.
 
 ### 6.3 How it reaches RDD
 
@@ -189,7 +191,8 @@ A new stream starts at `STANDARD_SDR_SRGB`. It is upgraded when the parent first
 - Each mapped surface carries the generation it was mapped for. During playback a target change corrects itself within the decoder's queue depth.
 - **Stale surfaces are still described truthfully.** A `DISPLAY_PQ` surface mapped for an old target is still PQ/BT.2020 and is presented as such.
 - **Re-map on demand.** When the parent is about to keep presenting a surface whose generation or destination no longer matches (paused, ended, or a destination switch), it sends `RemapDolbyVision(pictureId, newTarget)` to RDD. RDD maps the retained source picture again and returns a new surface, which replaces the attached one. Until it arrives the parent keeps presenting the previous correctly destined picture.
-- **Destination mismatch is not presentable.** A `DISPLAY_PQ` surface must never be drawn as sRGB (washed out), so on demotion the parent holds the last presented picture and requests the SDR re-map rather than drawing the PQ buffer in-scene. An SDR surface on an HDR layer is harmless and is presented while the PQ re-map is pending.
+- **Destination mismatch is not presentable.** A `DISPLAY_PQ` surface must never be drawn as sRGB (washed out). On demotion the parent requests the SDR re-map and draws nothing for that video until it arrives: once the native layer is gone there is no correct picture to hold in-scene, so the gap is a blank bounded by one re-map round trip. A paused video always receives its SDR re-map and never stays blank. An SDR surface on an HDR layer is presented while the PQ re-map is pending, because its description is switched with the buffer (section 5.5).
+- **Ordering [decision].** The PQ witness is enabled in the same slice as `RemapDolbyVision`, so a paused PQ picture can always be re-mapped. This is ordering of work, not a gate.
 - **Retention.** A mapped surface keeps its source picture and record alive in RDD for exactly as long as the surface is alive. This does not lengthen VA surface lifetimes beyond today's, where the VA surface itself is the output.
 - **What retention holds.** The retained source is the ordinary `layers::Image` an unpatched Firefox would have emitted for that picture, plus the record: the `DMABufSurfaceImage` for VA-API and Vulkan pictures, and the shared-buffer image for software pictures. A bare `DMABufSurface` or `AVBufferRef` is not enough. **[confirmed]** The frame pool treats a surface as free once its global reference drops (`FFmpegVideoFramePool.cpp:140`, `:197-202`) and only `DMABufSurfaceImage` takes that reference (`gfx/layers/DMABUFSurfaceImage.cpp:39`), so FFmpeg would reuse the VA surface under a re-map; a raw `AVBufferRef` outliving the decoder trips the shared-buffer release assertion (`FFmpegVideoDecoder.cpp:1035`). The entry hangs off the mapped RDD-side image, which `RecvReadback` already finds in `mImageMap` (`RemoteMediaManagerParent.cpp:300-304`); the mapper keeps only a weak `pictureId` table for `RemapDolbyVision`. Entries can outlive their decoder, so the mapper and its core handle are reference-counted.
 
@@ -269,8 +272,8 @@ Map each to its acceptance criterion with `effort check --criteria` when run.
 2. **PR batch A (core):** `librog-dovi-map` with the ABI in 4.3, the GTK adapter over it, extraction acceptance 4.5. Review, fast lane, merge, install with the owner present.
 3. Compile and test patches 0001–0003.
 4. `DolbyVisionMapper` in RDD with the SDR destination only; sandbox policy; Profile 8 on Intel end to end.
-5. Target feedback, witness, `DISPLAY_PQ`, description path; pixel comparisons.
-6. Re-map on target change and on destination switch; paused re-target test.
+5. Target feedback, witness, `DISPLAY_PQ`, compositor-only PQ presentation, per-buffer description, and re-map on target change and destination switch (section 7), as one slice; pixel comparisons.
+6. Paused re-target test.
 7. Profile 8 capability answers; Plurx Profile 8 and Profile 7-as-8.1.
 8. Readback rule (section 9); then Profile 5 and its capability answers.
 9. NVIDIA routes; record limits.
