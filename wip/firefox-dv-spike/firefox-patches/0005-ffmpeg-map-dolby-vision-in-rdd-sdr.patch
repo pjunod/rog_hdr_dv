@@ -29,10 +29,17 @@ Description: ffmpeg: map Dolby Vision pictures in RDD to the SDR destination
  export (VA fourcc translated to the DRM one), Vulkan from its DRM descriptor
  with duplicated fds, after waiting on a Vulkan copy's sync-file semaphore.
  Software pictures go through rog_dovi_map_planes over mFrame. The core
- allocates a DRM_FORMAT_ABGR2101010 DMABuf on the render node, offered the
- parent's ABGR2101010 modifiers, now published as
- gfxVars::DMABufModifiersABGR2101010; without them none are offered and the
- core declines the output.
+ allocates a DRM_FORMAT_ABGR8888 (R8G8B8A8) DMABuf on the render node,
+ offered the compositor's own ABGR8888 modifiers, which the parent now
+ publishes as gfxVars::DMABufModifiersABGR8888 only when the compositor (or
+ EGL) reports the format; without them none are offered and the core
+ declines the output, and no other format's list is borrowed. ABGR8888 is
+ used because WebRender on Linux has no 10-bit RGBA image format
+ (DMABUFTextureHostOGL has no R10G10B10A2 case), so an ABGR2101010 picture
+ could be neither drawn in-scene nor promoted. The parent also publishes
+ gfxVars::DMABufModifiersABGR2101010 for the later DISPLAY_PQ output. The
+ parent describes a display-mapped RGBA picture to WebRender as opaque; it
+ stays premultiplied (TextureFlags::DEFAULT), which promotion requires.
  .
  A mapped picture is wrapped by the new DMABufSurfaceRGBA::ImportDMABufSurface
  (own UID, a global ref count, recycling disabled so the compositor caches no
@@ -74,7 +81,7 @@ Forwarded: not-needed
          "xkbcommon/xkbcommon.h",
 --- /dev/null
 +++ b/dom/media/platforms/ffmpeg/DolbyVisionMapper.cpp
-@@ -0,0 +1,623 @@
+@@ -0,0 +1,624 @@
 +/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
 +/* vim: set ts=8 sts=2 et sw=2 tw=80: */
 +/* This Source Code Form is subject to the terms of the Mozilla Public
@@ -105,7 +112,7 @@ Forwarded: not-needed
 +
 +// The in-tree gbm.h (third_party/gbm) lacks P010; same fallback as
 +// widget/gtk/DMABufFormats.cpp. The other GBM_FORMAT_* used here
-+// (ABGR2101010, NV12) are in it.
++// (ABGR8888, ABGR2101010, NV12) are in it.
 +#ifndef GBM_FORMAT_P010
 +#  define GBM_FORMAT_P010 \
 +    __gbm_fourcc_code('P', '0', '1', '0') /* 2x2 subsampled Cr:Cb plane */
@@ -377,15 +384,15 @@ Forwarded: not-needed
 +                static_cast<unsigned>(aConfig.mProfile), core->mProfileMask);
 +    return nullptr;
 +  }
-+  // The output is ABGR2101010, offered the modifiers the parent configured
-+  // for that format from the compositor's DMABuf feedback or EGL
-+  // (gfxVars::DMABufModifiersABGR2101010, which GlobalDMABufFormats reads in
++  // The standard SDR output is ABGR8888, offered the modifiers the parent
++  // configured for that format from the compositor's DMABuf feedback or EGL
++  // (gfxVars::DMABufModifiersABGR8888, which GlobalDMABufFormats reads in
 +  // this process). RDD has no Wayland connection of its own. Without them no
 +  // modifier is offered and the core declines the output; another format's
-+  // list is never borrowed.
++  // list (ARGB8888's included) is never borrowed.
 +  nsTArray<uint64_t> modifiers;
 +  if (widget::DRMFormat* format = widget::GetGlobalDMABufFormats()->GetDRMFormat(
-+          GBM_FORMAT_ABGR2101010)) {
++          GBM_FORMAT_ABGR8888)) {
 +    for (uint64_t modifier : *format->GetModifiers()) {
 +      if (modifier != DRM_FORMAT_MOD_INVALID) {
 +        modifiers.AppendElement(modifier);
@@ -394,7 +401,7 @@ Forwarded: not-needed
 +  }
 +  if (modifiers.IsEmpty()) {
 +    MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
-+                "DolbyVisionMapper: no ABGR2101010 modifiers from the parent; "
++                "DolbyVisionMapper: no ABGR8888 modifiers from the parent; "
 +                "the core will decline every output");
 +  }
 +  rog_dovi_mapper_params params = {};
@@ -472,10 +479,11 @@ Forwarded: not-needed
 +  output.kind = ROG_DOVI_OUTPUT_DMABUF;
 +  output.width = aRecord.Width();
 +  output.height = aRecord.Height();
-+  // Full-range sRGB in DRM_FORMAT_ABGR2101010, the format of the DISPLAY_PQ
-+  // destination and of Firefox's own HLG-to-PQ conversion
-+  // (docs/FIREFOX_DOLBY_VISION.md, section 5.4 item 6).
-+  output.drm_fourcc = GBM_FORMAT_ABGR2101010;
++  // Full-range sRGB in DRM_FORMAT_ABGR8888 (gfx::SurfaceFormat::R8G8B8A8),
++  // an RGBA format WebRender both draws in-scene and promotes to a native
++  // layer. WebRender has no 10-bit RGBA image format, so an ABGR2101010
++  // picture could be neither (DMABUFTextureHostOGL has no such case).
++  output.drm_fourcc = GBM_FORMAT_ABGR8888;
 +  output.num_modifiers = static_cast<uint32_t>(mModifiers.Length());
 +  output.modifiers = mModifiers.IsEmpty() ? nullptr : mModifiers.Elements();
 +  for (auto& plane : output.planes) {
@@ -850,8 +858,8 @@ Forwarded: not-needed
 +  const uint64_t mInputNode;
 +  const uint64_t mStreamId;
 +  const bool mNoBaseFallback;
-+  // Modifiers offered for the ABGR2101010 output: the parent's, from
-+  // gfxVars::DMABufModifiersABGR2101010. Empty when the parent has none; the
++  // Modifiers offered for the ABGR8888 SDR output: the parent's, from
++  // gfxVars::DMABufModifiersABGR8888. Empty when the parent has none; the
 +  // core then declines the output.
 +  const nsTArray<uint64_t> mModifiers;
 +  // Decline reasons and not-describable pictures already logged for this
@@ -1444,14 +1452,34 @@ Forwarded: not-needed
      if CONFIG["MOZ_ENABLE_VULKAN_VIDEO"]:
 --- a/gfx/config/gfxVars.h
 +++ b/gfx/config/gfxVars.h
-@@ -136,6 +136,7 @@ class MOZ_STACK_CLASS gfxVarsCollectUpdates;
+@@ -136,6 +136,8 @@ class MOZ_STACK_CLASS gfxVarsCollectUpdates;
    _(GPUProcessEnabled, bool, false)                                \
    _(DMABufModifiersP010, ArrayOfuint64_t, nsTArray<uint64_t>())    \
    _(DMABufModifiersNV12, ArrayOfuint64_t, nsTArray<uint64_t>())    \
 +  _(DMABufModifiersABGR2101010, ArrayOfuint64_t, nsTArray<uint64_t>()) \
++  _(DMABufModifiersABGR8888, ArrayOfuint64_t, nsTArray<uint64_t>())  \
    _(AllowGLNorm16Textures, bool, false)                            \
    _(WebRenderLayerCompositorDCompTexture, bool, false)             \
    _(WebRenderOverlayHDR, bool, false)                              \
+--- a/gfx/layers/opengl/DMABUFTextureHostOGL.cpp
++++ b/gfx/layers/opengl/DMABUFTextureHostOGL.cpp
+@@ -118,8 +118,14 @@ void DMABUFTextureHostOGL::PushResourceUpdates(
+       if (NS_WARN_IF(!format)) {
+         return;
+       }
+-      wr::ImageDescriptor descriptor(GetSize(), *format,
+-                                     wr::ToOpacityType(mSurface->GetFormat()));
++      // A picture a Dolby Vision mapper produced covers its whole buffer with
++      // opaque pixels; its alpha channel carries nothing.
++      const bool displayMapped =
++          mSurface->GetDisplayMappedKind() != DMABufDisplayMappedKind::None;
++      wr::ImageDescriptor descriptor(
++          GetSize(), *format,
++          displayMapped ? wr::OpacityType::Opaque
++                        : wr::ToOpacityType(mSurface->GetFormat()));
+       (aResources.*method)(aImageKeys[0], descriptor, aExtID, imageType, 0,
+                            /* aNormalizedUvs */ false);
+       break;
 --- a/security/sandbox/linux/broker/SandboxBrokerPolicyFactory.cpp
 +++ b/security/sandbox/linux/broker/SandboxBrokerPolicyFactory.cpp
 @@ -12,6 +12,7 @@
@@ -1576,21 +1604,27 @@ Forwarded: not-needed
    AddV4l2Dependencies(policy.get());
 --- a/widget/gtk/DMABufFormats.cpp
 +++ b/widget/gtk/DMABufFormats.cpp
-@@ -481,7 +481,12 @@ void GlobalDMABufFormats::SetModifiersToGfxVars() {
+@@ -481,7 +481,18 @@ void GlobalDMABufFormats::SetModifiersToGfxVars() {
    }
  
    ConfigureFormat(formats, mFormatYUV420, GBM_FORMAT_YUV420);
 -  ConfigureFormat(formats, mFormatABGR2101010, GBM_FORMAT_ABGR2101010);
 +  // Published for the RDD process, whose Dolby Vision mapper allocates its
-+  // output in this format.
++  // DISPLAY_PQ output in this format.
 +  if (ConfigureFormat(formats, mFormatABGR2101010, GBM_FORMAT_ABGR2101010)) {
 +    gfxVars::SetDMABufModifiersABGR2101010(
 +        *mFormatABGR2101010->GetModifiers());
 +  }
++  // Published for the RDD process, whose Dolby Vision mapper allocates its
++  // standard SDR output in this format. Only what the compositor (or EGL)
++  // reports: it is not added as a basic format, so nothing else changes.
++  if (ConfigureFormat(formats, mFormatABGR8888, GBM_FORMAT_ABGR8888)) {
++    gfxVars::SetDMABufModifiersABGR8888(*mFormatABGR8888->GetModifiers());
++  }
  }
  
  void GlobalDMABufFormats::GetModifiersFromGfxVars() {
-@@ -497,6 +502,10 @@ void GlobalDMABufFormats::GetModifiersFromGfxVars() {
+@@ -497,6 +508,14 @@ void GlobalDMABufFormats::GetModifiersFromGfxVars() {
      mFormatNV12 =
          new DRMFormat(GBM_FORMAT_NV12, gfxVars::DMABufModifiersNV12());
    }
@@ -1598,9 +1632,35 @@ Forwarded: not-needed
 +    mFormatABGR2101010 = new DRMFormat(GBM_FORMAT_ABGR2101010,
 +                                       gfxVars::DMABufModifiersABGR2101010());
 +  }
++  if (!gfxVars::DMABufModifiersABGR8888().IsEmpty()) {
++    mFormatABGR8888 =
++        new DRMFormat(GBM_FORMAT_ABGR8888, gfxVars::DMABufModifiersABGR8888());
++  }
  }
  
  DRMFormat* GlobalDMABufFormats::GetDRMFormat(int32_t aFOURCCFormat) {
+@@ -515,6 +534,8 @@ DRMFormat* GlobalDMABufFormats::GetDRMFormat(int32_t aFOURCCFormat) {
+       return mFormatYUV420;
+     case GBM_FORMAT_ABGR2101010:
+       return mFormatABGR2101010;
++    case GBM_FORMAT_ABGR8888:
++      return mFormatABGR8888;
+     default:
+       gfxCriticalNoteOnce << "DMABufDevice::GetDRMFormat() unknow format: "
+                           << aFOURCCFormat;
+--- a/widget/gtk/DMABufFormats.h
++++ b/widget/gtk/DMABufFormats.h
+@@ -132,6 +132,10 @@ class GlobalDMABufFormats final {
+   RefPtr<DRMFormat> mFormatNV12;
+   RefPtr<DRMFormat> mFormatYUV420;
+   RefPtr<DRMFormat> mFormatABGR2101010;
++  // For the RDD process only, whose Dolby Vision mapper allocates its
++  // standard SDR destination in this format. Null when neither the
++  // compositor nor EGL reports it.
++  RefPtr<DRMFormat> mFormatABGR8888;
+ };
+ 
+ GlobalDMABufFormats* GetGlobalDMABufFormats();
 --- a/widget/gtk/DMABufSurface.cpp
 +++ b/widget/gtk/DMABufSurface.cpp
 @@ -1133,6 +1133,42 @@ bool DMABufSurfaceRGBA::Create(

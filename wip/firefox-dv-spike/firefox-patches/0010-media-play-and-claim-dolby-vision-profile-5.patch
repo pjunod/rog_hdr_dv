@@ -1,0 +1,482 @@
+Description: play and claim Dolby Vision Profile 5
+ Demux keeps exactly a well-formed Profile 5 track (dvh1/dvhe entry, record
+ version 1, RPU and base layer present, no enhancement layer,
+ bl_signal_compatibility_id 0, md_compression 0) with its DolbyVisionConfig;
+ everything else keeps patch 0002's decline. Demux does not depend on what
+ RDD reported.
+ .
+ Its base layer is not a picture to show, so PDMFactory refuses such a
+ configuration, in one rule (DeclinesDolbyVisionWithoutBase) applied to every
+ support query, decoder creation and the encrypted path, for every module
+ except one that maps it (RDD's FFmpeg module when it maps Profile 5) or
+ forwards it to a process applying the same rule (RemoteDecoderModule).
+ A Profile 5 file without the mapping core fails to load instead of playing
+ audio only. With the readback rule in patch 0008,
+ kDolbyVisionProfile5ReadbackImplemented is true, so Profile 5 codec strings
+ are claimed where RDD maps Profile 5.
+Author: ROG HDR contributors <rog-hdr@invalid>
+Forwarded: not-needed
+--- a/dom/media/MediaInfo.h
++++ b/dom/media/MediaInfo.h
+@@ -354,6 +354,17 @@ struct DolbyVisionConfig {
+   uint8_t mMdCompression = 0;
+   CopyableTArray<uint8_t> mRawRecord;
+   bool operator==(const DolbyVisionConfig&) const = default;
++
++  // True when the HEVC base layer is a displayable picture without the RPU:
++  // Profile 8 with bl_signal_compatibility_id 1 (HDR10), 2 (SDR) or 4 (HLG).
++  // Any other stream (Profile 5) may be shown only mapped, so a decoder
++  // module that does not map it must decline it
++  // (PlatformDecoderModule::MapsDolbyVisionWithoutBase()).
++  bool HasDisplayableBaseLayer() const {
++    return mProfile == 8 &&
++           (mBlSignalCompatibilityId == 1 || mBlSignalCompatibilityId == 2 ||
++            mBlSignalCompatibilityId == 4);
++  }
+ };
+ 
+ // Stores info relevant to presenting media frames.
+--- a/dom/media/gtest/TestMP4Demuxer.cpp
++++ b/dom/media/gtest/TestMP4Demuxer.cpp
+@@ -1278,8 +1278,10 @@ TEST(MP4Demuxer, VideoInfoDolbyVisionDeclined)
+     uint8_t mCompatibilityId;
+     bool mDolbyVisionEntry;
+   } kDeclined[] = {
+-      {5, 0, true}, {5, 0, false}, {8, 0, false}, {8, 6, true},
+-      {7, 6, true}, {4, 2, true},
++      // Profile 5 in an hvc1/hev1 entry, or in a dvh1/dvhe entry with a
++      // nonzero compatibility id.
++      {5, 0, false}, {5, 1, true},
++      {8, 0, false}, {8, 6, true}, {7, 6, true}, {4, 2, true},
+   };
+   for (const auto& c : kDeclined) {
+     auto si = MakeDolbyVisionSampleInfo(c.mProfile, c.mCompatibilityId,
+@@ -1300,6 +1302,66 @@ TEST(MP4Demuxer, VideoInfoDolbyVisionDeclined)
+   EXPECT_TRUE(MP4VideoInfo::IsDeclinedDolbyVisionTrack(si));
+ }
+ 
++TEST(MP4Demuxer, VideoInfoDolbyVisionProfile5)
++{
++  // A well-formed Profile 5 dvh1/dvhe track is kept, with its configuration,
++  // to be played mapped; demux does not ask whether a mapper exists.
++  auto si = MakeDolbyVisionSampleInfo(5, 0, true);
++  EXPECT_FALSE(MP4VideoInfo::IsDeclinedDolbyVisionTrack(si));
++  auto vi = MakeVideoInfo(&si);
++  auto ti = MakeTrackInfo();
++  MP4VideoInfo info;
++  ASSERT_NS_SUCCEEDED(info.Update(&ti, &vi));
++  EXPECT_TRUE(info.mMimeType.EqualsLiteral("video/hevc"));
++  ASSERT_TRUE(info.mDolbyVisionConfig.isSome());
++  const auto& dv = info.mDolbyVisionConfig.ref();
++  EXPECT_EQ(dv.mVersionMajor, 1u);
++  EXPECT_EQ(dv.mProfile, 5u);
++  EXPECT_TRUE(dv.mRpuPresent);
++  EXPECT_TRUE(dv.mBlPresent);
++  EXPECT_FALSE(dv.mElPresent);
++  EXPECT_EQ(dv.mBlSignalCompatibilityId, 0u);
++  EXPECT_EQ(dv.mMdCompression, 0u);
++  // Its base layer is not a picture to show, so only a mapping decoder
++  // module may take it.
++  EXPECT_FALSE(dv.HasDisplayableBaseLayer());
++
++  // Any other Profile 5 record layout keeps today's decline.
++  auto declines = [](Mp4parseTrackVideoSampleInfo aInfo) {
++    EXPECT_TRUE(MP4VideoInfo::IsDeclinedDolbyVisionTrack(aInfo));
++    auto vi = MakeVideoInfo(&aInfo);
++    auto ti = MakeTrackInfo();
++    MP4VideoInfo info;
++    EXPECT_EQ(NS_ERROR_DOM_MEDIA_METADATA_ERR, info.Update(&ti, &vi).Code());
++    EXPECT_TRUE(info.mDolbyVisionConfig.isNothing());
++  };
++  {
++    auto c = MakeDolbyVisionSampleInfo(5, 0, true);
++    c.dolby_vision_config.dv_version_major = 2;
++    declines(c);
++  }
++  {
++    auto c = MakeDolbyVisionSampleInfo(5, 0, true);
++    c.dolby_vision_config.rpu_present_flag = false;
++    declines(c);
++  }
++  {
++    auto c = MakeDolbyVisionSampleInfo(5, 0, true);
++    c.dolby_vision_config.bl_present_flag = false;
++    declines(c);
++  }
++  {
++    auto c = MakeDolbyVisionSampleInfo(5, 0, true);
++    c.dolby_vision_config.el_present_flag = true;
++    declines(c);
++  }
++  {
++    auto c = MakeDolbyVisionSampleInfo(5, 0, true);
++    c.dolby_vision_config.dv_md_compression = 1;
++    declines(c);
++  }
++}
++
+ TEST(MP4Demuxer, VideoInfoDolbyVisionBaseLayerOnly)
+ {
+   // Profile 7 signalled inside an hvc1/hev1 entry keeps playing its HEVC base
+--- a/dom/media/ipc/RemoteDecoderModule.h
++++ b/dom/media/ipc/RemoteDecoderModule.h
+@@ -35,6 +35,12 @@ class RemoteDecoderModule : public PlatformDecoderModule {
+   media::MediaCodecsSupported DolbyVisionSupport() const override;
+   // Resolves once the remote process has reported its codec support.
+   RefPtr<GenericNonExclusivePromise> DolbyVisionSupportKnown() const override;
++  // The remote process's PDMFactory applies the same rule to the module that
++  // would decode there, which then maps the stream or declines it.
++  bool MapsDolbyVisionWithoutBase(
++      const DolbyVisionConfig& aConfig) const override {
++    return true;
++  }
+ 
+   RefPtr<CreateDecoderPromise> AsyncCreateDecoder(
+       const CreateDecoderParams& aParams) override;
+--- a/dom/media/mediasource/test/test_DolbyVisionCodecStrings.html
++++ b/dom/media/mediasource/test/test_DolbyVisionCodecStrings.html
+@@ -13,16 +13,13 @@
+ // answer a Dolby Vision codecs string from one decision: the profiles the RDD
+ // process reported that it maps, and this build rendering them completely.
+ // The harness cannot set what RDD reports, so this test checks what holds on
+-// every machine: once the report has arrived, Profile 8 gets the same answer
+-// from every API, and only when HEVC Main 10 plays; Profile 5 (no readback
+-// rule yet), every other profile and every malformed string are declined
+-// everywhere.
++// every machine: once the report has arrived, Profiles 5 and 8 each get the
++// same answer from every API, and only when HEVC Main 10 plays; every other
++// profile and every malformed string is declined everywhere.
+ 
+ SimpleTest.waitForExplicitFinish();
+ 
+ const DECLINED = [
+-  // Profile 5 waits for the readback rule.
+-  "dvh1.05.06", "dvhe.05.06", "dvh1.05.09",
+   // Profiles this build never maps.
+   "dvh1.04.06", "dvhe.04.06", "dvh1.07.06", "dvhe.07.06", "dvh1.09.06",
+   "dvav.09.05", "dva1.09.05", "dav1.10.06",
+@@ -31,7 +28,11 @@ const DECLINED = [
+   "dvh1.08.14", "DVH1.08.06", "dvh1.0x.06",
+ ];
+ 
+-const PROFILE8 = ["dvh1.08.06", "dvhe.08.06", "dvh1.08.10", "dvhe.08.01"];
++// Claimed only where the decoding process maps the profile.
++const MAPPED = [
++  "dvh1.08.06", "dvhe.08.06", "dvh1.08.10", "dvhe.08.01",
++  "dvh1.05.06", "dvhe.05.06", "dvh1.05.09",
++];
+ 
+ // An HEVC Main 10 string: a claimed Dolby Vision string implies it plays.
+ const HEVC_MAIN10 = 'video/mp4; codecs="hvc1.2.4.L153.B0"';
+@@ -70,7 +71,7 @@ async function answers(codec) {
+   // to report its codec support (launching it if needed) before it answers,
+   // while canPlayType and isTypeSupported decline until that report has
+   // arrived. Wait for it first, so every answer below comes from the same
+-  // report. On a build that claims Profile 8, this also runs decodingInfo's
++  // report. On a build that claims a profile, this also runs decodingInfo's
+   // decoder probe with the synthesized HEVC Main 10 configuration.
+   const firstAnswer = await decodingInfo("file", mp4("dvh1.08.06"));
+   info(`dvh1.08.06 decodingInfo once reported: ${firstAnswer}`);
+@@ -87,7 +88,7 @@ async function answers(codec) {
+ 
+   const hevcMain10 =
+     document.createElement("video").canPlayType(HEVC_MAIN10) != "";
+-  for (const codec of PROFILE8) {
++  for (const codec of MAPPED) {
+     const a = await answers(codec);
+     const claimed = a.isTypeSupported;
+     info(`${codec}: ${JSON.stringify(a)}`);
+--- a/dom/media/mp4/DecoderData.cpp
++++ b/dom/media/mp4/DecoderData.cpp
+@@ -299,6 +299,41 @@ bool MP4AudioInfo::IsValid() const {
+           mExtendedProfile > 0);
+ }
+ 
++// Profile 8 bitstreams whose base layer is displayable without the RPU:
++// bl_signal_compatibility_id 1 (HDR10), 2 (SDR) and 4 (HLG), per "Dolby Vision
++// Profiles and Levels".
++static bool HasDisplayableDolbyVisionBaseLayer(
++    const Mp4parseDolbyVisionConfig& aConfig) {
++  if (aConfig.dv_profile != 8) {
++    return false;
++  }
++  switch (aConfig.dv_bl_signal_compatibility_id) {
++    case 1:
++    case 2:
++    case 4:
++      return true;
++    default:
++      return false;
++  }
++}
++
++// A Profile 5 track exactly as "Dolby Vision Profiles and Levels" defines it:
++// a dvh1/dvhe sample entry whose version 1 record has the RPU and the base
++// layer, no enhancement layer, bl_signal_compatibility_id 0 and no metadata
++// compression. Its base layer is not a displayable picture, so it is played
++// only mapped: the configuration goes to the decoder, and every decoder
++// module that does not map it declines it (PlatformDecoderModule::
++// MapsDolbyVisionWithoutBase()). Demux does not ask whether a mapper exists.
++static bool IsMappedOnlyDolbyVisionProfile5(
++    const Mp4parseTrackVideoSampleInfo& aInfo) {
++  const auto& dv = aInfo.dolby_vision_config;
++  return aInfo.codec_type == MP4PARSE_CODEC_HEVC &&
++         aInfo.dolby_vision_sample_entry && aInfo.has_dolby_vision_config &&
++         dv.dv_profile == 5 && dv.dv_version_major == 1 &&
++         dv.rpu_present_flag && dv.bl_present_flag && !dv.el_present_flag &&
++         dv.dv_bl_signal_compatibility_id == 0 && dv.dv_md_compression == 0;
++}
++
+ MediaResult MP4VideoInfo::Update(const Mp4parseTrackInfo* track,
+                                  const Mp4parseTrackVideoInfo* video) {
+   auto rv = VerifyAudioOrVideoInfoAndRecordTelemetry(video);
+@@ -413,7 +448,8 @@ MediaResult MP4VideoInfo::Update(const Mp4parseTrackInfo* track,
+   }
+   if (codecType == MP4PARSE_CODEC_HEVC && si.has_dolby_vision_config) {
+     const auto& dv = si.dolby_vision_config;
+-    if (HasDisplayableDolbyVisionBaseLayer(dv)) {
++    if (HasDisplayableDolbyVisionBaseLayer(dv) ||
++        IsMappedOnlyDolbyVisionProfile5(si)) {
+       DolbyVisionConfig config;
+       config.mVersionMajor = dv.dv_version_major;
+       config.mVersionMinor = dv.dv_version_minor;
+@@ -437,24 +473,6 @@ MediaResult MP4VideoInfo::Update(const Mp4parseTrackInfo* track,
+   return NS_OK;
+ }
+ 
+-// Profile 8 bitstreams whose base layer is displayable without the RPU:
+-// bl_signal_compatibility_id 1 (HDR10), 2 (SDR) and 4 (HLG), per "Dolby Vision
+-// Profiles and Levels".
+-static bool HasDisplayableDolbyVisionBaseLayer(
+-    const Mp4parseDolbyVisionConfig& aConfig) {
+-  if (aConfig.dv_profile != 8) {
+-    return false;
+-  }
+-  switch (aConfig.dv_bl_signal_compatibility_id) {
+-    case 1:
+-    case 2:
+-    case 4:
+-      return true;
+-    default:
+-      return false;
+-  }
+-}
+-
+ /* static */
+ bool MP4VideoInfo::IsDeclinedDolbyVisionTrack(
+     const Mp4parseTrackVideoSampleInfo& aInfo) {
+@@ -471,12 +489,15 @@ bool MP4VideoInfo::IsDeclinedDolbyVisionTrack(
+     return false;
+   }
+   const auto& dv = aInfo.dolby_vision_config;
+-  if (HasDisplayableDolbyVisionBaseLayer(dv)) {
++  if (HasDisplayableDolbyVisionBaseLayer(dv) ||
++      IsMappedOnlyDolbyVisionProfile5(aInfo)) {
+     return false;
+   }
+-  // Without a compatible base layer (Profile 5) the samples are not ordinary
+-  // HEVC pictures whatever the sample entry says. A dvh1/dvhe entry of any
+-  // other profile (4, 7, ...) was never presented before either.
++  // Without a compatible base layer the samples are not ordinary HEVC
++  // pictures whatever the sample entry says, and anything but a well-formed
++  // Profile 5 dvh1/dvhe track (an hvc1/hev1 entry, another record layout) is
++  // not one this build maps. A dvh1/dvhe entry of any other profile (4, 7,
++  // ...) was never presented before either.
+   if (dv.dv_bl_signal_compatibility_id == 0 || aInfo.dolby_vision_sample_entry) {
+     MOZ_LOG_FMT(gMP4MetadataLog, LogLevel::Warning,
+                 "Declining Dolby Vision profile {} track with compatibility id "
+--- a/dom/media/mp4/DecoderData.h
++++ b/dom/media/mp4/DecoderData.h
+@@ -68,8 +68,10 @@ class MP4VideoInfo : public mozilla::VideoInfo {
+   virtual bool IsValid() const override;
+ 
+   // True for a Dolby Vision HEVC track that must not be presented as ordinary
+-  // HEVC: a dvh1/dvhe sample entry that is not Profile 8 with a displayable
+-  // base layer, or any record without a compatible base layer (Profile 5).
++  // HEVC: a dvh1/dvhe sample entry that is neither Profile 8 with a
++  // displayable base layer nor a well-formed Profile 5 track (which is kept,
++  // with its configuration, to be played mapped), or any other record
++  // without a compatible base layer.
+   // MP4Metadata skips such a track like an unrecognised codec, which is how
+   // dvh1/dvhe tracks were handled before they were parsed. Logs the reason.
+   static bool IsDeclinedDolbyVisionTrack(
+--- a/dom/media/platforms/MediaCodecsSupport.h
++++ b/dom/media/platforms/MediaCodecsSupport.h
+@@ -99,9 +99,11 @@ inline constexpr MediaCodecsSupported kMediaCodecsDolbyVisionMask = {
+ // tell a page that it plays only once content readback of a display-mapped
+ // picture (drawImage, WebGL upload, captureStream) returns that picture's SDR
+ // mapping (docs/FIREFOX_DOLBY_VISION.md, section 9, in the ROG HDR project).
+-// That readback rule is not implemented yet. The patch that implements it
+-// sets this to true; nothing else declines Profile 5 codec strings.
+-inline constexpr bool kDolbyVisionProfile5ReadbackImplemented = false;
++// That readback rule is patch 0008 of the ROG HDR series (RecvReadback
++// returns a DISPLAY_PQ picture's SDR mapping), and its audit found that every
++// content readback path ends at SDR or a refusal. Setting this to false is
++// the only thing that would decline Profile 5 codec strings again.
++inline constexpr bool kDolbyVisionProfile5ReadbackImplemented = true;
+ 
+ // All encode related entries.
+ inline constexpr MediaCodecsSupported kMediaCodecsEncodeMask = {
+--- a/dom/media/platforms/PDMFactory.cpp
++++ b/dom/media/platforms/PDMFactory.cpp
+@@ -347,12 +347,44 @@ RefPtr<PlatformDecoderModule::CreateDecoderPromise> PDMFactory::CreateDecoder(
+                       CreateDecoderParams::EncryptedCustomIdent::True);
+ 
+   if (isEncrypted) {
++    if (DeclinesDolbyVisionWithoutBase(*mEMEPDM, aParams.mConfig)) {
++      return PlatformDecoderModule::CreateDecoderPromise::CreateAndReject(
++          MediaResult(NS_ERROR_DOM_MEDIA_FATAL_ERR,
++                      RESULT_DETAIL("%s does not map Dolby Vision without a "
++                                    "displayable base layer",
++                                    mEMEPDM->Name())),
++          __func__);
++    }
+     return CreateDecoderWithPDM(mEMEPDM, aParams);
+   }
+ 
+   return CheckAndMaybeCreateDecoder(CreateDecoderParamsForAsync(aParams), 0);
+ }
+ 
++/* static */
++bool PDMFactory::DeclinesDolbyVisionWithoutBase(
++    const PlatformDecoderModule& aModule, const TrackInfo& aConfig) {
++  const VideoInfo* video = aConfig.GetAsVideoInfo();
++  if (!video || !video->mDolbyVisionConfig ||
++      video->mDolbyVisionConfig->HasDisplayableBaseLayer()) {
++    return false;
++  }
++  // The base layer of this stream (Profile 5) is not a picture to show, so
++  // only a module that maps it, or forwards it to a process that applies
++  // this same rule, may decode it.
++  return !aModule.MapsDolbyVisionWithoutBase(*video->mDolbyVisionConfig);
++}
++
++/* static */
++media::DecodeSupportSet PDMFactory::ModuleSupports(
++    const PlatformDecoderModule& aModule, const SupportDecoderParams& aParams,
++    DecoderDoctorDiagnostics* aDiagnostics) {
++  if (DeclinesDolbyVisionWithoutBase(aModule, aParams.mConfig)) {
++    return media::DecodeSupportSet{};
++  }
++  return aModule.Supports(aParams, aDiagnostics);
++}
++
+ RefPtr<PlatformDecoderModule::CreateDecoderPromise>
+ PDMFactory::CheckAndMaybeCreateDecoder(CreateDecoderParamsForAsync&& aParams,
+                                        uint32_t aIndex,
+@@ -360,7 +392,8 @@ PDMFactory::CheckAndMaybeCreateDecoder(CreateDecoderParamsForAsync&& aParams,
+   uint32_t i = aIndex;
+   auto params = SupportDecoderParams(aParams);
+   for (; i < mCurrentPDMs.Length(); i++) {
+-    if (mCurrentPDMs[i]->Supports(params, nullptr /* diagnostic */).isEmpty()) {
++    if (ModuleSupports(*mCurrentPDMs[i], params, nullptr /* diagnostic */)
++            .isEmpty()) {
+       continue;
+     }
+     RefPtr<PlatformDecoderModule::CreateDecoderPromise> p =
+@@ -490,7 +523,7 @@ DecodeSupportSet PDMFactory::Supports(
+     const SupportDecoderParams& aParams,
+     DecoderDoctorDiagnostics* aDiagnostics) const {
+   if (mEMEPDM) {
+-    return mEMEPDM->Supports(aParams, aDiagnostics);
++    return ModuleSupports(*mEMEPDM, aParams, aDiagnostics);
+   }
+ 
+   RefPtr<PlatformDecoderModule> current =
+@@ -501,7 +534,7 @@ DecodeSupportSet PDMFactory::Supports(
+   }
+ 
+   // We have a PDM - check for + return SW/HW support info
+-  return current->Supports(aParams, aDiagnostics);
++  return ModuleSupports(*current, aParams, aDiagnostics);
+ }
+ 
+ already_AddRefed<PlatformDecoderModule> PDMFactory::GetDolbyVisionModule()
+@@ -538,7 +571,7 @@ RefPtr<PDMSupportsDecoderPromise> PDMFactory::SupportsAsync(
+ 
+   nsTArray<RefPtr<PDMSupportsDecoderPromise>> promises(mCurrentPDMs.Length());
+   for (const auto& m : mCurrentPDMs) {
+-    if (!m->Supports(aParams, nullptr).isEmpty()) {
++    if (!ModuleSupports(*m, aParams, nullptr).isEmpty()) {
+       promises.AppendElement(m->SupportsAsync(aParams));
+     }
+   }
+@@ -931,7 +964,7 @@ already_AddRefed<PlatformDecoderModule> PDMFactory::GetDecoderModule(
+ 
+   RefPtr<PlatformDecoderModule> pdm;
+   for (const auto& current : mCurrentPDMs) {
+-    if (!current->Supports(aParams, aDiagnostics).isEmpty()) {
++    if (!ModuleSupports(*current, aParams, aDiagnostics).isEmpty()) {
+       pdm = current;
+       break;
+     }
+--- a/dom/media/platforms/PDMFactory.h
++++ b/dom/media/platforms/PDMFactory.h
+@@ -124,6 +124,19 @@ class PDMFactory final {
+   // The module that would decode an HEVC Main 10 stream, or null.
+   already_AddRefed<PlatformDecoderModule> GetDolbyVisionModule() const;
+ 
++  // The one rule for a Dolby Vision stream without a displayable base layer
++  // (Profile 5): true when aConfig is such a stream and aModule neither maps
++  // it nor forwards it to a process that applies this rule
++  // (PlatformDecoderModule::MapsDolbyVisionWithoutBase()). Every support
++  // query and decoder creation here goes through it, so no module shows
++  // such a stream's base layer.
++  static bool DeclinesDolbyVisionWithoutBase(
++      const PlatformDecoderModule& aModule, const TrackInfo& aConfig);
++  // aModule.Supports(), but empty when DeclinesDolbyVisionWithoutBase().
++  static media::DecodeSupportSet ModuleSupports(
++      const PlatformDecoderModule& aModule, const SupportDecoderParams& aParams,
++      DecoderDoctorDiagnostics* aDiagnostics);
++
+   // Startup the provided PDM and add it to our list if successful.
+   bool StartupPDM(already_AddRefed<PlatformDecoderModule> aPDM,
+                   bool aInsertAtBeginning = false);
+--- a/dom/media/platforms/PlatformDecoderModule.h
++++ b/dom/media/platforms/PlatformDecoderModule.h
+@@ -477,6 +477,18 @@ class PlatformDecoderModule {
+     return GenericNonExclusivePromise::CreateAndResolve(true, __func__);
+   }
+ 
++  // True when this module may be given a Dolby Vision stream whose base
++  // layer is not displayable (aConfig, !HasDisplayableBaseLayer(): Profile
++  // 5): it decodes such a stream only mapped, never showing the base. A
++  // module that proxies to another process answers true, because that
++  // process applies the same rule to its own modules. Every other module
++  // answers false, and PDMFactory then treats it as not supporting the
++  // stream (PDMFactory::DeclinesDolbyVisionWithoutBase()).
++  virtual bool MapsDolbyVisionWithoutBase(
++      const DolbyVisionConfig& aConfig) const {
++    return false;
++  }
++
+  protected:
+   PlatformDecoderModule() = default;
+   virtual ~PlatformDecoderModule() = default;
+--- a/dom/media/platforms/ffmpeg/FFmpegDecoderModule.h
++++ b/dom/media/platforms/ffmpeg/FFmpegDecoderModule.h
+@@ -338,7 +338,7 @@ class FFmpegDecoderModule : public PlatformDecoderModule {
+     const media::MediaCodecsSupported support =
+         media::MCSInfo::GetDolbyVisionDecodeSupport(mask, main10, strict);
+     MOZ_LOG_FMT(
+-        sPDMLog, LogLevel::Info,
++        sPDMLog, LogLevel::Debug,
+         "FFmpeg Dolby Vision: HEVC Main 10 {}, dovi_metadata_strict {}, core "
+         "profile mask {:#x}: Profile 5 {}, Profile 8 {}",
+         main10 ? "decodes" : "absent", strict ? "present" : "absent", mask,
+@@ -350,6 +350,15 @@ class FFmpegDecoderModule : public PlatformDecoderModule {
+             : "not mapped");
+     return support;
+   }
++
++  // A stream without a displayable base layer (Profile 5) is decoded here
++  // only when this module maps its profile and this build renders it
++  // completely; the decoder's Init() still fails if no mapper can be made.
++  bool MapsDolbyVisionWithoutBase(
++      const DolbyVisionConfig& aConfig) const override {
++    return media::MCSInfo::IsDolbyVisionProfileClaimed(aConfig.mProfile,
++                                                       DolbyVisionSupport());
++  }
+ #endif
+ 
+  protected:
