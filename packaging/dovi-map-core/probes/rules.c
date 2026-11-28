@@ -63,10 +63,93 @@ static void destination_rules (void)
       "Profile 5 display without a target");
 }
 
+/* A synthetic record with the shape a decoded Profile 8.1 RPU has: 10-bit
+ * base, fixed-point coefficients, every piece a first-order polynomial, no
+ * NLQ. */
+static AVDOVIMetadata *valid_metadata (size_t *size)
+{
+  AVDOVIMetadata *m = av_dovi_metadata_alloc (size);
+  if (!m) return NULL;
+  AVDOVIRpuDataHeader *h = av_dovi_get_header (m);
+  h->bl_bit_depth = 10; h->el_bit_depth = 10; h->vdr_bit_depth = 12; h->coef_log2_denom = 23;
+  AVDOVIDataMapping *mapping = av_dovi_get_mapping (m);
+  for (int c = 0; c < 3; c++) {
+    AVDOVIReshapingCurve *curve = &mapping->curves[c];
+    curve->num_pivots = 2;
+    curve->pivots[1] = 1023;
+    for (int i = 0; i < AV_DOVI_MAX_PIECES; i++) {
+      curve->mapping_idc[i] = AV_DOVI_MAPPING_POLYNOMIAL;
+      curve->poly_order[i] = 1;
+    }
+  }
+  mapping->nlq_method_idc = AV_DOVI_NLQ_NONE;
+  mapping->num_x_partitions = mapping->num_y_partitions = 1;
+  return m;
+}
+
+/* Every bound content_valid applies: the synthetic record passes, the edge
+ * of each range passes, and each single step outside it fails. */
+static void metadata_content_rules (void)
+{
+  size_t size = 0;
+  AVDOVIMetadata *m = valid_metadata (&size);
+  require (m && metadata_valid (m, size), "synthetic record is valid");
+  if (!m) return;
+  AVDOVIRpuDataHeader *h = av_dovi_get_header (m);
+  AVDOVIDataMapping *mapping = av_dovi_get_mapping (m);
+  AVDOVIReshapingCurve *curve = &mapping->curves[2];
+  const AVDOVIRpuDataHeader h0 = *h;
+  const AVDOVIReshapingCurve c0 = *curve;
+
+  h->bl_bit_depth = 8; require (metadata_valid (m, size), "8-bit base layer"); *h = h0;
+  h->bl_bit_depth = 16; require (metadata_valid (m, size), "16-bit base layer"); *h = h0;
+  h->bl_bit_depth = 7; require (!metadata_valid (m, size), "base layer depth below 8"); *h = h0;
+  h->bl_bit_depth = 17; require (!metadata_valid (m, size), "base layer depth above 16"); *h = h0;
+  h->el_bit_depth = 7; require (!metadata_valid (m, size), "enhancement depth below 8"); *h = h0;
+  h->el_bit_depth = 17; require (!metadata_valid (m, size), "enhancement depth above 16"); *h = h0;
+  h->vdr_bit_depth = 7; require (!metadata_valid (m, size), "VDR depth below 8"); *h = h0;
+  h->vdr_bit_depth = 17; require (!metadata_valid (m, size), "VDR depth above 16"); *h = h0;
+  h->coef_log2_denom = 13; require (metadata_valid (m, size), "coefficient denominator 13"); *h = h0;
+  h->coef_log2_denom = 32; require (metadata_valid (m, size), "floating-point coefficient denominator"); *h = h0;
+  h->coef_log2_denom = 12; require (!metadata_valid (m, size), "coefficient denominator below 13"); *h = h0;
+  h->coef_log2_denom = 33; require (!metadata_valid (m, size), "coefficient denominator above 32"); *h = h0;
+
+  curve->num_pivots = AV_DOVI_MAX_PIECES + 1;
+  require (metadata_valid (m, size), "nine pivots"); *curve = c0;
+  curve->num_pivots = 1; require (!metadata_valid (m, size), "one pivot"); *curve = c0;
+  curve->num_pivots = AV_DOVI_MAX_PIECES + 2; require (!metadata_valid (m, size), "ten pivots"); *curve = c0;
+  curve->mapping_idc[1] = (enum AVDOVIMappingMethod) 2;
+  require (metadata_valid (m, size), "a piece past the last pivot is not read"); *curve = c0;
+  curve->mapping_idc[0] = (enum AVDOVIMappingMethod) 2;
+  require (!metadata_valid (m, size), "undefined mapping method"); *curve = c0;
+  curve->poly_order[0] = 2; require (metadata_valid (m, size), "second-order polynomial"); *curve = c0;
+  curve->poly_order[0] = 0; require (!metadata_valid (m, size), "polynomial order 0"); *curve = c0;
+  curve->poly_order[0] = 3; require (!metadata_valid (m, size), "polynomial order 3"); *curve = c0;
+  curve->mapping_idc[0] = AV_DOVI_MAPPING_MMR;
+  curve->mmr_order[0] = 3; require (metadata_valid (m, size), "third-order MMR");
+  curve->mmr_order[0] = 1; require (metadata_valid (m, size), "first-order MMR");
+  curve->mmr_order[0] = 0; require (!metadata_valid (m, size), "MMR order 0");
+  curve->mmr_order[0] = 4; require (!metadata_valid (m, size), "MMR order 4");
+  *curve = c0;
+  mapping->curves[0].num_pivots = 0;
+  require (!metadata_valid (m, size), "every curve is checked");
+  mapping->curves[0].num_pivots = 2;
+
+  mapping->nlq_method_idc = AV_DOVI_NLQ_LINEAR_DZ;
+  require (metadata_valid (m, size), "linear dead-zone NLQ");
+  mapping->nlq_method_idc = (enum AVDOVINLQMethod) 1;
+  require (!metadata_valid (m, size), "undefined NLQ method");
+  mapping->nlq_method_idc = (enum AVDOVINLQMethod) -2;
+  require (!metadata_valid (m, size), "NLQ method below NONE");
+  mapping->nlq_method_idc = AV_DOVI_NLQ_NONE;
+  require (metadata_valid (m, size), "restored record is valid");
+  av_free (m);
+}
+
 static void metadata_rules (void)
 {
   size_t size = 0;
-  AVDOVIMetadata *m = av_dovi_metadata_alloc (&size);
+  AVDOVIMetadata *m = valid_metadata (&size);
   require (m && metadata_valid (m, size), "allocator layout is valid");
   size_t last = m->color_offset + sizeof (AVDOVIColorMetadata);
   if (m->header_offset + sizeof (AVDOVIRpuDataHeader) > last) last = m->header_offset + sizeof (AVDOVIRpuDataHeader);
@@ -87,8 +170,21 @@ static void metadata_rules (void)
   struct rog_dovi_picture p = {.struct_size = sizeof (p), .libavutil_version = LIBAVUTIL_VERSION_INT,
       .metadata = m, .metadata_size = size};
   require (record_metadata (&p) == m, "current libavutil record");
+  p.libavutil_version = AV_VERSION_INT (LIBAVUTIL_VERSION_MAJOR, LIBAVUTIL_VERSION_MINOR + 1, 0);
+  require (record_metadata (&p) == m, "a newer libavutil minor of the same major is a record");
+#if LIBAVUTIL_VERSION_MINOR > 0
+  p.libavutil_version = AV_VERSION_INT (LIBAVUTIL_VERSION_MAJOR, LIBAVUTIL_VERSION_MINOR - 1,
+      LIBAVUTIL_VERSION_MICRO);
+  require (!record_metadata (&p), "an older libavutil minor is no record");
+#endif
+#if LIBAVUTIL_VERSION_MICRO > 0
+  p.libavutil_version = LIBAVUTIL_VERSION_INT - 1;
+  require (!record_metadata (&p), "an older libavutil micro is no record");
+#endif
   p.libavutil_version = AV_VERSION_INT (LIBAVUTIL_VERSION_MAJOR - 1, 0, 0);
   require (!record_metadata (&p), "another libavutil major is no record");
+  p.libavutil_version = AV_VERSION_INT (LIBAVUTIL_VERSION_MAJOR + 1, 0, 0);
+  require (!record_metadata (&p), "a newer libavutil major is no record");
   av_free (m);
 }
 
@@ -126,8 +222,7 @@ struct baseline_case {
 static void baseline_rules (void)
 {
   size_t size = 0;
-  AVDOVIMetadata *m = av_dovi_metadata_alloc (&size);
-  av_dovi_get_header (m)->bl_bit_depth = 10;
+  AVDOVIMetadata *m = valid_metadata (&size);
   static const uint8_t rpu[8] = {0x19, 1, 2, 3, 4, 5, 6, 7};
   static uint8_t luma[16 * 2], chroma[8 * 2];
   const uint32_t witness = ROG_DOVI_TARGET_VALID | ROG_DOVI_TARGET_COMPOSED | ROG_DOVI_TARGET_RENDER_READY;
@@ -262,6 +357,7 @@ int main (void)
   stream_rules ();
   destination_rules ();
   metadata_rules ();
+  metadata_content_rules ();
   pitch_rules ();
   baseline_rules ();
   lifetime_rules ();

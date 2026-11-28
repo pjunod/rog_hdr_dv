@@ -635,8 +635,60 @@ static bool range_valid (size_t offset, size_t length, size_t size, size_t align
       offset <= size && length <= size - offset;
 }
 
+/* The counts, enums, depths and shift counts that libplacebo's
+ * pl_map_dovi_metadata (v7.387) or this core use as loop bounds, array
+ * indices or shifts. Each range is the one FFmpeg's RPU parser
+ * (libavcodec/dovi_rpudec.c VALIDATE) accepts, so no record decoded from a
+ * valid stream is refused, and each fits libplacebo's struct
+ * pl_reshape_data (9 pivots, 8 pieces, MMR order 3). Fields read only as
+ * values are not bounded: pivots, coefficients, the NLQ parameters, the
+ * partition counts (read by neither), the colour block and extension blocks,
+ * whose level av_dovi_find_level only compares. */
+static bool curve_valid (const AVDOVIReshapingCurve *c)
+{
+  /* num_pivots_minus_2 in [0, AV_DOVI_MAX_PIECES - 1]; loop bound over
+   * pivots[9] and, minus one, over the 8 per-piece arrays. */
+  if (c->num_pivots < 2 || c->num_pivots > AV_DOVI_MAX_PIECES + 1) return false;
+  for (int i = 0; i < c->num_pivots - 1; i++) {
+    switch (c->mapping_idc[i]) {
+      case AV_DOVI_MAPPING_POLYNOMIAL:
+        /* poly_order_minus1 in [0, 1]; selects poly_coef[i][0..2]. */
+        if (c->poly_order[i] < 1 || c->poly_order[i] > 2) return false;
+        break;
+      case AV_DOVI_MAPPING_MMR:
+        /* mmr_order_minus1 in [0, 2]; loop bound over mmr_coef[i][3]. */
+        if (c->mmr_order[i] < 1 || c->mmr_order[i] > 3) return false;
+        break;
+      default:
+        /* mapping_idc in [0, 1]. */
+        return false;
+    }
+  }
+  return true;
+}
+
+static bool content_valid (const AVDOVIMetadata *m)
+{
+  const AVDOVIRpuDataHeader *h = av_dovi_get_header (m);
+  const AVDOVIDataMapping *mapping = av_dovi_get_mapping (m);
+  /* *_bit_depth_minus8 in [0, 8]; bl_bit_depth is a shift count in
+   * libplacebo's pivot scale and compared with the picture depth here. */
+  if (h->bl_bit_depth < 8 || h->bl_bit_depth > 16 ||
+      h->el_bit_depth < 8 || h->el_bit_depth > 16 ||
+      h->vdr_bit_depth < 8 || h->vdr_bit_depth > 16) return false;
+  /* [13, 32] for fixed-point coefficients, 32 for floating point; a shift
+   * count in libplacebo's coefficient and NLQ scales. */
+  if (h->coef_log2_denom < 13 || h->coef_log2_denom > 32) return false;
+  for (int c = 0; c < 3; c++)
+    if (!curve_valid (&mapping->curves[c])) return false;
+  /* AV_DOVI_NLQ_NONE without NLQ, else nlq_method_idc in [0, LINEAR_DZ]. */
+  return mapping->nlq_method_idc == AV_DOVI_NLQ_NONE ||
+      mapping->nlq_method_idc == AV_DOVI_NLQ_LINEAR_DZ;
+}
+
 /* AVDOVIMetadata is one allocation addressed by offsets; a blob that crossed
- * a process boundary is used only after every part lies inside it. */
+ * a process boundary is used only after every part lies inside it and every
+ * count its consumers trust is within what an RPU can carry. */
 static bool metadata_valid (const void *data, size_t size)
 {
   if (!data || size < sizeof (AVDOVIMetadata) ||
@@ -654,7 +706,7 @@ static bool metadata_valid (const void *data, size_t size)
             size, alignof (AVDOVIDmData)))
       return false;
   }
-  return true;
+  return content_valid (m);
 }
 
 static void config_from_record (const struct rog_dovi_picture *p,
@@ -663,10 +715,13 @@ static void config_from_record (const struct rog_dovi_picture *p,
   *config = p && p->has_config ? &p->config : NULL;
 }
 
+/* Same libavutil major, and a producer no older than the libavutil the core
+ * was built with: an older producer's structs may lack fields the core reads. */
 static const AVDOVIMetadata *record_metadata (const struct rog_dovi_picture *p)
 {
   if (!p || AV_VERSION_MAJOR (p->libavutil_version) != AV_VERSION_MAJOR (avutil_version ()) ||
       AV_VERSION_MAJOR (avutil_version ()) != LIBAVUTIL_VERSION_MAJOR ||
+      p->libavutil_version < (uint32_t) LIBAVUTIL_VERSION_INT ||
       !metadata_valid (p->metadata, p->metadata_size)) return NULL;
   return p->metadata;
 }

@@ -94,8 +94,13 @@ struct rog_dovi_geometry {
 /* The picture's own Dolby record. Never a previous picture's: pass NULL for a
  * picture without one. metadata is a self-contained AVDOVIMetadata blob (as
  * av_dovi_metadata_alloc lays it out) produced with libavutil
- * libavutil_version (LIBAVUTIL_VERSION_INT); a blob from another libavutil
- * major, or with any part outside metadata_size, is treated as no record. */
+ * libavutil_version (the producer's LIBAVUTIL_VERSION_INT). The core accepts
+ * a blob only from the libavutil major it was built with and at least the
+ * exact version it was built with (an older producer's structs may lack
+ * fields the core reads). A blob from any other version, with any part
+ * outside metadata_size, or with a count, method, bit depth or coefficient
+ * denominator outside what a Dolby Vision RPU can carry is treated as no
+ * record. */
 struct rog_dovi_picture {
   uint32_t struct_size, libavutil_version;
   const uint8_t *rpu; size_t rpu_size;      /* DOVI_RPU_BUFFER bytes */
