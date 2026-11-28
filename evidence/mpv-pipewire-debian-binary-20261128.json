@@ -1,0 +1,69 @@
+{
+  "date": "2026-11-28",
+  "effort": "E-AA7E9A5CE9",
+  "version": "0.42.0-0ubuntu0+rogdv5.9",
+  "source_commit": "6df4c3ea952abdabf635cea33e80907643a737be",
+  "mpv_source_tree": "8be74f9a3984ae73652afb61e57d415a662ddde9",
+  "build": {
+    "command": "DEB_BUILD_OPTIONS='nocheck parallel=2' dpkg-buildpackage -b -uc -us",
+    "base_image": "sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd",
+    "private_inputs_hash_verified": 18,
+    "ffmpeg_library": "7:8.1.2-2ubuntu2+rogdv3",
+    "libplacebo_rog387": "1.0.0+private20261108-4",
+    "provider_387": "1.0.0+private20261108-5+depfix2",
+    "dependency_adjustments": "Reused the 5.8 build procedure's container-only relaxations in the ABI-360 dependencies and the ABI-387 provider development package. Built package dependency fields matched 5.8 after normalizing the mpv version.",
+    "package_sha256": {
+      "mpv": "a66d40f99b6ecb3d3dabdd378c6712680f4f35331a72ba5932b1c447f94f6160",
+      "libmpv2": "9d46f6bee80d35d986e5e922426dff5dffc726412c9e451161c9774a49020746",
+      "libmpv-dev": "f173cbf53f64851b38e4f5de9c7647da69728b2671ffcc5b2c287f948a1b261c"
+    },
+    "all_three_package_file_lists_equal_5_8": true
+  },
+  "runtime": {
+    "image": "sha256:031beabce00a55634f1be2b56c23c6a98efae594bc1a00296fe028e0f29c2308",
+    "dpkg_audit_clean": true,
+    "native_dovi_api_1_reported": true,
+    "pipewire_build_feature_reported": true,
+    "install_retry": "The initial runtime staging omitted the provider SDK required by libmpv-dev. It installed cleanly with that SDK and the retained development dependencies staged.",
+    "routing_policy": "a28f4f2f530dc7012398489b42829e981fdb1339",
+    "ac3_capable_default": {
+      "bursts": 188,
+      "payload_bytes": 481280,
+      "identical": true
+    },
+    "ac3_switch_to_pcm": {
+      "encoded_prefix_bytes": 81920,
+      "prefix_contiguous_unaltered": true,
+      "pcm_bytes": 7340032,
+      "pcm_fallbacks": 1,
+      "pcm_matrix_match": true,
+      "same_process_to_eof": true
+    },
+    "truehd_pause_resume": {
+      "source_offset_bytes": 249156,
+      "contiguous_payload_bytes": 1614444,
+      "paused_observation_s": 0.75,
+      "media_position_delta_s": 0.030587
+    },
+    "truehd_seek": {
+      "target_s": 3.0,
+      "observed_after_s": 3.195512,
+      "source_offset_bytes": 934896,
+      "contiguous_payload_bytes": 928704
+    }
+  },
+  "truehd_tail_control": {
+    "method": "Fed the raw synthetic TrueHD stream to the FFmpeg 8.1.2 IEC 61937 muxer, then compared independently deframed bytes to the existing ALSA file capture.",
+    "common_bursts": 299,
+    "common_prefix_bytes": 1863600,
+    "source_bytes": 1869792,
+    "common_payload_sha256": "e5944c5c13b49714ab42f0fb9a6ed02dec5879298c6fd97e024b9bdbb6c29ab4",
+    "tail_bytes_absent_in_both": 6192
+  },
+  "limits": [
+    "Synthetic private graph using ALSA file sinks",
+    "No optical, receiver, audible or production package acceptance",
+    "The pause capture verifies an unaltered suffix after resume",
+    "The build and runtime exercise the retained 5.8 dependency set"
+  ]
+}

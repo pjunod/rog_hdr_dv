@@ -5,9 +5,11 @@ Patch 0013 handles encoded startup and patch 0014 reopens audio when the
 active encoded link is removed. Forced startup AC-3 and TrueHD produced the
 expected PCM channel matrix. In a private graph, one running AC-3 title
 switched to the PCM-only default and reached EOF in the same process. The
-old sink received no additional bytes after PCM resumed. The 5.9 source
-candidate is local. The project package build, Cinema and receiver checks
-remain open. [Source and coverage](SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
+old sink received no additional bytes after PCM resumed. The 5.9 binary
+packages built and installed in a private runtime container. Its mpv
+preserved bit-exact AC-3 and switched to PCM in the same process. The
+project package is local. Real-title Cinema and receiver checks remain open.
+[Binary and transport receipt](../evidence/mpv-pipewire-debian-binary-20261128.json). [Source and coverage](SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
 
 **November 27, 2026 — package delivery through APT is expanding.**
 The interim Forgejo registry delivers Mutter, libdisplay-info, mpv

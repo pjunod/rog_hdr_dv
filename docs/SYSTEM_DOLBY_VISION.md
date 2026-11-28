@@ -60,8 +60,18 @@ once as PCM, matched the expected channel matrix and reached EOF. The old
 sink received zero bytes after PCM resumed. The startup-only control
 failed to open PCM. The 5.9 Debian source package built and freshly extracted
 with all 902 tracked source files and their modes matching the project
-replay. Binary package build, Cinema and receiver acceptance remain open. [Startup receipt](../evidence/mpv-pipewire-pcm-fallback-20261128.json)
+replay. Real-title Cinema and receiver acceptance remain open. [Startup receipt](../evidence/mpv-pipewire-pcm-fallback-20261128.json)
 · [Route-switch receipt](../evidence/mpv-pipewire-midplayback-pcm-20261128.json).
+
+The 5.9 project binaries built with the retained 5.8 dependency set. All
+three package file lists and dependency fields matched 5.8 after accounting
+for the version bump. The packaged mpv passed bit-exact AC-3 on a capable
+default and reopened decoded PCM on a route switch. It also resumed a
+TrueHD stream after pause and after seeking to three seconds. The captured
+post-action IEC 61937 payloads are contiguous source spans. The same 6,192
+TrueHD tail bytes were absent from the ALSA capture and a control that sent
+raw TrueHD through FFmpeg's MAT muxer alone.
+[Binary and transport receipt](../evidence/mpv-pipewire-debian-binary-20261128.json).
 
 #### Package source replay
 
