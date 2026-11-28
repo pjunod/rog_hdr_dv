@@ -115,7 +115,8 @@ struct rog_dovi_picture {
   uint32_t has_config;                      /* 0: configuration unknown */
   struct rog_dovi_stream_config config;
   uint32_t profile;                         /* the RPU's own profile */
-  uint32_t enhancement;                     /* enum rog_dovi_enhancement */
+  uint32_t enhancement;                     /* enum rog_dovi_enhancement; must agree
+                                             * with the record's disable_residual_flag */
   uint32_t width, height;                   /* native picture dimensions */
   uint32_t has_geometry;
   struct rog_dovi_geometry geometry;

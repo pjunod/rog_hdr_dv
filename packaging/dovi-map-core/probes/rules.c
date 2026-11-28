@@ -72,6 +72,7 @@ static AVDOVIMetadata *valid_metadata (size_t *size)
   if (!m) return NULL;
   AVDOVIRpuDataHeader *h = av_dovi_get_header (m);
   h->bl_bit_depth = 10; h->el_bit_depth = 10; h->vdr_bit_depth = 12; h->coef_log2_denom = 23;
+  h->disable_residual_flag = 1; /* single layer: no residual to add */
   AVDOVIDataMapping *mapping = av_dovi_get_mapping (m);
   for (int c = 0; c < 3; c++) {
     AVDOVIReshapingCurve *curve = &mapping->curves[c];
@@ -377,6 +378,26 @@ static void dmabuf_geometry_rules (void)
     else
       require (r == 0 && (rog_dovi_map_last_decline (mapper) & ROG_DOVI_DECLINE_UNQUALIFIED) &&
           !acquired && !mapper->vk, "Profile 8 DMABuf picture off the origin is unqualified");
+    rog_dovi_mapper_free (mapper);
+  }
+  /* A record that needs a residual is not single-layer, whatever the caller
+   * says about enhancement: Profile 8 declines before any GPU work. */
+  av_dovi_get_header (m)->disable_residual_flag = 0;
+  {
+    struct rog_dovi_picture record = {.struct_size = sizeof (record),
+        .libavutil_version = LIBAVUTIL_VERSION_INT, .rpu = rpu, .rpu_size = sizeof (rpu),
+        .metadata = m, .metadata_size = size, .has_config = 1, .config = config (8, 1, 0),
+        .profile = 8, .enhancement = ROG_DOVI_ENHANCEMENT_NOT_REQUIRED,
+        .width = 4, .height = 4, .has_geometry = 1, .geometry = {4, 4, 0, 0, 4, 4}};
+    struct rog_dovi_output out = {.struct_size = sizeof (out), .kind = ROG_DOVI_OUTPUT_HOST,
+        .width = 4, .height = 4, .host_format = ROG_DOVI_FORMAT_RGBA, .acquire = count_acquire};
+    rog_dovi_mapper *mapper = rog_dovi_mapper_new (NULL);
+    const char *error = NULL;
+    acquired = 0;
+    int r = rog_dovi_map_dmabuf (mapper, &in, NULL, &record, ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB,
+        NULL, &out, 0, &error);
+    require (r == 0 && (rog_dovi_map_last_decline (mapper) & ROG_DOVI_DECLINE_UNQUALIFIED) &&
+        !acquired && !mapper->vk, "a residual-bearing Profile 8 record is unqualified");
     rog_dovi_mapper_free (mapper);
   }
   if (fd >= 0) close (fd);

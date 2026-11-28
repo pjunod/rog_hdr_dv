@@ -1038,10 +1038,14 @@ static int render_destination (rog_dovi_mapper *s, const struct source *in,
     uint32_t profile = record->profile;
     const struct rog_dovi_stream_config *config = configuration;
     uint32_t residual = record->enhancement;
+    /* The record itself says whether a residual must be added; the caller's
+     * enhancement state has to agree with it, so a caller that cannot read
+     * the record (Firefox) still declines a residual-bearing picture. */
+    bool residual_disabled = av_dovi_get_header (resolved)->disable_residual_flag;
     bool paired_fel = profile == 7 && config && config->el_present &&
-        config->bl_signal_compatibility_id == 6 &&
+        config->bl_signal_compatibility_id == 6 && !residual_disabled &&
         residual == ROG_DOVI_ENHANCEMENT_UNRECONSTRUCTED && fel_planes;
-    bool single_layer = config && !config->el_present &&
+    bool single_layer = config && !config->el_present && residual_disabled &&
         residual == ROG_DOVI_ENHANCEMENT_NOT_REQUIRED &&
         ((profile == 5 && config->bl_signal_compatibility_id == 0) ||
          (profile == 8 && config->bl_signal_compatibility_id == 1));
