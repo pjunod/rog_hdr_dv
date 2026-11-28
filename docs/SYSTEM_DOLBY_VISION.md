@@ -78,6 +78,35 @@ private graph.
 [FFmpeg DTS regression fixture](https://fate-suite.ffmpeg.org/dts/).
 [Binary and transport receipt](../evidence/mpv-pipewire-debian-binary-20261128.json).
 
+### TrueHD MAT at end of stream
+
+The FFmpeg 8.1.2 IEC 61937 muxer accumulates TrueHD access units in a
+MAT burst. At EOF, the existing muxer left the final partial burst
+unwritten. mpv also forwarded decoder EOF before emitting trailer
+output as audio. Two source changes address those boundaries. FFmpeg
+pads and writes a final burst when the active MAT buffer contains
+payload. mpv emits the trailer output before forwarding decoder EOF.
+A decoder reset still discards the previous framing state.
+
+Replay `ubuntu-ffmpeg-system-dv` and `mpv-fel-system-dv` with
+`tools/reconstruct.py COMPONENT WORKDIR` in separate task-owned source
+directories. The final source patches are FFmpeg 0017 and mpv 0015.
+The FFmpeg patch adapts the [upstream proposal](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/24424)
+to the two-buffer implementation in Ubuntu's 8.1.2 source. The
+existing mpv 5.9 package and its changelog overlay cover patches
+0013–0014. The new source pins have no assigned release versions.
+
+In the private Cinema prototype, the existing 5.9 player with the
+patched library recovered 120 of 128 access units from the Atmos
+vector. The combined prototype recovered all 58,738 Atmos bytes and
+all 1,869,792 bytes of the longer TrueHD vector through the virtual
+ALSA receiver. TrueHD seek and pause/resume yielded contiguous
+payloads. An active AC-3 route switch reopened PCM once in the same
+process and matched the expected channel matrix. These runs used a
+temporary library mount, a rebuilt mpv executable and prebuilt
+loopback playlists. Integrated package, Plurx server and physical
+receiver qualification remain open. [Prototype receipt](../evidence/media-cinema-truehd-eof-20261128.json).
+
 #### Package source replay
 
 Reproduce the installed 5.8 build by applying the first twelve registered `mpv-fel-system-dv` patches to the pinned upstream source. Apply the existing Ubuntu packaging, live-configuration and raw-xy overlays, followed by [the system-player changelog overlay](../packaging/system-dv/mpv-042-ubuntu-system-player-contract.diff) [the idle-window changelog overlay](../packaging/system-dv/mpv-042-ubuntu-idle-window-colour.diff) [the Wayland display-error changelog overlay](../packaging/system-dv/mpv-042-ubuntu-wayland-display-error.diff) [the success-record changelog overlay](../packaging/system-dv/mpv-042-ubuntu-fresh-success-record.diff) [the composition-level changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-composition-level.diff) and [the NLQ-level changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-nlq-level.diff). The application delta belongs in the normal Debian quilt series before `dpkg-source -b`. Preserve the source archive, fresh extraction and focused IPC qualification together. Public source recipes do not carry private SDK binaries or a separately bundled launcher player. For the new source candidate, apply all fourteen patches and the PCM fallback changelog overlay after the NLQ-level overlay.

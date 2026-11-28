@@ -96,6 +96,9 @@ The system mpv source candidate falls back to PCM when PipeWire cannot
 link encoded startup or loses the active encoded link during playback.
 [Private bench results and package status](docs/SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
 
+The paired FFmpeg and mpv TrueHD EOF source changes restored the final MAT
+burst in private Cinema playback. [Source replay and qualification](docs/SYSTEM_DOLBY_VISION.md#truehd-mat-at-end-of-stream).
+
 ## How the pieces fit
 
 ```text

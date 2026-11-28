@@ -379,3 +379,5 @@ f6056daff301093e7bf892c7c8e699a78a00a408f77f5bc8ab366d76cc53cfb4  patches/ubuntu
 b91d3320722f45d7cf4547e7766f0f02c65bf35e1ba31416b989d11664c0002a  patches/ubuntu-webkitgtk-native-hdr/0016-skia-release-gl-resources-with-their-own-context-current.patch
 33ce416be139b89e760c06b7b996ea2f5577ab54aa006d4bcbc940649f596fdb  patches/ubuntu-webkitgtk-native-hdr/0017-tests-make-the-focused-image-colour-regressions-build.patch
 8156af903e351c3d0c9341c1960aab858590f16d936e2a2ba2b4a9da91785617  patches/ubuntu-network-manager-suspend/0001-keep-network-filesystem-devices-up-through-suspend.patch
+9bf02939c38ef7a32e097e04401ff3d0e2063a39959ca3d9705fdd6e062513f4  patches/mpv-fel-system-dv/0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch
+79289be661396a81d38821f6198845c55a6ed0ef0cef34a4666755a82f10e6a9  patches/ubuntu-ffmpeg-system-dv/0017-preserve-pending-MAT-data-on-finalization.patch

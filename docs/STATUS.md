@@ -1,5 +1,14 @@
 # Status — what is working and what remains
 
+**November 28, 2026 — TrueHD MAT drain source replay.**
+The new FFmpeg and mpv source pins replay cleanly. The private prototype
+recovered 128 of 128 Atmos access units and all 1,869,792 bytes of a
+longer TrueHD stream through Cinema. The existing mpv 5.9 binary with
+the prototype FFmpeg library recovered 120 Atmos access units. The
+combined prototype passed TrueHD seek and pause/resume and the AC-3
+route-switch regression. Release packaging, Plurx server selection,
+and receiver testing remain open. [Source and coverage](SYSTEM_DOLBY_VISION.md#truehd-mat-at-end-of-stream).
+
 **November 28, 2026 — mpv PipeWire PCM fallback passed at startup and during playback.**
 Patch 0013 handles encoded startup and patch 0014 reopens audio when the
 active encoded link is removed. Forced startup AC-3 and TrueHD produced the
