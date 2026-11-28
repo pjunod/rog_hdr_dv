@@ -17,6 +17,46 @@ recovery changes, including in the isolated registry-outage simulation.
 The signed source monitor flagged a separate NetworkManager rebase.
 [Publication and update protection](../evidence/ubuntu-update-protection-20261128.json).
 
+**November 28, 2026 — DTS-HD MA software fallback keeps PCM continuous.**
+With the private matbench2 mpv package and the corrected Cinema launcher,
+an active muxed HLS title preserved eight-channel PCM sample for sample
+across a route policy update. In the monitor-driven bench run, 132,096
+frames matched and the same process returned to bit-exact DTS-HD MA
+passthrough. The attended HDMI check is deferred.
+[Cause, patch and controls](SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
+
+The reviewed `matbench3` package also kept PCM when the selected sink
+advertised AC-3 but could not carry DTS-HD. Both monitored runs matched
+133,120 eight-channel frames across the policy update, and each restored
+bit-exact DTS-HD output in the same process. The installed 5.8 package
+remains available for its outstanding measurement.
+[Final candidate receipt](../evidence/mpv-dts-pcm-landing-20261128.json).
+
+**November 28, 2026 — TrueHD MAT drain passed in private Debian packages.**
+The new FFmpeg and mpv source pins replay cleanly. The private prototype
+recovered 128 of 128 Atmos access units and all 1,869,792 bytes of a
+longer TrueHD stream through Cinema. The existing mpv 5.9 binary with
+the prototype FFmpeg library recovered 120 Atmos access units. The
+combined prototype passed TrueHD seek and pause/resume and the AC-3
+route-switch regression. Release packaging, Plurx server selection,
+and receiver testing remain open. [Source and coverage](SYSTEM_DOLBY_VISION.md#truehd-mat-at-end-of-stream).
+
+The private amd64 mpv and standard FFmpeg packages built and installed together.
+The installed pair recovered both TrueHD streams and DTS-HD MA byte for byte.
+DTS-HD PCM matched all eight channels and AC-3 switched to PCM once in the
+same process. [Paired package receipt](../evidence/media-cinema-truehd-debian-20261128.json).
+
+**November 28, 2026 — mpv PipeWire PCM fallback passed at startup and during playback.**
+Patch 0013 handles encoded startup and patch 0014 reopens audio when the
+active encoded link is removed. Forced startup AC-3 and TrueHD produced the
+expected PCM channel matrix. In a private graph, one running AC-3 title
+switched to the PCM-only default and reached EOF in the same process. The
+old sink received no additional bytes after PCM resumed. The 5.9 binary
+packages built and installed in a private runtime container. Its mpv
+preserved bit-exact AC-3 and switched to PCM in the same process. The
+project package is local. Real-title Cinema and receiver checks remain open.
+[Binary and transport receipt](../evidence/mpv-pipewire-debian-binary-20261128.json). [Source and coverage](SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
+
 **November 27, 2026 — package delivery through APT is expanding.**
 The interim Forgejo registry delivers Mutter, libdisplay-info, mpv
 `+rogdv5.8` and plurx Player `0.5.7-1`. The planned authenticated aptly

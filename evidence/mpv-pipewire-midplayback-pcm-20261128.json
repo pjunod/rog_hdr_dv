@@ -1,0 +1,51 @@
+{
+  "date": "2026-11-28",
+  "effort": "E-AA7E9A5CE9",
+  "scope": "Private digital ALSA-file graph and upstream mpv build with project patches 0013 and 0014. Full project source replay is separate from the bench binary.",
+  "project_source_commit": "6eeaf8c2e3f224b92736219d799c3839951ec084",
+  "project_candidate_tree": "8be74f9a3984ae73652afb61e57d415a662ddde9",
+  "project_patch_sha256": "72512217e7ac1462f90b593917a0e3cd8d52279a67b9cde7cf2e0d25f1154c12",
+  "image_id": "sha256:1871133c2a76734e5ee7d641ff87bd89949f3a57a75fad22d487f11462081f6f",
+  "policy_commit": "a28f4f2f530dc7012398489b42829e981fdb1339",
+  "versions": {
+    "mpv": "0.42.0",
+    "pipewire": "1.6.8",
+    "wireplumber": "0.5.17"
+  },
+  "control": {
+    "active_encoded_output": true,
+    "pcm_link_before_timeout": false
+  },
+  "candidate": {
+    "encoded_prefix_bytes": 76104,
+    "encoded_prefix_bursts": 30,
+    "encoded_prefix_contiguous_unaltered": true,
+    "pcm_fallbacks": 1,
+    "pcm_expected_matrix": "5.1 into 7.1",
+    "pcm_matrix_match": true,
+    "old_sink_bytes_after_pcm_observed": 0,
+    "same_process_to_eof": true
+  },
+  "open": [
+    "project binary package build",
+    "Cinema and receiver tests"
+  ],
+  "debian_source_package": {
+    "version": "0.42.0-0ubuntu0+rogdv5.9",
+    "build_and_fresh_quilt_extraction": true,
+    "changed_source_files_match_series_replay": [
+      "audio/out/ao_pipewire.c",
+      "player/audio.c"
+    ],
+    "tracked_source_files_and_modes_match": 902
+  },
+  "repository_bench_case": {
+    "case": "fallback-after-switch",
+    "same_process_to_eof": true,
+    "pcm_fallbacks": 1,
+    "pcm_matrix_match": true,
+    "encoded_prefix_bytes": 74240,
+    "encoded_prefix_contiguous_unaltered": true,
+    "old_sink_bytes_after_pcm_observed": 0
+  }
+}

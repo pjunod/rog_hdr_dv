@@ -320,6 +320,7 @@ ffc08f872c4cc973639b040bc9e74aa0f71a243079bb88c39cc5576d377c2659  patches/ubuntu
 9b7e643ab81e20e27e6ce9cdf6e611079cd0ef82278a67da900261caacd60962  patches/ubuntu-gtk4-display-target/0011-gtkvideo-match-the-native-frame-context-signature.patch
 13c2f5931138d1a1c7ee5491270dc94924b1f256d72a0d72d09e0c78270edae9  patches/ubuntu-gtk4-display-target/0012-debian-package-gtkvideo-view-binding-as-rogdv4.patch
 c1564a0a2ee9da7b838f74c458a85f0425416497dff1b875b31fbed8edbe2745  patches/ubuntu-ffmpeg-system-dv/0016-require-public-target-api-v2-sdk-contract.patch
+79289be661396a81d38821f6198845c55a6ed0ef0cef34a4666755a82f10e6a9  patches/ubuntu-ffmpeg-system-dv/0017-preserve-pending-MAT-data-on-finalization.patch
 3fa507266d77ac049a093ca9606698a9194a36ac8c4d15a8883ff52eed6d2170  patches/mpv-fel-system-dv/0005-require-public-target-api-v2-sdk-contract.patch
 04fffd4be9942c6462c8e240ec0471292ae46cf5392744ebf2dbad573666c47a  patches/ubuntu-gst-plugins-bad-rpu/0005-nvcodec-decode-and-bind-matched-profile7-enhancement-pictures.patch
 c6eda9f1c0de6f1b9de4057d406ede2bd18187895d4b87b8d26e2991da7e5f82  patches/ubuntu-gst-plugins-bad-rpu/0006-va-negotiate-authenticated-stream-candidates-before-allocation.patch
@@ -341,6 +342,10 @@ accf9bd693e78db8cb5d35bcfa291359d6aba130ff055fb2cfea52ad644051b6  patches/ubuntu
 e4422389d58cfbf5afd676ab38b208f27b23e9613c3cfa12c66c57b00f45b336  patches/mpv-fel-system-dv/0010-log-a-fresh-Dolby-success-record-after-each-reset.patch
 3a650a739a330d3c01d2306df2aeee1ffe6b2b41c689cc5ea3bdb4a3c2776ea1  patches/mpv-fel-system-dv/0011-report-enhancement-layer-composition-as-a-level.patch
 28ac2ac0c8f71b5c000fb7eb31ca7d5e1163c823ce48365fc7b275a46a7a5c58  patches/mpv-fel-system-dv/0012-report-whether-the-composed-enhancement-layer-nlq-is-active.patch
+23bb9c6d26f78e233877f9aa3113da776ac21baac18c19b3b1da47e9d71a3fd0  patches/mpv-fel-system-dv/0013-fall-back-to-pcm-when-an-encoded-stream-cannot-link.patch
+72512217e7ac1462f90b593917a0e3cd8d52279a67b9cde7cf2e0d25f1154c12  patches/mpv-fel-system-dv/0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch
+9bf02939c38ef7a32e097e04401ff3d0e2063a39959ca3d9705fdd6e062513f4  patches/mpv-fel-system-dv/0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch
+b31d0881fd437b8a423c41203a45d08286335f450e77b0d931e9bbdbfd036526  patches/mpv-fel-system-dv/0016-keep-pcm-when-passthrough-is-unavailable.patch
 3256294f1685083681ebf7992e5fa283fabf0675a5589a3ad1a9367bd4461c78  patches/ubuntu-gst-plugins-bad-rpu/0012-va-nvcodec-declare-the-decoder-device-and-dolby-enhancement-layer-composition.patch
 6d391afa45cd95ea03afa9725a444f741add22b21b811888bf175f7d3084ac7d  patches/ubuntu-gst-plugins-bad-rpu/0013-debian-version-the-self-describing-decoders.patch
 fe3607cfad11739be3593996d0d246eac8e1f5ef9aaa6f669aa64982e515acc7  patches/ubuntu-gst-plugins-good-dovi/0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch

@@ -13,6 +13,10 @@ WAYLAND_PATCH = "0009-stop-dispatching-Wayland-events-after-a-fatal-display-erro
 RECORD_PATCH = "0010-log-a-fresh-Dolby-success-record-after-each-reset.patch"
 LEVEL_PATCH = "0011-report-enhancement-layer-composition-as-a-level.patch"
 NLQ_PATCH = "0012-report-whether-the-composed-enhancement-layer-nlq-is-active.patch"
+PIPEWIRE_PATCH = "0013-fall-back-to-pcm-when-an-encoded-stream-cannot-link.patch"
+PIPEWIRE_LINK_LOSS_PATCH = "0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch"
+TRUEHD_EOF_PATCH = "0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch"
+PCM_FALLBACK_POLICY_PATCH = "0016-keep-pcm-when-passthrough-is-unavailable.patch"
 
 
 def entry():
@@ -25,18 +29,22 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-4:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH])
+        self.assertEqual(names[-8:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+                                     PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
+                                     PCM_FALLBACK_POLICY_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
             digest = hashlib.sha256((SERIES / name).read_bytes()).hexdigest()
             self.assertEqual(sums[f"patches/mpv-fel-system-dv/{name}"], digest, name)
 
-    def test_package_version_is_the_newest_changelog_overlay(self):
-        overlay = (ROOT / "packaging/system-dv/mpv-042-ubuntu-el-nlq-level.diff").read_text()
+    def test_built_package_version_is_the_changelog_overlay(self):
+        overlay = (ROOT / "packaging/system-dv/mpv-042-ubuntu-pipewire-pcm-fallback.diff").read_text()
         version = re.search(r"^\+mpv \(([^)]+)\)", overlay, re.M).group(1)
-        self.assertEqual(entry()["candidate_package_version"], version)
-        self.assertTrue(version.endswith("+rogdv5.8"))
+        self.assertEqual(entry()["built_package_version"], version)
+        self.assertEqual(entry()["patch_order"][entry()["built_patch_count"] - 1],
+                         PIPEWIRE_LINK_LOSS_PATCH)
+        self.assertTrue(version.endswith("+rogdv5.9"))
 
     def test_a_dead_wayland_display_stops_dispatching_and_keeps_sleeping(self):
         text = (SERIES / WAYLAND_PATCH).read_text()
