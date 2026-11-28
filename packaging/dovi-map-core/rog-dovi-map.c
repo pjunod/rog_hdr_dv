@@ -1363,6 +1363,7 @@ static int map (rog_dovi_mapper *s, const struct source *in,
   if (!s) return fail (s, error, ROG_DOVI_FAILURE_INTERNAL, "No mapper");
   s->declined = 0;
   s->failure = ROG_DOVI_FAILURE_NONE;
+  s->mapped = 0; /* never the previous picture's result */
   if (!output || output->struct_size < sizeof (*output) ||
       (record && record->struct_size < sizeof (*record)) ||
       (physical && physical->struct_size < sizeof (*physical)) ||

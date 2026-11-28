@@ -17,7 +17,10 @@
  *   concurrently; they share one Vulkan device per render node.
  * - Results: 1 mapped; 0 declined (no output unless the caller asked for
  *   ROG_DOVI_MAP_BASELINE_ON_DECLINE; never returned for Profile 5); -1
- *   failure, *error set to a static string. */
+ *   failure, *error set to a static string. A declined DMABuf output
+ *   (ROG_DOVI_DECLINE_CROSS_DEVICE, ROG_DOVI_DECLINE_OUTPUT_IMPORT) returns 0
+ *   with num_planes 0 and no fds even when ROG_DOVI_MAP_BASELINE_ON_DECLINE
+ *   is set: there is no buffer to render the baseline into. */
 #ifndef ROG_DOVI_MAP_H
 #define ROG_DOVI_MAP_H
 #include <stddef.h>
@@ -172,7 +175,8 @@ struct rog_dovi_target {
  * caller's modifiers (the compositor's), in drm_fourcc
  * DRM_FORMAT_ABGR2101010 or ABGR16161616 (DISPLAY_PQ) or ABGR2101010 or
  * ABGR8888 (SDR, full-range sRGB). On 1 (or a baseline 0) it fills modifier,
- * num_planes and planes; the caller owns and closes the fds. The picture is
+ * num_planes and planes; the caller owns and closes the fds. A declined
+ * output itself leaves num_planes 0 and every fd -1. The picture is
  * complete (the GPU has finished) when the call returns. */
 enum rog_dovi_output_kind { ROG_DOVI_OUTPUT_HOST = 1, ROG_DOVI_OUTPUT_DMABUF = 2 };
 typedef int (*rog_dovi_acquire_host_fn)(void *user, void **data, int32_t *stride);
@@ -197,6 +201,8 @@ struct rog_dovi_output {
  * destination's encoding (BT.2020/PQ for DISPLAY_PQ, sRGB for the SDR
  * destination) and returns 0 with the output filled. The element reports
  * this as its result 2, "baseline re-encoded to the negotiated output".
+ * The exception is a declined DMABuf output (cross-device, or no modifier
+ * both sides accept): 0 with num_planes 0 and no fds, flag or no flag.
  *
  * Flag unset (Firefox): the core returns 0 with no output. A host output's
  * acquire callback is not called, or its memory is left unwritten when the
