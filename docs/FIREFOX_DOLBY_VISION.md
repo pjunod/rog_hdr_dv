@@ -221,6 +221,8 @@ One case needs work: a `DISPLAY_PQ` surface read back by content (`drawImage` to
 
 Measure mapping cost per picture (1080p and 2160p, each route) and record it. If 2160p at 24 fps cannot be sustained on Intel, report before optimising.
 
+**Open: per-picture output allocation.** Today every DMABuf output is a fresh GBM allocation, a Vulkan import and a texture destroy per picture (`allocate_output` in the core). Measure that first in the Firefox stage, separately from the render itself. If it matters, the answer is an output pool inside the core, not a cache on the caller's side. `rog_dovi_map_profiles()` creates a device and a provider: call it once per RDD process, off any latency-sensitive path, with `ROG_DOVI_MAPPER_KEEP_DEVICE`, so that the device it builds is the one playback uses.
+
 ## 11. Failure and decline matrix
 
 | Event | Profile 8 | Profile 5 |
