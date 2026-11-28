@@ -42,7 +42,7 @@ mkdir -p logs runs
 sudo -n true || { echo "sudo -n is not usable"; exit 2; }
 
 snapshot() {
-  sudo -n $CADENCE lifecycle snapshot "$1" > /dev/null && sudo -n chown "$(id -u):$(id -g)" "$1"
+  sudo -n $CADENCE lifecycle snapshot "$1" --monitors-xml "$HOME/.config/monitors.xml" > /dev/null && sudo -n chown "$(id -u):$(id -g)" "$1"
 }
 snapshot logs/window-1b-start.json || echo "warning: the starting snapshot failed"
 

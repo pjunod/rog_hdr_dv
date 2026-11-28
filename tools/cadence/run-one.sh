@@ -19,8 +19,10 @@ mkdir -p runs
 export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
 CADENCE="python3 tools/presentation_cadence.py"
+# sudo resets HOME, so name the session user's monitors.xml explicitly.
+MONITORS=${MONITORS:-$HOME/.config/monitors.xml}
 # capture creates OUT itself, so the first snapshot waits beside it.
-sudo -n $CADENCE lifecycle snapshot runs/.before-$LABEL.json > /dev/null 2>runs/.snapshot-$LABEL.err
+sudo -n $CADENCE lifecycle snapshot runs/.before-$LABEL.json --monitors-xml "$MONITORS" > /dev/null 2>runs/.snapshot-$LABEL.err
 # shellcheck disable=SC2086
 sudo -n $CADENCE capture "$OUT" --seconds $((SECS + 6)) ${CAPTURE_ARGS:-} > /dev/null 2>runs/.capture-$LABEL.err &
 CAP=$!
@@ -42,7 +44,7 @@ RC=$?
 [ -n "$SAMPLER" ] && wait $SAMPLER
 rm -f "runs/.ipc-$LABEL"
 wait $CAP
-sudo -n $CADENCE lifecycle snapshot runs/.after-$LABEL.json > /dev/null 2>>runs/.snapshot-$LABEL.err
+sudo -n $CADENCE lifecycle snapshot runs/.after-$LABEL.json --monitors-xml "$MONITORS" > /dev/null 2>>runs/.snapshot-$LABEL.err
 sudo -n chown -R "$(id -u):$(id -g)" "$OUT" runs/.before-$LABEL.json runs/.after-$LABEL.json 2>/dev/null
 mv runs/.wl-$LABEL.log "$OUT/wayland-debug.log"; mv runs/.capture-$LABEL.err "$OUT/capture.err"
 mv runs/.before-$LABEL.json "$OUT/before.json" 2>/dev/null; mv runs/.after-$LABEL.json "$OUT/after.json" 2>/dev/null
