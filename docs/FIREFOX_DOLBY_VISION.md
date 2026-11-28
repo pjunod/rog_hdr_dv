@@ -186,7 +186,7 @@ A new stream starts at `STANDARD_SDR_SRGB`. It is upgraded when the parent first
 - **Who decides [decision, 2026-11-28].** The parent's WebRender render thread owns the per-stream witness table: it serves every window, so it sees every presenter of a stream, picture-in-picture included (`VideoSink` writes one image to two containers). A stream gets `DISPLAY_PQ` only if every current presenter is an HDR native layer with the same target; any in-scene refusal, SDR-layer attach or disagreeing targets give `STANDARD_SDR_SRGB`. Demotion is sticky until the set of presenters changes, so a video shown natively and in-scene at once cannot alternate. Recorded as ask A-290B4064.
 - **RDD tells content.** When a stream's destination or target changes, RDD sends a new notice to the content process that owns the stream's images (a child-direction `PRemoteMediaManager` message from its `RemoteMediaManagerParent`). No parent-to-content channel is needed.
 - **Bootstrap.** A stream with no table entry maps to the SDR destination. The parent can only issue a witness after it has seen a tagged surface from that stream attached to an HDR-capable layer, so a stream's first pictures are always SDR and are then upgraded.
-- **Cleanup.** An entry is dropped when its decoder shuts down; RDD keeps no entries for dead streams.
+- **Cleanup.** An entry lives as long as the stream's mapper, which outlives its decoder while mapped pictures are alive: a paused video goes dormant and shuts its decoders down, and its still picture must stay re-mappable. RDD keeps no entries for streams whose pictures are all gone. Stream ids carry a per-RDD-process random component, so a restarted RDD never reuses an old stream's entry in the parent's witness table.
 
 ## 7. Target changes and paused pictures
 
@@ -234,7 +234,7 @@ Measure mapping cost per picture (1080p and 2160p, each route) and record it. If
 
 | Event | Profile 8 | Profile 5 |
 |---|---|---|
-| Core or provider not installed | Strings declined; `hvc1`+`dvvC` plays base | Strings declined; `dvh1`/`dvhe` fails to load |
+| Core or provider not installed | Strings declined; `hvc1`+`dvvC` plays base | Strings declined; a well-formed Profile 5 `dvh1`/`dvhe` track is accepted at demux and fails to load (fatal decoder Init) |
 | Picture has no record | Ordinary picture for that frame | Decode error |
 | Core declines (`0`) | Ordinary picture, reason logged once | Not possible; treated as failure |
 | Core fails (`-1`) | Decode error | Decode error |
@@ -243,6 +243,8 @@ Measure mapping cost per picture (1080p and 2160p, each route) and record it. If
 | Configuration changes mid-stream | New record applies per picture; `reset` at the boundary | Same |
 
 No retry loops, timers or watchdogs. A failure surfaces as the media element's error.
+
+**Profile 5 at demux [decision, 2026-11-28].** Demux accepts exactly a `dvh1`/`dvhe` entry with profile 5, version 1, RPU and base present, no enhancement layer, compatibility 0 and no metadata compression, and carries its configuration; it never depends on whether RDD has reported. Every other track without a displayable base keeps being skipped. Two behaviour changes follow: without the core, a Profile 5 file fails to load instead of playing audio only; and a file with a Profile 5 track plus a fallback video track selects the Profile 5 track. No decoder other than the mapping RDD decoder may accept a configuration with no base fallback. Recorded as ask A-DA36ECC8.
 
 ## 12. Source line, build and package
 
