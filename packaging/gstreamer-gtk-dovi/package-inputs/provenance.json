@@ -12,6 +12,8 @@
   "showtime": {
     "debian_archive_sha256": "be8a5e85860db2383a9514d065f48e5184c0636e176ef00a7bdb0e2cfd22ae1d",
     "dsc_sha256": "710bbc16b2df5c75a397e584c43c64da2c572cb1f11db8fdc66d71792c295f7a",
+    "orig_archive_sha256": "4399c9fa7f61e5984242e279acd1519beec246b98a676d44a4b2ab94e9eecb01",
+    "orig_archive_url": "https://archive.ubuntu.com/ubuntu/pool/main/s/showtime/showtime_50.0.orig.tar.xz",
     "files_sha256": {
       "control": "630780d62d513a64cced5d11e8f88836939976d8ca752d609076b9c8da5d3e50",
       "rules": "263ee56eb2d1c2abf5b6fe13ae86ef67b001ab98326bacbaa4ec9fef33db9ab8",
