@@ -5,7 +5,8 @@ usage: summarise_runs.py RUNS_DIR OUT.json [--skip S] [--window W]
 
 Each run directory holds trace.txt and capture.json from
 presentation_cadence.py capture, wayland-debug.log, run.json and
-journal-flip.txt from run-one.sh. The run label's rate field (for example
+journal-flip.txt from run-one.sh, and, when present, validity.json and
+lifecycle.json. The run label's rate field (for example
 `mpv-fs-24000-1001`) gives the source rate. Only derived numbers go into the
 receipt; raw traces stay where they are.
 """
@@ -47,6 +48,46 @@ def vrr_summary(capture, crtc="152"):
             if states else None}
 
 
+TITLE = re.compile(r'xdg_toplevel[#@]\d+\.set_title\("(?P<title>.*)"\)\s*$')
+COUNTS = re.compile(r"dropped=(-?\d+) total=(-?\d+)")
+
+
+def webkit_titles(lines):
+    """(dropped, total) from each xdg_toplevel.set_title the page wrote."""
+    counts = []
+    for line in lines:
+        title = TITLE.search(line)
+        found = COUNTS.search(title["title"]) if title else None
+        if found:
+            counts.append((int(found[1]), int(found[2])))
+    return counts
+
+
+def webkit_playback(counts):
+    """Playback is confirmed when the page's total frame count rose."""
+    totals = [total for _, total in counts]
+    detail = {"titles": len(counts), "first_total": totals[0] if totals else None,
+              "last_total": totals[-1] if totals else None,
+              "last_dropped": counts[-1][0] if counts else None}
+    return len(totals) >= 2 and totals[0] >= 0 and totals[-1] > totals[0], detail
+
+
+def commit_playback(client, rate, tolerance=0.10):
+    """Confirmed when the client's buffer commit rate is within 10% of the source rate."""
+    interval = (client or {}).get("buffer_commit_interval_ms", {}).get("median")
+    if not interval:
+        return False, {"commit_hz": None}
+    hz = 1000.0 / interval
+    return abs(hz - float(rate)) <= tolerance * float(rate), {"commit_hz": round(hz, 3)}
+
+
+def load_json(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
 def receipt(run, skip, window):
     label = run.name
     rate = rate_of(label)
@@ -60,10 +101,28 @@ def receipt(run, skip, window):
             client = wayland.report(wayland.parse(handle), rate, skip_s=skip, window_s=window)
         out["client"] = {k: client[k] for k in KEEP + ("discarded", "flags", "refresh_ns", "buffer_commit_interval_ms",
                                                          "surface") if k in client}
+    if re.search(r"(^|-)webkit(-|$)", label):
+        counts = []
+        if log.exists():
+            with open(log, errors="replace") as handle:
+                counts = webkit_titles(handle)
+        confirmed, detail = webkit_playback(counts)
+        out["playback_source"] = "page title"
+    else:
+        confirmed, detail = commit_playback(out.get("client"), rate)
+        out["playback_source"] = "client commit rate"
+    out["playback_confirmed"] = confirmed
+    out["playback"] = detail
     capture = json.loads((run / "capture.json").read_text())
     out["vrr"] = vrr_summary(capture)
     out["page_flip_errors"] = sum(1 for _ in open(run / "journal-flip.txt")) \
         if (run / "journal-flip.txt").exists() else None
+    validity = load_json(run / "validity.json")
+    out["validity"] = validity
+    lifecycle = load_json(run / "lifecycle.json")
+    out["lifecycle"] = None if lifecycle is None else {
+        "verdict": lifecycle.get("verdict"),
+        "differences": sorted({d.get("kind") for d in lifecycle.get("differences", [])})}
     out["run"] = json.loads((run / "run.json").read_text()) if (run / "run.json").exists() else {}
     return out
 
@@ -82,7 +141,10 @@ def main(argv):
         arm = f.get("arm_interval_ms", {}).get("stdev")
         print(f"{r['label']:26} vrr={r['vrr']['sequence']} n={f.get('frames')}/{f.get('expected_frames')} "
               f"flip med={f.get('median_ms')} sd={f.get('stdev_ms')} [{f.get('min_ms')}..{f.get('max_ms')}] "
-              f"| commit sd={commit} arm sd={arm} present sd={c.get('stdev_ms')} | pf_err={r['page_flip_errors']}")
+              f"| commit sd={commit} arm sd={arm} present sd={c.get('stdev_ms')} | pf_err={r['page_flip_errors']} "
+              f"played={r['playback_confirmed']} "
+              f"valid={None if r['validity'] is None else r['validity'].get('valid')} "
+              f"life={None if r['lifecycle'] is None else r['lifecycle']['verdict']}")
     return 0
 
 
