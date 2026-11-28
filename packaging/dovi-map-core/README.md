@@ -44,7 +44,10 @@ node and never lists `/dev/dri`. The core holds one Vulkan instance for the proc
 unloads the drivers: destroying the last instance unloaded the NVIDIA driver
 and the process crashed at exit in its EGL library's exit handler. Devices
 are still destroyed with their last mapper; `ROG_DOVI_MAPPER_KEEP_DEVICE`
-keeps one for the process instead (Firefox's decoder process).
+keeps a shared device for the process instead (Firefox's decoder process), so
+it is not re-created. It only affects a shared device: on a GPU that is not
+thread-safe each mapper has a device of its own, and that device is always
+destroyed with its mapper.
 A DMABuf output on another GPU than the
 renderer is declined until it has a pixel reference.
 

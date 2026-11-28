@@ -59,14 +59,18 @@ enum rog_dovi_format {
  * a DMABuf output is declined (ROG_DOVI_DECLINE_CROSS_DEVICE) until that
  * combination has a pixel reference.
  *
- * Device lifetime. By default the last mapper freed on a node destroys its
- * Vulkan device (off the caller's thread): a process without video keeps no
- * device. ROG_DOVI_MAPPER_KEEP_DEVICE keeps the device for the process
- * lifetime instead (Firefox's decoder process). Keep and non-keep mappers on
- * one node share one device; once any keep mapper has acquired it, it is
- * kept, whatever other mappers do. A device a non-keep mapper created and
- * already released is not affected. Unknown flag bits make
- * rog_dovi_mapper_new return NULL and rog_dovi_map_profiles return 0. */
+ * Device lifetime. Mappers on one node share one Vulkan device when its GPU
+ * is thread-safe. By default the last mapper freed on a node destroys that
+ * shared device (off the caller's thread): a process without video keeps no
+ * device. ROG_DOVI_MAPPER_KEEP_DEVICE only avoids re-creating a shared
+ * device: it keeps the shared device for the process lifetime instead
+ * (Firefox's decoder process). Keep and non-keep mappers on one node share
+ * it; once any keep mapper has acquired it, it is kept, whatever other
+ * mappers do. A shared device a non-keep mapper created and already released
+ * is not affected. On a GPU that is not thread-safe each mapper has a device
+ * of its own, which is always destroyed (off the caller's thread) with its
+ * mapper, flag or no flag. Unknown flag bits make rog_dovi_mapper_new return
+ * NULL and rog_dovi_map_profiles return 0. */
 #define ROG_DOVI_MAPPER_KEEP_DEVICE 1u
 struct rog_dovi_mapper_params {
   uint32_t struct_size, flags;
@@ -258,8 +262,8 @@ ROG_DOVI_MAP_API const char *rog_dovi_map_decline_reason(uint32_t bit);
 
 /* Bit (1u << profile) for each profile the core and the installed provider
  * can map on the device params selects, established by creating a provider.
- * With ROG_DOVI_MAPPER_KEEP_DEVICE the device it creates stays for the
- * mappers that follow.
+ * With ROG_DOVI_MAPPER_KEEP_DEVICE a shared device it creates stays for the
+ * mappers that follow; a device of its own does not.
  * Profile 7 needs a decoded enhancement picture. 0 if none. */
 ROG_DOVI_MAP_API uint32_t rog_dovi_map_profiles(const struct rog_dovi_mapper_params *params);
 
