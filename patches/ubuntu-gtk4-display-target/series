@@ -20,3 +20,4 @@
 0020-tests-cover-normal-wayland-colour-prepare-startup.patch
 0021-wayland-accept-absent-image-descriptions-when-freeing.patch
 0022-tests-initialise-GDK-for-wayland-colour-prepare-cases.patch
+0023-gsk-stabilize-rectangle-coverage-across-damage.patch

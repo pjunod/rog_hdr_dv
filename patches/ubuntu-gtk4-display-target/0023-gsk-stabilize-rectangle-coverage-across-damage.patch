@@ -1,0 +1,189 @@
+From: Codex Agent <codex-agent@invalid>
+Date: Sat, 28 Nov 2026 22:35:00 +0000
+Subject: [PATCH] gsk: stabilize rectangle coverage across damage
+
+Compute overlap relative to the pixel center so fully covered pixels
+retain coverage of one without subtracting rounded absolute endpoints.
+
+For eligible unit-scale Vulkan convert draws, use the physical pixel
+center with a unit footprint. The rectangle, backend, transform and
+viewport checks establish a shared coordinate system across cropped and
+full passes. Keep the derivative path for other draw geometries and
+preserve texture sampling, common clipping and final presentation.
+
+--- a/gsk/gpu/gskgpunodeprocessor.c
++++ b/gsk/gpu/gskgpunodeprocessor.c
+@@ -42,6 +42,11 @@
+ #include "gskgputurbulenceopprivate.h"
+ #include "gskgpuuploadopprivate.h"
+ #include "gskgpuutilsprivate.h"
++#ifdef GDK_RENDERING_VULKAN
++#include "gskvulkanimageprivate.h"
++#endif
++
++#include <math.h>
+
+ #include "gskarithmeticnodeprivate.h"
+ #include "gskblendnodeprivate.h"
+@@ -322,6 +327,43 @@
+     }
+ }
+
++static gboolean
++gsk_gpu_node_processor_has_device_rect_coverage (GskGpuRenderPass      *pass,
++                                                 const graphene_rect_t *bounds)
++{
++#ifdef GDK_RENDERING_VULKAN
++  float rect[4];
++  float right, bottom;
++
++  /* The Vulkan viewport is the full target. Without a modelview or a
++   * draw-time scale or translation, its pixel centers are in bounds space. */
++  if (!GSK_IS_VULKAN_IMAGE (pass->target) ||
++      pass->modelview ||
++      !pass->viewport_matches_target ||
++      pass->scale.width != 1.f || pass->scale.height != 1.f ||
++      pass->offset.x != pass->viewport_offset.x ||
++      pass->offset.y != pass->viewport_offset.y ||
++      !isfinite (pass->offset.x) || !isfinite (pass->offset.y) ||
++      pass->offset.x != floorf (pass->offset.x) ||
++      pass->offset.y != floorf (pass->offset.y) ||
++      pass->clip_mask ||
++      gsk_gpu_clip_get_shader_clip (&pass->clip, &pass->offset, bounds) != GSK_GPU_SHADER_CLIP_NONE)
++    return FALSE;
++
++  gsk_gpu_rect_to_float (bounds, &pass->offset, rect);
++  right = rect[0] + rect[2];
++  bottom = rect[1] + rect[3];
++
++  return isfinite (rect[0]) && isfinite (rect[1]) &&
++         isfinite (right) && isfinite (bottom) &&
++         rect[0] < right && rect[1] < bottom &&
++         rect[0] == floorf (rect[0]) && rect[1] == floorf (rect[1]) &&
++         right == floorf (right) && bottom == floorf (bottom);
++#else
++  return FALSE;
++#endif
++}
++
+ static void
+ gsk_gpu_node_processor_image_op (GskGpuRenderPass   *self,
+                                  GskGpuImage           *image,
+@@ -376,6 +418,7 @@
+                           rect,
+                           image,
+                           sampler,
++                          gsk_gpu_node_processor_has_device_rect_coverage (self, rect),
+                           tex_rect);
+     }
+   else
+@@ -4044,6 +4087,7 @@
+                           rect,
+                           image,
+                           GSK_GPU_SAMPLER_DEFAULT,
++                          FALSE,
+                           tex_rect);
+     }
+ }
+--- a/gsk/gpu/gskgpurenderpass.c
++++ b/gsk/gpu/gskgpurenderpass.c
+@@ -236,6 +236,9 @@
+   self->blend = GSK_GPU_BLEND_OVER;
+   self->offset = GRAPHENE_POINT_INIT (-viewport->origin.x,
+                                       -viewport->origin.y);
++  self->viewport_offset = self->offset;
++  self->viewport_matches_target = viewport->size.width == width &&
++                                  viewport->size.height == height;
+   if (clip->x == 0 && clip->y == 0 && clip->width == width && clip->height == height)
+     {
+       gsk_gpu_clip_init_empty (&self->clip, &self->offset, viewport);
+--- a/gsk/gpu/gskgpurenderpassprivate.h
++++ b/gsk/gpu/gskgpurenderpassprivate.h
+@@ -39,6 +39,9 @@
+   gboolean                       clip_mask_has_opacity;
+
+   GskGpuGlobals                  pending_globals;
++
++  graphene_point_t               viewport_offset;
++  gboolean                       viewport_matches_target;
+ };
+
+ typedef struct {
+--- a/gsk/gpu/shaders/gskgpuconvert.glsl
++++ b/gsk/gpu/shaders/gskgpuconvert.glsl
+@@ -2,6 +2,7 @@
+ textures = 1;
+ ccs_premultiplied = argument;
+ acs_premultiplied = true;
++variation: gboolean device_rect_coverage;
+
+ graphene_rect_t bounds;
+ graphene_rect_t tex_rect;
+@@ -44,7 +45,15 @@
+
+   pixel = output_color_from_alt (pixel);
+
++#ifdef VULKAN
++  float coverage = VARIATION_DEVICE_RECT_COVERAGE
++                 ? rect_coverage (_bounds, gl_FragCoord.xy, vec2 (1.0))
++                 : rect_coverage (_bounds, _pos);
++  float alpha = coverage * _opacity;
++#endif /* VULKAN */
++#ifndef VULKAN
+   float alpha = rect_coverage (_bounds, _pos) * _opacity;
++#endif
+
+   color = output_color_alpha (pixel, alpha);
+
+--- a/gsk/gpu/shaders/rect.glsl
++++ b/gsk/gpu/shaders/rect.glsl
+@@ -112,14 +112,33 @@
+ #ifdef GSK_FRAGMENT_SHADER
+
+ float
++rect_axis_coverage (float lower,
++                    float upper,
++                    float width)
++{
++  if (lower >= upper)
++    return 0.0;
++
++  if (width == 0.0)
++    return lower <= 0.0 && upper > 0.0 ? 1.0 : 0.0;
++
++  float half_width = 0.5 * width;
++  if (lower <= -half_width && upper >= half_width)
++    return 1.0;
++
++  float overlap = min (upper, half_width) - max (lower, -half_width);
++  return clamp (overlap / width, 0.0, 1.0);
++}
++
++float
+ rect_coverage (Rect r,
+                vec2 p,
+                vec2 dFdp)
+ {
+-  Rect prect = Rect(vec4(p - 0.5 * dFdp, p + 0.5 * dFdp));
+-  Rect coverect = rect_intersect (r, prect);
+-  vec2 coverage = rect_size(coverect) / dFdp;
+-  return coverage.x * coverage.y;
++  /* Build the footprint around zero so its width is not rounded at p. */
++  vec4 bounds = rect_bounds (r) - p.xyxy;
++  return rect_axis_coverage (bounds.x, bounds.z, dFdp.x) *
++         rect_axis_coverage (bounds.y, bounds.w, dFdp.y);
+ }
+
+ float
+--- a/debian/changelog
++++ b/debian/changelog
+@@ -1,3 +1,9 @@
++gtk4 (4.24.1+ds-1+rogdv7) stonking; urgency=medium
++
++  * Stabilize rectangle coverage across cropped Vulkan redraws.
++
++ -- ROG HDR contributors <rog-hdr@invalid>  Sat, 28 Nov 2026 22:35:00 +0000
++
+ gtk4 (4.24.1+ds-1+rogdv6) stonking; urgency=medium
+
+   * Negotiate precise normal Wayland colour descriptions using supported

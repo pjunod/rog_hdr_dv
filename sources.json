@@ -835,9 +835,9 @@
       "component": "ubuntu-gtk4-display-target",
       "base_commit": "06c57761c0d36e1301d11da4ac95cf21c7ceb99b",
       "base_tree": "2cdc31ea1024ca24df50809c5f56a8cbba922094",
-      "candidate_commit": "c6dc12230ebd1ccdd530dacf1912959bbaaf55dd",
-      "candidate_tree": "245c0316b942e7ef229557106d8b83a75ffe26c4",
-      "patch_count": 22,
+      "candidate_commit": "20be17a79b0074563d4af74c9abbb5e058d4fdf8",
+      "candidate_tree": "cc56d8815af0f8b437d5277ea709625d9ab4d6a3",
+      "patch_count": 23,
       "patch_order": [
         "0001-wayland-expose-preferred-color-target-snapshots.patch",
         "0002-debian-stage-preferred-target-snapshots.patch",
@@ -860,7 +860,8 @@
         "0019-debian-package-normal-image-colour-as-rogdv6.patch",
         "0020-tests-cover-normal-wayland-colour-prepare-startup.patch",
         "0021-wayland-accept-absent-image-descriptions-when-freeing.patch",
-        "0022-tests-initialise-GDK-for-wayland-colour-prepare-cases.patch"
+        "0022-tests-initialise-GDK-for-wayland-colour-prepare-cases.patch",
+        "0023-gsk-stabilize-rectangle-coverage-across-damage.patch"
       ],
       "source_origin": {
         "kind": "ubuntu-source-package",
@@ -893,11 +894,16 @@
           "include_ignored": true
         }
       },
-      "candidate_status": "Twenty-patch normal-colour source candidate: exact CMv1/v2 transfer negotiation, ABI-preserving target tokens and one GTK/Vulkan owner. Four unchanged baseline objects passed before edits. Final independent source review found no GTK production defect and requested complete normal-startup coverage; the added source-only fixture now registers fifteen cases. Candidate compilation/linking, focused tests, package build and runtime acceptance remain pending; no rogdv6 installation. Installed rogdv5 and its historical receipts remain separate.",
-      "candidate_package_version": "4.24.1+ds-1+rogdv6",
-      "previous_candidate_commit": "4f7262cbd4083a34b74985943182ac0041a8094c",
-      "previous_candidate_tree": "1bcc5a55318f9ebd1da7aaa840e47d7d7d918514",
+      "candidate_status": "The final patch stabilizes rectangle coverage across cropped and full redraws. The focused GTK build restored the full viewport exactly in same-boot testing. The replay commit imports the prior project tree and applies patch 0023. The Debian source archive reproduces the code and package changelog. Full installed package acceptance is pending.",
+      "candidate_package_version": "4.24.1+ds-1+rogdv7",
+      "previous_candidate_commit": "c6dc12230ebd1ccdd530dacf1912959bbaaf55dd",
+      "previous_candidate_tree": "245c0316b942e7ef229557106d8b83a75ffe26c4",
       "historical_candidate_pins": [
+        {
+          "candidate_commit": "4f7262cbd4083a34b74985943182ac0041a8094c",
+          "candidate_tree": "1bcc5a55318f9ebd1da7aaa840e47d7d7d918514",
+          "scope": "Prior normal-colour source pin for the original Wayland acceptance work."
+        },
         {
           "candidate_commit": "2568b2176cab5e64bc1e01dc5a6fdfbc946f833c",
           "candidate_tree": "46ef2e57785d9651050e2f2620c913423eb8a980",

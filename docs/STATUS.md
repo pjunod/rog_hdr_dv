@@ -196,8 +196,15 @@ evaluator attributed the viewport difference to GTK client state changed
 by the target round trip. A full-redraw diagnostic then eliminated the
 entire delta and matched normal A2, isolating GTK's damage-dependent path.
 A private GTK diagnostic then applied nearest sampling to the unit-grid
-resolve and reproduced the 8,544-pixel difference. A private build is ready
-to compare selected intermediate texels before that resolve.
+resolve and reproduced the 8,544-pixel difference. A separate private
+correction changed how GTK computes rectangle coverage and eliminated
+8,543 of the 8,544 one-code differences with normal damage tracking. A
+same-boot readback and render trace identified the sole draw covering the
+remaining pixel at `(667, 40)` as the first-pass PQ-to-linear video
+conversion. The focused correction uses the physical Vulkan pixel center
+for eligible draws. All six active 616-nit viewport captures then matched
+byte for byte with normal damage tracking. The full installed package
+suite remains open.
 
 The paired browser cohort passed all twelve cases and 54 phases on
 November 28. The final window captured four clip cases and independently

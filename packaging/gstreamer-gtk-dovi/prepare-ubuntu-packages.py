@@ -195,8 +195,12 @@ def gtk_control(original):
 
 def showtime_control(original):
     qualified = qualified_pipeline()
-    sink_release = json.loads((INPUT_DIR / "consumer-releases.json").read_text())[
-        "releases"]["rust-gst-plugin-gtk4"]["release"]["version"]
+    base = json.loads((INPUT_DIR / "consumer-releases.json").read_text())["releases"]["showtime"]["base"]
+    build_pins = base["build_pins"]
+    if (base["version"] != SHOWTIME_VERSION or build_pins["libgtk-4-1"] != FIXED_GTK
+            or build_pins["gstreamer1.0-gtk-dovi"] != CORE_VERSION):
+        raise PreparationError("Showtime source build does not match its recorded version and pins")
+    sink_release = build_pins["gstreamer1.0-gtk4"]
     source, binary = control_stanzas(original, "showtime", ("showtime",))
     depends = field_text(binary, "Depends")
     depends = replace_once(

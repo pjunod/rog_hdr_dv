@@ -367,6 +367,7 @@ a96251e76d118426f4e1718c3a51a52b5535317de04f6aee9589eb6c055433d1  patches/ubuntu
 a5feac39e5ad39e30e26e348a2e965a2e2742d84a702ebe5876bd74558c66758  patches/ubuntu-gtk4-display-target/0020-tests-cover-normal-wayland-colour-prepare-startup.patch
 bc21845ac4fdff1723c72588d2f8751669832f0840b0efd2c57f6027ca2d535c  patches/ubuntu-gtk4-display-target/0021-wayland-accept-absent-image-descriptions-when-freeing.patch
 64de353b3c6c2aa9a754d150ca9955423ced620cb74761b0e42f9197419b621b  patches/ubuntu-gtk4-display-target/0022-tests-initialise-GDK-for-wayland-colour-prepare-cases.patch
+c85e5f4fb235769a8742adc9e53d4198f3e46bafea4d9cc91b0ae0be1f18ffd3  patches/ubuntu-gtk4-display-target/0023-gsk-stabilize-rectangle-coverage-across-damage.patch
 a8afa56067975f1ffa342b8eb4ae3b165fa7fa71ac7f8adf855f203a7617ab5b  patches/ubuntu-webkitgtk-native-hdr/0010-webkit-validate-import-layouts-and-retire-failed-frames.patch
 f25af875a49e05500b8ab191335a4690080b1e441f90c374c5b396d1e60f7620  patches/ubuntu-webkitgtk-native-hdr/0011-tests-cover-export-failure-and-legacy-textures.patch
 3183deab2b3333f55389c5f9bf4cd1cd52f976bb6e677f72f9e4dbd5aa12310a  patches/ubuntu-webkitgtk-native-hdr/0012-tests-bind-shared-layout-support-headers.patch

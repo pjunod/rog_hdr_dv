@@ -361,6 +361,39 @@ sampling as the cause. The Wayland commits show that A resolves a
 intermediate at (0, 0). A sparse raw readback of device-matched texels
 can identify whether their values already differ before that resolve.
 
+**GTK rectangle coverage.** Private same-boot readbacks paired the FP32
+intermediate and native FP16 presentation image with the final XR30 capture.
+At an interior witness, the nine surrounding FP32 pixels matched exactly
+while the native FP16 blue and alpha values differed. A candidate computed
+rectangle coverage from the overlap relative to the pixel center. With
+normal damage tracking and sampling, it eliminated 8,543 of the 8,544
+XR30 differences. The remaining pixel at `(667, 40)` still differed by one
+green code, so exact restore stayed open.
+
+The first-pass readback identified three adjacent top-row pixels whose RGB
+values differed by one FP32 step. The rows below and the interior control
+matched. GTK's render-operation trace, bound to the same presentations,
+identified the PQ-to-linear video conversion as the sole draw covering the
+remaining pixel. The draw used its own rectangle coverage with no shader
+clip or mask. The original and fresh presentations drew the top video row
+at local y = 0 in a 720-row intermediate. The restored presentation drew it
+at local y = 40 in an 800-row intermediate. A float32 control reproduced
+all nine channel differences by multiplying by the largest float below
+1.0. The next candidate tests coverage at the Vulkan pixel center for
+eligible unit-scale draws.
+
+That candidate matched all six active 616-nit captures byte for byte across
+the full viewport. The original, target-restored and fresh presentations
+all recorded RGB10 `(604, 633, 631)` at the former witness. The original
+runner and an independent replay verified the same result in the launch
+boot. The first launch stopped before playback because the staged Showtime
+files were absent. The successful launch verified the exact staged files
+and the same GTK build. The shipping package matches the installed GTK ABI
+and all 88 shader resources from the tested build. The eight-package
+upgrade and inverse APT rehearsals passed with zero removals. The full
+installed package suite remains open.
+[Build and exact capture receipt](../evidence/gtk-vulkan-rectangle-coverage-20261128.json).
+
 **Browser playback counter.** With the installed GStreamer, synthetic
 appsink and fakesink controls both reported 14 rendered frames while
 playing and zero after pausing. The corrected fixture captures the count
