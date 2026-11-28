@@ -56,7 +56,8 @@ before libplacebo reads it: every part lies inside the blob, the producer's
 libavutil has the core's major and is no older than the version the core was
 built with, and every count, method, bit depth and coefficient denominator
 that libplacebo uses as a loop bound, index or shift is within the range
-FFmpeg's RPU parser accepts. A record that fails is treated as no record. A
+FFmpeg's RPU parser accepts. One range is narrower: a coefficient denominator
+above 2^30, which libplacebo's integer scale cannot represent, is refused. A record that fails is treated as no record. A
 DMABuf picture is imported whole, so a record whose geometry starts anywhere
 but the origin is unqualified.
 

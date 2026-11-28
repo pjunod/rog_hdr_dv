@@ -110,9 +110,10 @@ static void metadata_content_rules (void)
   h->vdr_bit_depth = 7; require (!metadata_valid (m, size), "VDR depth below 8"); *h = h0;
   h->vdr_bit_depth = 17; require (!metadata_valid (m, size), "VDR depth above 16"); *h = h0;
   h->coef_log2_denom = 13; require (metadata_valid (m, size), "coefficient denominator 13"); *h = h0;
-  h->coef_log2_denom = 32; require (metadata_valid (m, size), "floating-point coefficient denominator"); *h = h0;
+  h->coef_log2_denom = 30; require (metadata_valid (m, size), "coefficient denominator 30"); *h = h0;
   h->coef_log2_denom = 12; require (!metadata_valid (m, size), "coefficient denominator below 13"); *h = h0;
-  h->coef_log2_denom = 33; require (!metadata_valid (m, size), "coefficient denominator above 32"); *h = h0;
+  h->coef_log2_denom = 31; require (!metadata_valid (m, size), "coefficient denominator beyond an int shift"); *h = h0;
+  h->coef_log2_denom = 32; require (!metadata_valid (m, size), "floating-point coefficient denominator"); *h = h0;
 
   curve->num_pivots = AV_DOVI_MAX_PIECES + 1;
   require (metadata_valid (m, size), "nine pivots"); *curve = c0;

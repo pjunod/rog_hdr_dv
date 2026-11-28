@@ -641,7 +641,7 @@ static bool range_valid (size_t offset, size_t length, size_t size, size_t align
  * pl_map_dovi_metadata (v7.387) or this core use as loop bounds, array
  * indices or shifts. Each range is the one FFmpeg's RPU parser
  * (libavcodec/dovi_rpudec.c VALIDATE) accepts, so no record decoded from a
- * valid stream is refused, and each fits libplacebo's struct
+ * valid stream is refused (coef_log2_denom excepted, below), and each fits libplacebo's struct
  * pl_reshape_data (9 pivots, 8 pieces, MMR order 3). Fields read only as
  * values are not bounded: pivots, coefficients, the NLQ parameters, the
  * partition counts (read by neither), the colour block and extension blocks,
@@ -678,9 +678,11 @@ static bool content_valid (const AVDOVIMetadata *m)
   if (h->bl_bit_depth < 8 || h->bl_bit_depth > 16 ||
       h->el_bit_depth < 8 || h->el_bit_depth > 16 ||
       h->vdr_bit_depth < 8 || h->vdr_bit_depth > 16) return false;
-  /* [13, 32] for fixed-point coefficients, 32 for floating point; a shift
-   * count in libplacebo's coefficient and NLQ scales. */
-  if (h->coef_log2_denom < 13 || h->coef_log2_denom > 32) return false;
+  /* An RPU carries 13 to 32 (32 also marks floating-point coefficients), but
+   * libplacebo scales coefficients by 1 << coef_log2_denom in an int, which
+   * is defined only up to 30. A record above that cannot be mapped correctly,
+   * so it is no record rather than a wrong picture. */
+  if (h->coef_log2_denom < 13 || h->coef_log2_denom > 30) return false;
   for (int c = 0; c < 3; c++)
     if (!curve_valid (&mapping->curves[c])) return false;
   /* AV_DOVI_NLQ_NONE without NLQ, else nlq_method_idc in [0, LINEAR_DZ]. */
