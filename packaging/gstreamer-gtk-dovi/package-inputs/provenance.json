@@ -12,6 +12,8 @@
   "showtime": {
     "debian_archive_sha256": "be8a5e85860db2383a9514d065f48e5184c0636e176ef00a7bdb0e2cfd22ae1d",
     "dsc_sha256": "710bbc16b2df5c75a397e584c43c64da2c572cb1f11db8fdc66d71792c295f7a",
+    "orig_archive_sha256": "4399c9fa7f61e5984242e279acd1519beec246b98a676d44a4b2ab94e9eecb01",
+    "orig_archive_url": "https://archive.ubuntu.com/ubuntu/pool/main/s/showtime/showtime_50.0.orig.tar.xz",
     "files_sha256": {
       "control": "630780d62d513a64cced5d11e8f88836939976d8ca752d609076b9c8da5d3e50",
       "rules": "263ee56eb2d1c2abf5b6fe13ae86ef67b001ab98326bacbaa4ec9fef33db9ab8",
@@ -38,6 +40,34 @@
         }
       ],
       "scope": "Exact showtime/play.py stages from the pinned Showtime 50.0 source. Imported patch bytes and authorship are unchanged; the final patch changes only the consumer precision caps."
+    },
+    "mpris_series": {
+      "upstream_mpris_sha256": "88653057e0569847eceac4e074d66563988733daa50729d95fdcc57e3d206025",
+      "patches": [
+        {
+          "file": "0009-showtime-identify-the-current-MPRIS-track.patch",
+          "sha256": "30a5ed73fbefbe12e5d0a2d09d2a9dde428bdbe0ca2b224889d0e5cb208afc5b",
+          "result_mpris_sha256": "28a4b0bf40e9533e9b0761f50d7ece183cf1477622036e3b969bcde5e5278137"
+        }
+      ]
+    },
+    "subtitle_startup": {
+      "file": "0010-showtime-wait-for-subtitle-stream-discovery.patch",
+      "sha256": "0055c00b3581d808fb90d4c8868c7a35cfedbba199bc9978ff7ce0b1ef8d1abf",
+      "files": {
+        "play.py": {
+          "input_sha256": "7c3d62a10e8aac354dc77f0fe195e44570afc0359b1bd56daebc488d0008cc85",
+          "result_sha256": "698ca48244c0b60b7a755cfa88753ee580bad88af5931f7e07c44393663ec82b"
+        },
+        "widgets/options.py": {
+          "input_sha256": "4fe90955017028ffd392c44c18ecd3a41c47aa82c0595fe19dda9eb94e0ac42e",
+          "result_sha256": "5a3f624d43da43d930c6e469ab529cb6c08438c196d78b62ea16847017c428f3"
+        },
+        "widgets/window.py": {
+          "input_sha256": "a63a0008c7b4a40f546a280e01fde853552ae56a4fc60ae91f823ef21939cc3d",
+          "result_sha256": "6609e502672cd969e07eb55a3f10d3c21b6bb02d3b34a0e6510fc253174fda16"
+        }
+      }
     }
   }
 }

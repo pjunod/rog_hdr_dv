@@ -1,5 +1,22 @@
 # Status — what is working and what remains
 
+**November 28, 2026 — WebKit and Showtime pass the installed recovery suite.**
+The final package set includes WebKit `+rogdv9`, GTK `+rogdv7` and
+Showtime `+rogdv5.18+depfix1` with matching GStreamer packages. Showtime
+waits for current tracks before applying the default subtitle selection.
+Attribution and caption acceptance passed, with exact restoration across
+all 921,600 viewport pixels. All twelve fresh browser cases and 54 phases
+passed independent replay in the launch boot. Installation audit and
+rollback rehearsal passed, and all owned test processes were reaped.
+[Final installed runtime receipt](../evidence/ubuntu-installed-frozen-runtime-20261128-v21.json).
+
+The managed APT registry publishes all 33 verified archives across nine
+recovery families. A signed index refresh matched each hash. All 27 installed
+members stayed at priority 999 and an ordinary upgrade selected zero
+recovery changes, including in the isolated registry-outage simulation.
+The signed source monitor flagged a separate NetworkManager rebase.
+[Publication and update protection](../evidence/ubuntu-update-protection-20261128.json).
+
 **November 28, 2026 — DTS-HD MA software fallback keeps PCM continuous.**
 With the private matbench2 mpv package and the corrected Cinema launcher,
 an active muxed HLS title preserved eight-channel PCM sample for sample
@@ -70,7 +87,7 @@ Showtime, with no error. NVDEC chose CUDA memory from the GTK Dolby mapper's
 answer to a Dolby-marked query. The PGS renderer (`dvdspu`) then asked
 downstream without a filter, got only identity memory, refused the caps and
 renegotiated forever. The earlier entry's "subtitle overlay refuses the
-caps" was wrong. Plugins-bad `+rogdv11` (series patch 0019) makes `dvdspu`,
+caps" was wrong. Plugins-bad `+rogdv11` (series patch 0021) makes `dvdspu`,
 `assrender` and `dvbsuboverlay` pass their overlay caps as the query filter,
 as `textoverlay` already does; the mapper is unchanged. With those plugins,
 Gran Turismo and a second MEL title started and mapped (stock: never
@@ -169,6 +186,146 @@ relations and files match `+rogdv5.5`, and rollback is `+rogdv5.5`
 ([install receipt](../evidence/mpv-rogdv56-install-20261125.json)). In the owner's
 attended re-check on `+rogdv5.6`, a session re-created by a seek kept the EL pill. [Observation, cause and limits](DV_FALLBACK_REPRODUCTION.md#owner-attended-session-re-creation--the-el-pill-not-the-mapping).
 
+**November 20, 2026 — Ubuntu update recovery: colour/subtitle correction installed; runtime acceptance in progress.**
+Since November 25–26 the MEL and PGS releases above installed bad `+rogdv11`,
+the GTK Dolby plugin `0.1.0+rogdv11` and payload-identical repacks of the sink
+(`+depfix2`) and Showtime (`+depfix3`) that carry their exact pins; WebKit,
+JavaScriptCore and the base and good families are unchanged. Those repacks
+are now a recorded recipe step ([consumer pin re-releases](UBUNTU_APT_REPOSITORY.md#consumer-pin-re-releases)):
+both installed files verify as the qualified payload with the generated
+control. The re-scoped 33-package bundle passes the publisher's family and
+version validation; publication still waits for runtime acceptance.
+The first combined caption/target acceptance attempt failed on two distinct
+causes: a caption mask that chose its core by alpha alone, although the glyphs
+use subpixel antialiasing, and a one-code first-presentation difference after
+the mapper that is not yet attributed ([details](UBUNTU_UPDATE_RECOVERY.md#ordinary-video-colour-correction-after-restoration)).
+On November 26 a source-derived caption mask v2, a staged attribution
+diagnostic and new browser seek-reference times (start 3/2 s) were designed.
+On November 27 all three were implemented, independently reviewed and frozen.
+Review moved the attribution diagnostic's anomalous capture to the seek
+presentation and moved the p7 still case from 0.5 s to 2 s. The 0.5 s p7
+still picture is now uncovered
+([corrections](RUNTIME_ACCEPTANCE_CORRECTIONS.md)).
+
+**November 27 test window: invalid GPU environment.** The frozen runners were first
+re-bound to the installed packages (bad family and GTK Dolby at rogdv11, plus
+the sink and Showtime pin repacks). That re-freeze changed only paths, pins
+and versions.
+- **Both Showtime runs stopped on the first frame of the Profile 5 file.** The
+  mapper reported its generic "mapping failed" error, so the first-picture
+  test was invalid and was correctly not rerun.
+- **The browser cohort exposed three harness defects, now fixed.** The
+  controller left the closed GNOME session directory in place, the paired
+  session holder did not match its runner, and the corrected runtime path
+  exceeded WebKit's proxy socket limit.
+- **The browser's first case then played no on-screen frames.** The painter's
+  first mapper render never completed.
+
+A temporary diagnostics build named the first-render failures. Showtime
+reported `VK_ERROR_INITIALIZATION_FAILED` during device creation. The browser
+reported `VK_ERROR_OUT_OF_DEVICE_MEMORY`. Concurrent measurements occupied
+about 10.8 GiB of the 12 GiB GPU. The window supplies no runtime acceptance.
+The owner chose to restore the frozen `rogdv11` package set and rerun once
+the GPU is free. The rollback passed the package audit and verification.
+The reviewed rerun controller used freeze r4, fresh run names and before/after
+GPU observations. [Run history](RUNTIME_ACCEPTANCE_CORRECTIONS.md#november-27-runs).
+
+**November 28 frozen rerun: runtime acceptance remains open.** The GPU was
+clear at launch and all three phases ran in the same boot. The attribution
+runner captured its sequence, but the evaluator rejected a 31 ns timestamp
+difference between the original and fresh Showtime instances. At 616 nits
+their mapper pixel hashes matched. The caption run recovered the original
+mapper frame, but 8,544 of 921,600 viewport pixels changed by one RGB10 code
+after caption restore. The browser stopped on the first Profile 5 case before
+its explicit seek. The page's playback-quality counter stayed at zero while
+its frame callback reported 49 presented frames. The remaining eleven browser
+cases were unattempted. All owned supervisors reaped their children.
+[Same-boot results](RUNTIME_ACCEPTANCE_CORRECTIONS.md#november-28-frozen-rerun).
+
+The browser counter reset was reproduced with two GStreamer sinks, and the
+corrected fixture passed that check on the lab. The first case then stopped
+at its source-restoration proof because the decoder continued reading ahead.
+The Showtime timestamp difference came from a relative MPRIS seek. The
+staged `+rogdv5.16` package exposes the track identifier needed for an
+absolute seek. The build and exact APT simulations passed. In a private
+candidate run both seeks reached the exact timestamp, and the frozen
+evaluator attributed the viewport difference to GTK client state changed
+by the target round trip. A full-redraw diagnostic then eliminated the
+entire delta and matched normal A2, isolating GTK's damage-dependent path.
+A private GTK diagnostic then applied nearest sampling to the unit-grid
+resolve and reproduced the 8,544-pixel difference. A separate private
+correction changed how GTK computes rectangle coverage and eliminated
+8,543 of the 8,544 one-code differences with normal damage tracking. A
+same-boot readback and render trace identified the sole draw covering the
+remaining pixel at `(667, 40)` as the first-pass PQ-to-linear video
+conversion. The focused correction uses the physical Vulkan pixel center
+for eligible draws. All six active 616-nit viewport captures then matched
+byte for byte with normal damage tracking. The installed run followed.
+
+The full installed rerun captured all seven Showtime presentations with
+exact viewport restoration. It failed when Showtime selected a subtitle
+before the new URI reported its tracks. All twelve fresh browser cases
+and 54 phases passed independent replay in the launch boot.
+[Installed run receipt](../evidence/ubuntu-installed-frozen-runtime-20261128-v20.json).
+
+The paired browser cohort passed all twelve cases and 54 phases on
+November 28. The final window captured four clip cases and independently
+replayed eight retained cases in the same boot. The evaluator verified
+the package and reference pins and clean teardown. The full three-phase
+run at that stage still failed its Showtime caption check.
+[Focused follow-up](RUNTIME_ACCEPTANCE_CORRECTIONS.md#focused-follow-up).
+
+The earlier eight-package follow-up installed WebKit/JavaScriptCore
+`2.52.6-1ubuntu1.1+rogdv9`, the five bad-family packages
+`1.28.6-1ubuntu1+rogdv10`, and Showtime `50.0-2+rogdv5.15`.
+Forward and inverse simulations passed with eight changes and no removals;
+root sealing, package audit, owner-session preservation and unchanged APT
+configuration passed. [Sanitized installation receipt](../evidence/ubuntu-colour-subtitle-install-20261120.json).
+
+The v9 shader correction qualifies 25 focused native cases: 23 retained
+passes plus corrected P010 and affected NV12 GPU passes with unchanged
+assertions. Six normal WebKit packages and eleven normal GStreamer bad outputs
+built. Only GstPlay changes among 178 compared runtime ELFs; its real public
+API regression reproduces the old paused-subtitle failure and passes against
+the correction. Showtime's exact dependency pins move coherently with bad v10;
+its application/resources are byte identical. Fresh WebKit source replay
+matches 34,395 paths and modes. The original twenty-eight-case v8 captures
+remain intact. All ten installed-browser core cases now qualify, retaining
+seven initial passes and correcting only three capture analyses without
+recapture. The source/seek transition cohort has its own same-boot evaluation.
+Normal Showtime
+also removes and restores a paused subtitle with exact image restoration and
+unchanged mapped-video samples. Detailed caption geometry/colour and HDR-target
+acceptance are still in progress. [Bounded core qualification](../evidence/ubuntu-browser-core-20261120.json).
+Complete runtime and optical acceptance are not inferred from these results.
+
+The exact thirteen-package recovery transaction passed: WebKit/JavaScriptCore
+`2.52.6-1ubuntu1.1+rogdv8`, eight GStreamer base packages
+`1.28.7-1+rogdv4.ubuntu0.2`, good `1.28.7-1ubuntu0.1+rogdv4`, GTK sink
+`0.15.2-1ubuntu2+rogdv5.8` and Showtime `50.0-2+rogdv5.14`.
+The owner session and unrelated package marks were preserved. The complete
+public bundle contains 33 packages across nine families; development/GIR
+companions outside the installed subset remain publication-only.
+
+Authenticated Ubuntu security changes are retained. The base derivative's
+version ordering was corrected without weakening source-declared ABI minima;
+all non-NOTE allocated sections of 49 base ELFs and 300 runtime files
+match the tested cohort. Consumer payloads are byte identical, with
+only exact dependency controls changed. The policy fast lane now qualifies
+70 methods cumulatively (66 retained plus four final passes on `0a1dd85`).
+The earlier 17 GStreamer cases, 24 API assertions and nineteen native WebKit
+cases retain their actual tested versions and limits. Scoped priority-999
+preferences protect the installed fallback; the existing Mutter 15 local
+exception remains. Publication and final installed Showtime acceptance are
+pending. Both installed ordinary-image controls passed once: F16 A/B import
+and a single failed import retaining A before source-bound SHM recovery to B.
+Their actual WebProcess engine was i915; NVIDIA-specific and optical coverage
+remain unclaimed. The browser matrix has a retained P5 clipped capture; P7
+acceptance is correcting the harness's raw-PTS/media-timeline conversion.
+The November 15 browser results below remain historical `+rogdv7`
+evidence. [Recovery and limits](UBUNTU_UPDATE_RECOVERY.md) ·
+[Sanitized install receipt](../evidence/ubuntu-recovery-install-20261120.json).
+
 **November 20, 2026 — fractional HDR source fixtures source-qualified.** The
 existing [IQ stimulus pipeline](IMAGE_QUALITY_STIMULI.md) carries exact
 24000/1001, 30000/1001 and 60000/1001 through Y4M headers, versioned manifests,
@@ -195,7 +352,7 @@ capture or optical/display acceptance. No parked algorithm or runtime install
 is enabled by this validation-only follow-up. Earlier runtime evidence below
 retains its original date and limits.
 
-**Updated November 17, 2026 (UTC and Eastern).**
+**November 17 historical checkpoint (UTC and Eastern).**
 Latest: a normal catalog Play selected live HLS through fresh
 `vod_index_pending` recovery. An actual Lua OSC timeline click replaced the
 session; passive normal HTTP responses directly accepted sequence 1 on the

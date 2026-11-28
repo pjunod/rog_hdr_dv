@@ -1,11 +1,25 @@
 # WebKitGTK packages — replay the reviewed GTK4 source on Ubuntu
 
-**Status:** ordered-series source integration prepared; final independent review,
-new replay, binary and runtime qualification pending · **Updated:** 2026-11-14
+**Status:** current Ubuntu source replay prepared; binary and runtime
+qualification pending · **Updated:** 2026-11-20
 
-This recipe prepares Ubuntu `webkit2gtk 2.52.6-1ubuntu1` plus the inherited
+The historical WebKit7 nineteen-case focused run and separately declared
+software-Mesa legacy scenario passed, followed by private-compositor import/fallback checks and a bounded
+real-screen P3 comparison. A November 18 stock WebKit replacement superseded
+that installed correction. Those receipts qualify the historical source and
+package set only; see [status](../../docs/STATUS.md) and
+[image-colour acceptance](../../docs/GTK_WEBKIT_IMAGE_COLOUR.md).
+
+The recipe below rebases the original seventeen product patches plus the reviewed YUV colour correction with private-header registration and YUV-only shader precision onto Ubuntu
+`2.52.6-1ubuntu1.1`, preserving its NVIDIA shared-memory fallback correction.
+No product patch bytes changed. Current binary compilation, focused tests,
+package binding and runtime acceptance remain pending. Optical, full-film
+and every-frame acceptance remain separate; encrypted DRM/CDM browser
+delivery is outside this recipe's clear-video scope.
+
+This recipe prepares Ubuntu `webkit2gtk 2.52.6-1ubuntu1.1` plus the inherited
 native HDR video patch and proposed image-colour series as
-`2.52.6-1ubuntu1+rogdv7`. It keeps
+`2.52.6-1ubuntu1.1+rogdv9`. It keeps
 Ubuntu's debhelper generation, symbols, GIR dependency generation and
 `dh_shlibdeps`. It selects GTK4 only, with standard `/usr` multiarch paths.
 The ordered product series and [source pin](source-pin.json) identify the
@@ -23,15 +37,35 @@ fixtures pinned by SHA256; preparation verifies the entire original
 checks source contents and modes against Git tree IDs without requiring Git
 metadata. Read [the explicit CMake profile](cmake-profile.json) and the complete
 [Boolean feature receipt](cmake-features.json) before use.
+The pin records the UTC packaging timestamp used for both the Debian
+changelog and DEP-3 Last-Update field. It preserves the historical WebKit7
+source provenance separately; local import commits identify this replay and
+are not advertised as fetchable upstream revisions. The authenticated current
+Ubuntu descriptor names two source archives, with no detached `.asc` member.
+The retained Ubuntu packaging input snapshots are byte-identical to this
+update's rules and control templates.
+
 This is an amd64 clang `Release` derivative with empty C/C++ base flags,
 `-O2 -DNDEBUG -g0` release flags and empty linker flags. It does not claim
 Ubuntu's default compiler or hardening flags.
+
+## Compiler prerequisites
+
+Install the distribution build dependencies in the isolated builder before
+configuration. A retained Clang cache can also name the unversioned
+`/usr/bin/llvm-ar` and `/usr/bin/llvm-ranlib`; the fresh builder needs Ubuntu's
+`llvm` tools package as well as `clang`. Check every compiler, archiver,
+ranlib, linker and Ninja path selected in the CMake cache before admitting a
+long build. The November 20 first link attempt exposed the missing archiver;
+its failure receipt is retained and successfully compiled objects are reused.
+Adding the missing tool does not change the product source or justify a
+completed-build receipt before the resumed build succeeds.
 
 ## Prepare authenticated distribution source
 
 Use an owned task directory on the configured external storage volume and
 Ubuntu's authenticated source metadata. The
-[official source descriptor](https://security.ubuntu.com/ubuntu/pool/main/w/webkit2gtk/webkit2gtk_2.52.6-1ubuntu1.dsc)
+[official source descriptor](https://security.ubuntu.com/ubuntu/pool/main/w/webkit2gtk/webkit2gtk_2.52.6-1ubuntu1.1.dsc)
 names the exact archives and hashes recorded in [the pin](source-pin.json).
 Verify the descriptor through your authenticated Ubuntu source setup; the
 recipe's hash check does not replace archive signature verification. Set the absolute paths below before
@@ -41,9 +75,9 @@ compiler slot.
 ```bash
 # Download the exact published Ubuntu source into your owned source directory.
 cd "$source_parent"
-apt-get source --download-only webkit2gtk=2.52.6-1ubuntu1
+apt-get source --download-only webkit2gtk=2.52.6-1ubuntu1.1
 # Unpack with Ubuntu's existing quilt patches applied.
-dpkg-source -x webkit2gtk_2.52.6-1ubuntu1.dsc "$task_source"
+dpkg-source -x webkit2gtk_2.52.6-1ubuntu1.1.dsc "$task_source"
 # Add the exact reviewed public product series and the packaging overlay.
 python3 "$recipe/prepare-source.py" --source "$task_source" \
   --product-series "$product_series"
@@ -54,14 +88,14 @@ dpkg-buildpackage -S -us -uc -d
 
 Set `product_series` to the public
 [`patches/ubuntu-webkitgtk-native-hdr/series`](../../patches/ubuntu-webkitgtk-native-hdr/series)
-manifest, with all seventeen named patch files beside it. The helper compares its
+manifest, with all twenty named patch files beside it. The helper compares its
 exact names and order with `product_patch_series` in [the pin](source-pin.json),
 then checks every regular patch file's SHA256 before changing the source.
 Reordering, omission, duplicate names, quilt options, traversal, symlink inputs
 and digest changes fail closed. It applies authenticated components in order
 with GNU patch, then verifies the complete final `Source` and `Tools` trees.
 `--product-patch` remains available for historical single-patch pins; it cannot
-substitute one patch or an unverified bundle for this seventeen-component series.
+substitute one patch or an unverified bundle for this twenty-component series.
 
 Preparation refuses a different product patch digest, source tree, executable
 mode or Ubuntu `debian/` input. Its full top-level inventory permits only the
@@ -70,7 +104,7 @@ files, including private notes at the source root, fail before quilt records
 a delta. Original `debian/` identity is byte-closed: its Python caches are
 not ignored during pin verification. Explicit tar exclusions also prevent
 Python caches from entering the generated Debian source archive. The
-recorded patch must touch exactly the 82 pinned regular product
+recorded patch must touch exactly the 92 pinned regular product
 paths, with no binary patch, traversal, deletion or rename. Quilt metadata
 cannot contain symlinks or special files. Generated Python caches are excluded
 from source diffs explicitly; they never enter the public source package. It prints success only after generated control
@@ -127,7 +161,7 @@ An active compiler continues to own its source and headers. Add
 reviewed product tree. Preparation records the quilt delta using normal `dpkg-source --commit`.
 That tool normalizes patched source timestamps. The helper snapshots every
 public path, content identity, exact permission mode and timestamp. After the
-commit it proves the closed source inventory, pinned trees, exact 82 patch
+commit it proves the closed source inventory, pinned trees, exact 92 patch
 paths and all per-file identities still match, then restores only changed
 mtime metadata from its pre-commit snapshot. Final timestamps must equal the
 original snapshot, preserving completed objects. It does not alter the compiler cache. Before recording the delta it writes an
@@ -230,32 +264,30 @@ silence a refusal. Private receipts and source archives stay outside Git.
 
 ## Source replay qualification
 
-The `+rogdv7` series integration has not run a new source-package replay,
-focused tests, candidate compilation, binary packaging or browser runtime
-qualification. The regression sources in
+The [source-only receipt](source-replay-receipt.json) records the November 20
+`+rogdv8` replay: all seventeen unchanged patches applied to authenticated
+Ubuntu `2.52.6-1ubuntu1.1`, then normal source-package generation and fresh
+`.dsc` extraction passed. All 34,392 public source files and modes matched
+the pinned trees. The complete case-sensitive distribution documentation and
+Ubuntu's NVIDIA shared-memory fallback correction were preserved. Generated
+control names exactly the six GTK4 packages; the Debian archive has 55
+members with no private or Python-cache members. Quilt recording normalized
+82 source file timestamps; identity checks passed before all 82 were restored.
+The existing warm compiler cache was not changed by this source replay.
+
+Source acquisition used authenticated signed Ubuntu APT metadata. The
+archive hashes match the downloaded descriptor; this receipt does not claim
+independent maintainer-signature verification of that `.dsc`. The receipt
+retains the earlier `+rogdv1` roundtrip, negative controls and timestamp tests
+under historical qualification, with their original limits.
+
+The regression sources in
 [`tests/test_webkit_ubuntu_packaging.py`](../../tests/test_webkit_ubuntu_packaging.py)
 cover sequential replay and early refusal of reordered, missing, duplicate,
-unsafe, symlinked and digest-mismatched patch inputs. They remain unexecuted
-for this integration pending final adversarial review and build admission.
-Unchanged compiler-loop receipts do not qualify this candidate.
-
-The retained [source-only qualification receipt](source-replay-receipt.json)
-records an earlier `+rogdv1` product and recipe revision, not this candidate.
-It records
-17 covered focused cases and a normal source-package roundtrip on an owned
-Ubuntu extraction. All 34,386 public source files and modes matched after
-fresh `.dsc` extraction. The generated control parsed as exactly the six GTK4
-packages; the Debian source archive had 55 members and no Python cache or
-private members. Actual negative source controls rejected both a private
-source-root note and one hidden under `debian/__pycache__` before recording.
-
-Normal quilt recording normalized 39 file timestamps in each of the clean
-and already-patched preparation paths. After full source and patch identity
-proofs, all 39 were restored; every public source mtime remained unchanged.
-The subsequent normal source-package command also preserved those mtimes,
-and the private mode-`0600` recovery snapshot stayed immutable. These checks
-compiled nothing and did not operate on the active browser compiler slot.
-Original failures and their affected retries are retained privately.
+unsafe, symlinked and digest-mismatched patch inputs, plus deterministic UTC
+metadata dates. Current-rebase focused tests, candidate compilation, binary
+packaging and browser runtime qualification remain pending. A successful
+source roundtrip does not qualify those later stages.
 
 ## Package and qualification boundary
 

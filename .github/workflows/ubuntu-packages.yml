@@ -13,6 +13,10 @@ on:
       - "packaging/ubuntu/**"
       - "patches/ubuntu-mutter/**"
       - "patches/ubuntu-libdisplay-info/**"
+      - "packaging/webkitgtk-native-hdr/**"
+      - "packaging/gstreamer-gtk-dovi/**"
+      - "sources.json"
+      - ".github/workflows/ubuntu-packages.yml"
   workflow_dispatch:
 
 concurrency:
@@ -25,7 +29,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Build and publish what the registry lacks
+      - name: Require reviewed sources, then build and publish missing automatic families
         env:
           FORGEJO_URL: ${{ github.server_url }}
           FORGEJO_OWNER: ${{ github.repository_owner }}
@@ -39,3 +43,9 @@ jobs:
           # Resolve the host account home independently of job-level HOME overrides.
           retention_home=$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
           packaging/ubuntu/rebuild.sh "$retention_home/.local/state/rog-hdr-dv/ubuntu-packages"
+      - name: Refuse an unnoticed Ubuntu security/source update
+        if: always()
+        env:
+          FORGEJO_URL: ${{ github.server_url }}
+          FORGEJO_OWNER: ${{ github.repository_owner }}
+        run: bash packaging/ubuntu/monitor.sh

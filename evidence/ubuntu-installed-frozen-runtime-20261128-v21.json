@@ -1,0 +1,63 @@
+{
+  "date": "2026-11-28",
+  "scope": "Full digital runtime acceptance against the audited installed WebKit, GStreamer, GTK and Showtime package closure.",
+  "run": "v21",
+  "qualified": true,
+  "same_boot": {
+    "original_exit": true,
+    "independent_evaluation": true
+  },
+  "package_set": {
+    "webkit": "2.52.6-1ubuntu1.1+rogdv9",
+    "gtk": "4.24.1+ds-1+rogdv7",
+    "gtk_sink": "0.15.2-1ubuntu2+rogdv5.8+depfix4",
+    "showtime": "50.0-2+rogdv5.18+depfix1",
+    "showtime_archive_sha256": "b715ab3c935f74c7645bb1c21ae5058d699b83676dc57ce86865f0cdd98b07dd",
+    "final_bundle_inventory_sha256": "b7fdd48800bb4cee57ba0bd5438ebf30d4349928669831cfe912bf4fa3872f1f",
+    "showtime_only_follow_up": {
+      "forward_upgrades": 1,
+      "inverse_restores": 1,
+      "removals": 0
+    },
+    "rollback_archives_preserved": true,
+    "desktop_session_preserved": true,
+    "apt_configuration_marks_and_holds_preserved": true,
+    "audit_and_verify_clean": true
+  },
+  "attribution": {
+    "run": "032",
+    "valid": true,
+    "exact_A_A2_fresh": true,
+    "evaluation_receipt_sha256": "b42cca8b2dc8baf6b691c14e729542bfbe004b96cf32b36c5ac3c07ac4a9d7aa"
+  },
+  "caption_target": {
+    "run": "005",
+    "qualified": true,
+    "presentations": 7,
+    "viewport_pixels": 921600,
+    "active_roundtrip_changed_pixels": 0,
+    "disabled_roundtrip_changed_pixels": 0,
+    "final_active_restore_changed_pixels": 0,
+    "restored_positive_caption_core_pixels": 1979,
+    "restored_positive_caption_core_pixels_passed": 1979,
+    "restored_outside_caption_support_changed_pixels": 0,
+    "same_peak_underlying_video_preserved": true,
+    "receipt_sha256": "1f4994080e7dee83ba468415aa85766f5d455876acb5fc0795ba374d2b38839a"
+  },
+  "browser": {
+    "fresh_cases": 12,
+    "passing_cases": 12,
+    "passing_phases": 54,
+    "native_route_phases": 26,
+    "ordinary_route_phases": 28,
+    "original_and_independent_analyzer_match": true,
+    "analysis_sha256": "10eaedf4192f38f443480f9abd65ecdae0de0efc03b1dae71a270357c1eb4774"
+  },
+  "cleanup": {
+    "owned_descendants_reaped": true,
+    "failures": 0
+  },
+  "outer_receipt_sha256": "e2070e557d50b437d4c2a2b0a5c9596b5bdfd3fbd62bab53320b516abba6ece0",
+  "independent_evaluation_receipt_sha256": "276f2a6c22386cd1d92a711da489b902d2d9ce4fef92ff3aec06859dcd68d4e2",
+  "previous_unqualified_run": "evidence/ubuntu-installed-frozen-runtime-20261128-v20.json"
+}
