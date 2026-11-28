@@ -1,5 +1,22 @@
 # Status — what is working and what remains
 
+**November 28, 2026 — WebKit and Showtime pass the installed recovery suite.**
+The final package set includes WebKit `+rogdv9`, GTK `+rogdv7` and
+Showtime `+rogdv5.18+depfix1` with matching GStreamer packages. Showtime
+waits for current tracks before applying the default subtitle selection.
+Attribution and caption acceptance passed, with exact restoration across
+all 921,600 viewport pixels. All twelve fresh browser cases and 54 phases
+passed independent replay in the launch boot. Installation audit and
+rollback rehearsal passed, and all owned test processes were reaped.
+[Final installed runtime receipt](../evidence/ubuntu-installed-frozen-runtime-20261128-v21.json).
+
+The managed APT registry publishes all 33 verified archives across nine
+recovery families. A signed index refresh matched each hash. All 27 installed
+members stayed at priority 999 and an ordinary upgrade selected zero
+recovery changes, including in the isolated registry-outage simulation.
+The signed source monitor flagged a separate NetworkManager rebase.
+[Publication and update protection](../evidence/ubuntu-update-protection-20261128.json).
+
 **November 27, 2026 — package delivery through APT is expanding.**
 The interim Forgejo registry delivers Mutter, libdisplay-info, mpv
 `+rogdv5.8` and plurx Player `0.5.7-1`. The planned authenticated aptly
@@ -203,8 +220,7 @@ same-boot readback and render trace identified the sole draw covering the
 remaining pixel at `(667, 40)` as the first-pass PQ-to-linear video
 conversion. The focused correction uses the physical Vulkan pixel center
 for eligible draws. All six active 616-nit viewport captures then matched
-byte for byte with normal damage tracking. The full installed package
-suite remains open.
+byte for byte with normal damage tracking. The installed run followed.
 
 The full installed rerun captured all seven Showtime presentations with
 exact viewport restoration. It failed when Showtime selected a subtitle
@@ -215,9 +231,8 @@ and 54 phases passed independent replay in the launch boot.
 The paired browser cohort passed all twelve cases and 54 phases on
 November 28. The final window captured four clip cases and independently
 replayed eight retained cases in the same boot. The evaluator verified
-the package and reference pins and clean teardown. The earlier full
-three-phase run still failed, and Showtime caption/target acceptance and
-release qualification remain open.
+the package and reference pins and clean teardown. The full three-phase
+run at that stage still failed its Showtime caption check.
 [Focused follow-up](RUNTIME_ACCEPTANCE_CORRECTIONS.md#focused-follow-up).
 
 The earlier eight-package follow-up installed WebKit/JavaScriptCore

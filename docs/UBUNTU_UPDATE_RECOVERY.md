@@ -177,9 +177,25 @@ retains its historical 69-method checkpoint; the
 Authenticated replay, normal compile/package builds, independent review,
 affected fast lane, forward/inverse rehearsal and the exact host installation
 are complete. Scoped priority-999 fallback protection is installed; the
-existing Mutter 15 local exception is preserved. The twelve paired
-sandboxed browser cases passed evaluation in one boot. Showtime
-caption/target qualification, final installed-package verification and
-whole-family publication remain pending. Preserve the desktop session
-and rollback packages. Optical calibration and panel cadence remain
-outside software-only acceptance.
+existing Mutter 15 local exception is preserved.
+
+On November 28 the final installed package set passed the frozen Showtime
+attribution and caption checks and all twelve fresh sandboxed browser cases.
+The independent evaluator reproduced all 54 browser phases in the launch
+boot. The installation audit verified the desktop session, APT settings,
+automatic marks, holds and exact rollback packages.
+[Final installed runtime receipt](../evidence/ubuntu-installed-frozen-runtime-20261128-v21.json).
+
+The managed publisher verified and published 33 archives across nine
+families. A signed APT refresh matched the published hashes. All 27
+installed members stayed the exact candidates at priority 999. An ordinary
+APT upgrade selected zero recovery changes with the project registry
+available and in an isolated simulation using only Ubuntu indexes. The
+signed source monitor found a separate policy-only NetworkManager update
+waiting for review. Its alert stays visible while the installed derivative
+stays protected.
+[Publication and update protection receipt](../evidence/ubuntu-update-protection-20261128.json).
+
+These receipts cover digital playback, installed behavior and update
+policy. Optical calibration and panel cadence have separate acceptance
+criteria.

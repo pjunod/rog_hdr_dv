@@ -1,6 +1,6 @@
 # Runtime acceptance corrections — caption mask, first-presentation attribution, seek references
 
-**State: implemented, reviewed and frozen. Runtime acceptance remains open as of November 28, 2026.** This page
+**State: the full installed frozen suite passed on November 28, 2026.** This page
 corrects the three harness defects behind the failed November 20 Showtime
 caption/target attempt and the incomplete browser source/seek cohort
 ([recovery record](UBUNTU_UPDATE_RECOVERY.md#ordinary-video-colour-correction-after-restoration),
@@ -390,8 +390,8 @@ boot. The first launch stopped before playback because the staged Showtime
 files were absent. The successful launch verified the exact staged files
 and the same GTK build. The shipping package matches the installed GTK ABI
 and all 88 shader resources from the tested build. The eight-package
-upgrade and inverse APT rehearsals passed with zero removals. The full
-installed package suite remains open.
+upgrade and inverse APT rehearsals passed with zero removals. The installed
+suite followed this focused comparison.
 [Build and exact capture receipt](../evidence/gtk-vulkan-rectangle-coverage-20261128.json).
 
 **Browser playback counter.** With the installed GStreamer, synthetic
@@ -474,7 +474,8 @@ their exact analyzers. The paired browser result is twelve of twelve
 cases and 54 passing phases with clean teardown. The ten earlier
 installed-browser core checks retain their separate receipt.
 
-Showtime caption/target acceptance and package release remain open.
+Showtime caption/target acceptance and package release were open at this
+stage.
 [Current status](STATUS.md).
 
 ## Full installed run — November 28
@@ -494,3 +495,27 @@ The independent same-boot analyzer reproduced all 54 passing phases.
 The original full verdict remains failed. Both its GNOME and browser
 supervisors reaped their owned processes.
 [Full-run receipt](../evidence/ubuntu-installed-frozen-runtime-20261128-v20.json).
+
+## Final installed run — November 28
+
+Showtime `50.0-2+rogdv5.18+depfix1` waits for the pending URI loads and
+current subtitle stream information before applying the default selection.
+The regression covers a rapid reopen of the same URI. Explicit subtitle
+choices retain precedence. The one-package upgrade and exact rollback
+rehearsals passed with zero removals. The installed update preserved the
+desktop session and APT settings, marks and holds.
+
+The final full run used the installed package set and fresh output paths.
+Attribution verified exact original, restored and fresh captures.
+Caption acceptance passed all seven presentations. The active, disabled
+and final active restores each changed zero pixels in the 921,600-pixel
+viewport. All 1,979 independently defined caption-core pixels met the
+positive rule at final restore. Pixels outside the caption support and
+the same-peak underlying video stayed exact.
+
+The browser captured twelve fresh cases. The independent evaluator
+reproduced 54 passing phases, including 26 native and 28 ordinary routes.
+The controller and both supervisors reaped their owned processes, and
+the suite and independent evaluation completed in the launch boot.
+[Final runtime receipt](../evidence/ubuntu-installed-frozen-runtime-20261128-v21.json)
+· [Showtime source receipt](../evidence/showtime-subtitle-startup-20261128.json).
