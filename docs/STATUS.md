@@ -1,5 +1,14 @@
 # Status — what is working and what remains
 
+**November 28, 2026 — mpv PipeWire startup fallback passed in the private bench.**
+Patch 0013 waits for a PipeWire link before accepting encoded startup and
+reconnects the decoder output when falling back to PCM. Forced AC-3 and
+TrueHD reached the selected PCM-only sink at the expected channel levels.
+The capable AC-3 path stayed bit-exact and the ordinary 7.1 PCM control
+passed. The 5.9 source candidate is local. Package build, mid-title route
+changes and receiver acceptance remain open.
+[Source and coverage](SYSTEM_DOLBY_VISION.md#pipewire-passthrough-startup-fallback).
+
 **November 27, 2026 — package delivery through APT is expanding.**
 The interim Forgejo registry delivers Mutter, libdisplay-info, mpv
 `+rogdv5.8` and plurx Player `0.5.7-1`. The planned authenticated aptly

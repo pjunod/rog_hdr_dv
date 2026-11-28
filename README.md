@@ -92,6 +92,10 @@ now agrees within one PQ10 code. Appearance alone is not optical acceptance.
 The [i915 VRR diagnosis](docs/I915_VRR_FASTSET.md) explains the retained
 page-flip fix and the outstanding hardware checks.
 
+The system mpv source candidate includes a PipeWire passthrough startup
+fallback to PCM, verified in a private software bench.
+[Source and coverage](docs/SYSTEM_DOLBY_VISION.md#pipewire-passthrough-startup-fallback).
+
 ## How the pieces fit
 
 ```text

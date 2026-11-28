@@ -10,3 +10,4 @@
 0010-log-a-fresh-Dolby-success-record-after-each-reset.patch
 0011-report-enhancement-layer-composition-as-a-level.patch
 0012-report-whether-the-composed-enhancement-layer-nlq-is-active.patch
+0013-fall-back-to-pcm-when-an-encoded-stream-cannot-link.patch

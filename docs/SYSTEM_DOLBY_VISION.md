@@ -32,7 +32,29 @@ The read-only IPC property `native-dovi-target-state` contains `active`, `genera
 
 **Full or minimal enhancement layer, per frame (`+rogdv5.8`).** Since libplacebo patch 0003 reports a provably zero residual as reconstructed, `enhancement-layer-composed` is true for a minimal layer too, so a client that wanted to say FEL or MEL had to wait for a whole-title scan. [Patch 0012](../patches/mpv-fel-system-dv/0012-report-whether-the-composed-enhancement-layer-nlq-is-active.patch) adds `enhancement-layer-nlq-active` to `native-dovi-target-state`. When the presenting renderer records a frame's composition, it also records that frame's `repr.dovi->nlq_active`, which libplacebo's `pl_map_avdovi_metadata` sets from the frame's RPU and which decides whether the renderer samples the layer's residual; nothing re-parses the RPU. The level is the covering frame's record, implies `enhancement-layer-composed`, and clears and notifies with it. True means a full layer (FEL), false with a composed layer a minimal one (MEL). libplacebo's identity test also requires `vdr_in_max` = 2^`coef_log2_denom`, which the plurx server's scan does not, so the two can disagree on that edge. Runs on a private headless Weston with the target fixture showed no frame of the other kind: one MEL title to end of file (193,049 frames), and the FEL title and the other MEL title through 71% and 84% before they were paused for a NAS bandwidth test ([measurement receipt](../evidence/mpv-el-nlq-level-20261127.json)), so plurx Player 0.5.7's pill follows the level. `+rogdv5.8` was built on the ROG from the `+rogdv5.5` source package with patches 0010–0012 and the [changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-nlq-level.diff); its relations and files equal the installed `+rogdv5.7+depfix2`, and it pins the installed libplacebo `-4`. It was installed on the ROG on November 27 through the project's APT channel (the forge Debian registry, effort E-96C3E3B252) with `apt-get install --only-upgrade mpv`, not with dpkg; `dpkg --audit` and `dpkg -V mpv` are clean, and rollback is the retained `+rogdv5.7+depfix2` package. plurx Player 0.5.7-1, whose pill reads the level, was installed through the same channel the same day (rollback 0.5.6-1). The attended check is the owner's.
 
-Reproduce this candidate by applying all twelve registered `mpv-fel-system-dv` patches to the pinned upstream source. Apply the existing Ubuntu packaging, live-configuration and raw-xy overlays, followed by [the system-player changelog overlay](../packaging/system-dv/mpv-042-ubuntu-system-player-contract.diff) [the idle-window changelog overlay](../packaging/system-dv/mpv-042-ubuntu-idle-window-colour.diff) [the Wayland display-error changelog overlay](../packaging/system-dv/mpv-042-ubuntu-wayland-display-error.diff) [the success-record changelog overlay](../packaging/system-dv/mpv-042-ubuntu-fresh-success-record.diff) [the composition-level changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-composition-level.diff) and [the NLQ-level changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-nlq-level.diff). The application delta belongs in the normal Debian quilt series before `dpkg-source -b`. Preserve the source archive, fresh extraction and focused IPC qualification together. Public source recipes do not carry private SDK binaries or a separately bundled launcher player.
+### PipeWire passthrough startup fallback
+
+Patch 0013 waits for a PipeWire link from the encoded stream. A latency
+notification can arrive before WirePlumber rejects an incompatible route,
+which made stock mpv repeatedly reopen the same encoded format. An
+initialization failure now reaches the existing PCM fallback. Reconnecting
+the decoder output clears the outstanding encoded-format request so the
+audio output can pull PCM from the replacement decoder.
+[Patch 0013](../patches/mpv-fel-system-dv/0013-fall-back-to-pcm-when-an-encoded-stream-cannot-link.patch) · [Proposed 5.9 changelog overlay](../packaging/system-dv/mpv-042-ubuntu-pipewire-pcm-fallback.diff).
+
+In the private Linux bench, forced AC-3 and TrueHD each reopened once as
+PCM and delivered their 5.1 layout. With the selected-sink policy loaded,
+a PCM-only default still received decoded AC-3 when a capable alternate
+sink was present. The alternate received zero bytes. A capable default
+received 481,280 bit-exact AC-3 source bytes. A conventional 7.1 PCM
+control matched its channel layout with no fallback. The replay of the
+project patch series pins the candidate source. Project package build,
+mid-playback PCM reopen and receiver acceptance remain open.
+[Bench receipt](../evidence/mpv-pipewire-pcm-fallback-20261128.json).
+
+#### Package source replay
+
+Reproduce the installed 5.8 build by applying the first twelve registered `mpv-fel-system-dv` patches to the pinned upstream source. Apply the existing Ubuntu packaging, live-configuration and raw-xy overlays, followed by [the system-player changelog overlay](../packaging/system-dv/mpv-042-ubuntu-system-player-contract.diff) [the idle-window changelog overlay](../packaging/system-dv/mpv-042-ubuntu-idle-window-colour.diff) [the Wayland display-error changelog overlay](../packaging/system-dv/mpv-042-ubuntu-wayland-display-error.diff) [the success-record changelog overlay](../packaging/system-dv/mpv-042-ubuntu-fresh-success-record.diff) [the composition-level changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-composition-level.diff) and [the NLQ-level changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-nlq-level.diff). The application delta belongs in the normal Debian quilt series before `dpkg-source -b`. Preserve the source archive, fresh extraction and focused IPC qualification together. Public source recipes do not carry private SDK binaries or a separately bundled launcher player. For the new source candidate, apply all thirteen patches and the PCM fallback changelog overlay after the NLQ-level overlay.
 
 ### Paused GNOME playback
 
