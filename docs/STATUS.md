@@ -206,6 +206,12 @@ for eligible draws. All six active 616-nit viewport captures then matched
 byte for byte with normal damage tracking. The full installed package
 suite remains open.
 
+The full installed rerun captured all seven Showtime presentations with
+exact viewport restoration. It failed when Showtime selected a subtitle
+before the new URI reported its tracks. All twelve fresh browser cases
+and 54 phases passed independent replay in the launch boot.
+[Installed run receipt](../evidence/ubuntu-installed-frozen-runtime-20261128-v20.json).
+
 The paired browser cohort passed all twelve cases and 54 phases on
 November 28. The final window captured four clip cases and independently
 replayed eight retained cases in the same boot. The evaluator verified

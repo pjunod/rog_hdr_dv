@@ -476,3 +476,21 @@ installed-browser core checks retain their separate receipt.
 
 Showtime caption/target acceptance and package release remain open.
 [Current status](STATUS.md).
+
+## Full installed run — November 28
+
+The installed GTK `+rogdv7`, matching GTK sink and Showtime
+`+rogdv5.16+depfix1` passed the package audit after eight changes with
+zero removals. The full frozen controller then ran all three phases in
+one boot. Showtime attribution recovered the original viewport exactly.
+The caption phase captured all seven presentations, and active and
+disabled captures restored exactly. It still failed the application error
+check. Showtime selected subtitle index 0 before the new URI reported
+any tracks. The application logged that error before `URI_LOADED` and
+before its first stream collection or media-info update.
+
+All twelve browser cases were captured fresh against the installed set.
+The independent same-boot analyzer reproduced all 54 passing phases.
+The original full verdict remains failed. Both its GNOME and browser
+supervisors reaped their owned processes.
+[Full-run receipt](../evidence/ubuntu-installed-frozen-runtime-20261128-v20.json).
