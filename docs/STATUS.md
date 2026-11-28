@@ -17,10 +17,12 @@ destroying the last instance unloaded the NVIDIA driver, and two mappers in
 turn crashed at exit in its EGL library in 10 of 20 runs with `rogdv12` (0 of
 20 with the held instance; device lifetime unchanged). A DMABuf
 output on another GPU than the renderer is declined until it has a
-reference. Open: 8-bit NV12 (no clear fixture), Showtime and WebKitGTK
-requalification (mapped-frame counts for Profile 5, 8.1, MEL and FEL titles,
-and the held instance across source changes and exit) and a tiled output
-read-back.
+reference. Open: 8-bit NV12 (no clear fixture); Showtime and WebKitGTK
+requalification by mapped-frame counts for Profile 5, 8.1, MEL and FEL
+titles; a separate check of the held Vulkan instance (aaa8a1f, 69cee7b),
+which is its own behaviour change: one instance is held for the process and
+the drivers stay loaded until exit, so Showtime and WebKitGTK source changes
+and exit need their own runs with it; and a tiled output read-back.
 [Core](../packaging/dovi-map-core/README.md)
 · [Receipt](../evidence/dovi-map-core-extraction-20261127.json).
 
