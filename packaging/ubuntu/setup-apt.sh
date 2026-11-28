@@ -49,8 +49,14 @@ restore_state() {
 trap restore_state EXIT
 python3 "$here/managed.py" names > "$work/names"
 mapfile -t names < "$work/names"
-{ dpkg-query -W -f '${Package} ${Architecture} ${Version} ${db:Status-Abbrev}\n' "${names[@]}" 2>/dev/null || true; } |
-  awk '$4 ~ /^.i/ {print $1, $2, $3}' > "$work/installed"
+inventory_status=0
+dpkg-query -W -f '${Package} ${Architecture} ${Version} ${db:Status-Abbrev}\n' "${names[@]}" \
+  > "$work/inventory" 2> "$work/inventory-errors" || inventory_status=$?
+case "$inventory_status" in
+  0|1) ;; # Status 1 allows packages absent from this host.
+  *) cat "$work/inventory-errors" >&2; exit "$inventory_status" ;;
+esac
+awk '$4 ~ /^.i/ {print $1, $2, $3}' "$work/inventory" > "$work/installed"
 awk '{print $1 ":" $2}' "$work/installed" > "$work/installed-names"
 mapfile -t installed < "$work/installed-names"
 apt-mark showhold > "$work/holds"

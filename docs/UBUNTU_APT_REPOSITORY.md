@@ -56,9 +56,9 @@ and Showtime versions. These are recorded repacks of the qualified payload:
 changes only `Version` and the exact pins, and
 [`consumer-releases.json`](../packaging/gstreamer-gtk-dovi/package-inputs/consumer-releases.json)
 records each base and release hash with its receipt. `verify` proves the payload
-is identical and the control is the generated one. The publisher takes these
-versions from that file. A payload change needs a new recipe version above
-every recorded release.
+is identical and the control is the generated one. Publication and APT
+preflight require both the recorded release version and its archive SHA256.
+A payload change needs a new recipe version above every recorded release.
 
 ## Original automatic builder
 
@@ -153,7 +153,8 @@ ownership, modes, symlinks or original absence. Every simulated install must
 match an approved source/version/architecture from the authenticated project
 index; matching a managed package name alone is insufficient. The real
 transaction also refuses removals. Successful no-op setup intentionally leaves
-the configured protection in place.
+the configured protection in place. A fatal installed-package inventory
+error stops setup before it replaces the APT configuration.
 
 Forgejo carries architecture-independent packages in a separate `binary-all`
 index. Completeness and publication checks include it explicitly; the ROG's

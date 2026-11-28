@@ -15,6 +15,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+CONSUMER_SOURCES = {'rust-gst-plugin-gtk4', 'showtime'}
 
 
 def families():
@@ -61,6 +62,30 @@ def source_matches(row, source, version):
     return bool(match and match.group(1) == source and (match.group(2) is None or match.group(2) == version))
 
 
+def consumer_release(source):
+    if source not in CONSUMER_SOURCES:
+        return {}
+    ledger = ROOT / 'packaging/gstreamer-gtk-dovi/package-inputs/consumer-releases.json'
+    if not ledger.exists():
+        return {}
+    return json.loads(ledger.read_text())['releases'].get(source, {}).get('release', {})
+
+
+def reviewed_archive_hash(source):
+    release = consumer_release(source)
+    if not release:
+        return None
+    digest = release.get('deb_sha256', '')
+    if not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
+        raise ValueError(f'{source}: missing or invalid reviewed release SHA256')
+    return digest
+
+
+def index_hash_matches(row, reviewed_hash):
+    digest = row.get('SHA256', '')
+    return bool(re.fullmatch('[0-9a-f]{64}', digest) and (reviewed_hash is None or digest == reviewed_hash))
+
+
 def expected_version(source, spec):
     """Resolve the reviewed full derivative version, never just a suffix."""
     if spec.get('policy_only'):
@@ -77,11 +102,10 @@ def expected_version(source, spec):
     if source == 'gtk4':
         entries = json.loads((ROOT / 'sources.json').read_text())['series']
         return next(e['candidate_package_version'] for e in entries if e['component'] == spec['component'])
-    if source in ('rust-gst-plugin-gtk4', 'showtime'):
-        releases = ROOT / 'packaging/gstreamer-gtk-dovi/package-inputs/consumer-releases.json'
-        recorded = json.loads(releases.read_text())['releases'].get(source) if releases.exists() else None
+    if source in CONSUMER_SOURCES:
+        recorded = consumer_release(source)
         if recorded:
-            return recorded['release']['version']
+            return recorded['version']
         constant = 'GTK_VERSION' if source == 'rust-gst-plugin-gtk4' else 'SHOWTIME_VERSION'
         recipe = ast.parse((ROOT / 'packaging/gstreamer-gtk-dovi/prepare-ubuntu-packages.py').read_text())
         for node in recipe.body:
@@ -116,6 +140,9 @@ def validate_bundle(rows, data):
         intended = expected_version(source, spec)
         if version != intended:
             raise ValueError(f'{source}: version {version} differs from intended full candidate {intended}')
+        reviewed_hash = reviewed_archive_hash(source)
+        if reviewed_hash is not None and row.get('SHA256') != reviewed_hash:
+            raise ValueError(f'{source}: archive differs from the reviewed release SHA256')
         source_field = row.get('Source', '')
         if '(' in source_field and source_field.split('(', 1)[1].rstrip(')') != intended:
             raise ValueError(f'{source}: Source version differs from intended full candidate {intended}')
@@ -216,10 +243,11 @@ def preflight(installed, index, data):
         wanted = {(n, a) for n, a in expected(spec) if a in arches or a == 'all'}
         wanted.update((r['Package'], r['Architecture']) for r in installed_rows)
         intended = expected_version(source, spec)
+        reviewed_hash = reviewed_archive_hash(source)
         candidates = {}
         for row in index:
             if (source_matches(row, source, intended) and row['Version'] == intended
-                    and re.fullmatch('[0-9a-f]{64}', row.get('SHA256', ''))):
+                    and index_hash_matches(row, reviewed_hash)):
                 candidates.setdefault(row['Version'], set()).add((row['Package'], row['Architecture']))
         versions = [v for v, members in candidates.items() if wanted <= members]
         if not versions:
@@ -298,11 +326,12 @@ def publication_freshness(data, index, current):
         if spec.get('policy_only'):
             continue
         pinned_package = expected_version(source, spec)
+        reviewed_hash = reviewed_archive_hash(source)
         versions = {}
         for row in index:
             version = row['Version']
             if (not source_matches(row, source, pinned_package) or spec['derivative'] not in version
-                    or not re.fullmatch('[0-9a-f]{64}', row.get('SHA256', ''))):
+                    or not index_hash_matches(row, reviewed_hash)):
                 continue
             if pinned_package is not None and version != pinned_package:
                 continue
@@ -346,13 +375,15 @@ def validate_simulation(body, index, data):
             raise ValueError('simulation changes an unmanaged dependency; review it separately: ' + line)
         source, spec = mapping[name]
         intended = expected_version(source, spec)
+        reviewed_hash = reviewed_archive_hash(source)
         candidates = indexed.get((name, version, arch), [])
-        if version != intended or not any(source_matches(r, source, intended) and re.fullmatch('[0-9a-f]{64}', r.get('SHA256', '')) for r in candidates):
+        if version != intended or not any(source_matches(r, source, intended) and index_hash_matches(r, reviewed_hash)
+                                          for r in candidates):
             raise ValueError('simulation install lacks exact intended authenticated source/version/architecture: ' + line)
         wanted = {(n, a) for n, a in expected(spec) if a == arch or a == 'all'}
         available = {(r['Package'], r['Architecture']) for r in index
                      if source_matches(r, source, intended) and r['Version'] == intended
-                     and re.fullmatch('[0-9a-f]{64}', r.get('SHA256', ''))}
+                     and index_hash_matches(r, reviewed_hash)}
         if not wanted <= available:
             raise ValueError('simulation dependency family is incomplete: ' + line)
 
@@ -397,9 +428,10 @@ def main():
     elif args.command == 'complete-index':
         spec = data[args.source]
         wanted = {(n, a) for n, a in expected(spec) if a in args.architectures or a == 'all'}
+        reviewed_hash = reviewed_archive_hash(args.source)
         available = {(r['Package'], r['Architecture']) for r in records(sys.stdin.read())
                      if source_matches(r, args.source, args.version) and r['Version'] == args.version
-                     and re.fullmatch('[0-9a-f]{64}', r.get('SHA256', ''))}
+                     and index_hash_matches(r, reviewed_hash)}
         if args.version != expected_version(args.source, spec):
             raise ValueError(f'{args.source}: completion requested for an unintended full version')
         if not wanted <= available:
