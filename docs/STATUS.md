@@ -1,6 +1,6 @@
 # Status — what is working and what remains
 
-**November 28, 2026 — TrueHD MAT drain source replay.**
+**November 28, 2026 — TrueHD MAT drain passed in private Debian packages.**
 The new FFmpeg and mpv source pins replay cleanly. The private prototype
 recovered 128 of 128 Atmos access units and all 1,869,792 bytes of a
 longer TrueHD stream through Cinema. The existing mpv 5.9 binary with
@@ -8,6 +8,11 @@ the prototype FFmpeg library recovered 120 Atmos access units. The
 combined prototype passed TrueHD seek and pause/resume and the AC-3
 route-switch regression. Release packaging, Plurx server selection,
 and receiver testing remain open. [Source and coverage](SYSTEM_DOLBY_VISION.md#truehd-mat-at-end-of-stream).
+
+The private amd64 mpv and standard FFmpeg packages built and installed together.
+The installed pair recovered both TrueHD streams and DTS-HD MA byte for byte.
+DTS-HD PCM matched all eight channels and AC-3 switched to PCM once in the
+same process. [Paired package receipt](../evidence/media-cinema-truehd-debian-20261128.json).
 
 **November 28, 2026 — mpv PipeWire PCM fallback passed at startup and during playback.**
 Patch 0013 handles encoded startup and patch 0014 reopens audio when the

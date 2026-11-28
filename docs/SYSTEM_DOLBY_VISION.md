@@ -111,6 +111,14 @@ receiver qualification remain open. [Prototype receipt](../evidence/media-cinema
 
 Reproduce the installed 5.8 build by applying the first twelve registered `mpv-fel-system-dv` patches to the pinned upstream source. Apply the existing Ubuntu packaging, live-configuration and raw-xy overlays, followed by [the system-player changelog overlay](../packaging/system-dv/mpv-042-ubuntu-system-player-contract.diff) [the idle-window changelog overlay](../packaging/system-dv/mpv-042-ubuntu-idle-window-colour.diff) [the Wayland display-error changelog overlay](../packaging/system-dv/mpv-042-ubuntu-wayland-display-error.diff) [the success-record changelog overlay](../packaging/system-dv/mpv-042-ubuntu-fresh-success-record.diff) [the composition-level changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-composition-level.diff) and [the NLQ-level changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-nlq-level.diff). The application delta belongs in the normal Debian quilt series before `dpkg-source -b`. Preserve the source archive, fresh extraction and focused IPC qualification together. Public source recipes do not carry private SDK binaries or a separately bundled launcher player. For the new source candidate, apply all fourteen patches and the PCM fallback changelog overlay after the NLQ-level overlay.
 
+Unsigned amd64 Debian builds used private version suffixes. The test
+image installed the standard FFmpeg variant with its stock libavutil,
+libswresample and libswscale siblings. Normal library resolution recovered
+both TrueHD streams and DTS-HD MA byte for byte. Eight-channel DTS-HD PCM
+matched the reference, and the active AC-3 route change reopened PCM once
+in the same process. Publication and receiver checks remain open.
+[Paired package receipt](../evidence/media-cinema-truehd-debian-20261128.json).
+
 ### Paused GNOME playback
 
 On the ROG, the packaged Showtime client retained one decoded Profile 5 picture while a private GNOME monitor changed from 616 to 308 cd/m² and back. The mapper received both peaks with an unchanged 203 cd/m² reference white. GNOME’s 1280×800 PipeWire capture changed over 375,877 pixels inside the movie rectangle. The last capture matched the first byte for byte. The monitor advertised synthetic HDR capabilities, with the normal Mutter configuration, renderer and capture code. An independent late-HDR window also updated correctly on installed GNOME Shell. [Methods and measured differences](../evidence/gnome-showtime-paused-retarget.json).
