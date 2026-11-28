@@ -536,9 +536,12 @@ def parse_uapi_modes(text):
         end = blocks[i + 1].start() if i + 1 < len(blocks) else len(text)
         uapi = UAPI_LINE.search(text, block.end(), end)
         if uapi:
-            # the mode string alone: the timing numbers follow it on the line
+            # The name alone cannot tell this panel's 240 Hz and 60 Hz timings
+            # apart (both are "2560x1600"), so the userspace timing line is
+            # compared too. VRR does not change the uapi mode.
             modes[block["id"]] = {"enable": uapi["enable"], "active": uapi["active"],
-                                  "mode": uapi["mode"]}
+                                  "mode": uapi["mode"],
+                                  "timing": " ".join(uapi["timing"].split())}
     return modes
 
 
@@ -566,7 +569,7 @@ def lifecycle_compare(before, after, journal_text=None):
     """Compare two lifecycle snapshots (AC-4, design section 8).
 
     Fails on a change to VRR_ENABLED on any CRTC, on a change to a CRTC's
-    uapi enable, active or mode string in i915_display_info (or when that file
+    uapi enable, active, mode name or timing in i915_display_info (or when that file
     is unreadable in either snapshot), on a
     monitors.xml change, on a change to any connector vrr_range, or on any
     non-empty journal line. time_mono and the free-text blobs are reported
@@ -603,7 +606,7 @@ def lifecycle_compare(before, after, journal_text=None):
             if ub is None or ua is None:
                 diff("mode", f"crtc {crtc}", ub, ua)
                 continue
-            for field in ("enable", "active", "mode"):
+            for field in ("enable", "active", "mode", "timing"):
                 if ub[field] != ua[field]:
                     diff("mode", f"crtc {crtc}/{field}", ub[field], ua[field])
     mb, ma = before.get("monitors_xml"), after.get("monitors_xml")

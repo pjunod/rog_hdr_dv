@@ -279,8 +279,15 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual((d["kind"], d["key"], d["before"], d["after"]),
                              ("mode", f"crtc 152/{field}", old, new))
 
-    def test_timing_numbers_alone_do_not_fail(self):
-        other = _info().replace("1125275", "1125276")
+    def test_refresh_change_with_the_same_mode_name_fails(self):
+        # The panel's 60 Hz timing has the same name and clock, vtotal 7104.
+        sixty = _info().replace(": 240 1125275", ": 60 1125275").replace("1650 0x48", "7104 0x48")
+        result = cadence.lifecycle_compare(_snap(), _snap(i915_display_info=sixty))
+        self.assertEqual(result["verdict"], "fail")
+        self.assertEqual(result["differences"][0]["key"], "crtc 152/timing")
+
+    def test_hardware_line_changes_alone_do_not_fail(self):
+        other = _info(extra="\tpipe__mode=changed\n")
         self.assertEqual(cadence.lifecycle_compare(_snap(), _snap(i915_display_info=other))["verdict"],
                          "pass")
 

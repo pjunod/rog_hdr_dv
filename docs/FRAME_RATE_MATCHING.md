@@ -276,5 +276,25 @@ clients to target presentation times.
   - The rate-change file is two segment encodes joined by the concat demuxer, because joining in a filter graph rounded the 59.94 segment onto the 23.976 grid.
   - On the ROG on November 27, `framemd5` of 4 s encodes of each variant read 16 distinct pictures plus the flash, all repeating exactly. Durations read back as 1001/24000 and 3600/90000. The 20 s rate-change file read 240 frames at 5005 then 599 at 2002 (per 120000). Matroska read back 41 ms, as expected.
 - **`tools/cadence/mpv_counters.py`** samples mpv's `avsync`, drop, mistimed and delayed-frame counters, `vsync-*`, fps and `playback-time`/`pause` over `--input-ipc-server` once per interval, matching replies by request id and ignoring events. `summarise` skips the first S seconds and paused samples, reports max and p99 of |avsync| and counter deltas, and passes or fails against design section 8's ±20 ms (AC-6). Unit-tested against a fake server only; not yet run on the laptop.
-- **`presentation_cadence.py lifecycle`** (AC-4): `snapshot` records `display_snapshot` plus the sha256 and size of `monitors.xml` (missing is recorded). `compare` fails on any change to `VRR_ENABLED` (from the CRTC properties), to a CRTC's `uapi` enable, active or mode string in `i915_display_info` (`ACTIVE` and `MODE_ID` are atomic-only and not returned by the property query; an unreadable `i915_display_info` fails), to `monitors.xml`, or to a connector `vrr_range`, or on any non-empty journal line; it reports whether the free-text display blobs changed without failing on them. Unit-tested only; not yet run on the laptop.
+- **`presentation_cadence.py lifecycle`** (AC-4): `snapshot` records `display_snapshot` plus the sha256 and size of `monitors.xml` (missing is recorded). `compare` fails on any change to `VRR_ENABLED` (from the CRTC properties), to a CRTC's `uapi` enable, active, mode name or timing in `i915_display_info` (the panel's 240 Hz and 60 Hz timings share the name) (`ACTIVE` and `MODE_ID` are atomic-only and not returned by the property query; an unreadable `i915_display_info` fails), to `monitors.xml`, or to a connector `vrr_range`, or on any non-empty journal line; it reports whether the free-text display blobs changed without failing on them. Unit-tested only; not yet run on the laptop.
 - **Tests:** `tests/test_presentation_cadence.py`, `tests/test_parse_wayland_debug.py`, `tests/test_generate_cadence_fixtures.py` (43 checks).
+
+### Baselines 2026-11-27, analysed 2026-11-28
+
+- **What ran.** Batch 1: mpv, fullscreen, 60 s. Batch 2: mpv diagnostics, plurx Player arguments, GtkVideo, Showtime and WebKitGTK at 23.976, 25 and 30 fps, fullscreen and windowed.
+  - HDR10 fixtures, with the panel in its variable mode, so fullscreen meant VRR on and windowed meant fixed 240 Hz.
+  - No CRC was captured. The sanitized receipt is [frame-rate-baseline-20261128.json](../evidence/frame-rate-baseline-20261128.json).
+- **Instrument fault.** [source, `drm_vblank.c`] `drm_vblank_event` is traced once per vblank interrupt, not per page-flip completion.
+  - Under VRR it can precede its arm, and some flips have none. Flip-level verdicts from these traces are therefore unreliable under VRR.
+  - `capture` now records `drm_vblank_event_delivered` and `drm_vblank_event_queued`. `analyze` labels each report's `flip_source`.
+  - Plane arms and client commits are unaffected.
+- **H1: not observed.** mpv 0.42 commits evenly at the source rate in every mode (interval sd 0.10–0.18 ms). There are no 240 Hz grid steps.
+- **H2: confirmed at the hardware level.** At 23.976 fps under VRR, a frame arriving 44 µs after a forced repeat began was held until that refresh's 4.17 ms minimum ended, giving a 45.84 ms interval. How often this happens is not yet measured.
+- **H7 (new): Mutter adds 1.7–2.7 ms (sd) between the client's commit and its KMS commit under VRR.**
+  - Mutter commits every mpv frame exactly once.
+  - At 30 fps, flips follow arms within 0.3 ms, so this jitter is the presented cadence: only 35% of intervals are within 1.0 ms.
+  - Proposed fix location: Mutter's variable-mode frame clock, together with H2. This is pending the coordinating session.
+- **H4: confirmed.** GtkVideo and Showtime commit with 6–10 ms sd.
+- **H5: indicated, but the WebKit runs did not confirm playback.**
+- **H3: one run toggled VRR three times.**
+- **Fixed refresh, windowed mpv at 23.976.** About 20% of intervals are one refresh off, against one in 100 for the best rounding. It is not yet attributed between mpv and Mutter.
