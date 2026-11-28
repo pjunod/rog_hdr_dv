@@ -12,6 +12,7 @@ measurement can be compared with what the timing alone allows. Stdlib only.
 import argparse
 from collections import Counter
 from fractions import Fraction
+import hashlib
 import json
 import math
 import os
@@ -474,6 +475,79 @@ def display_snapshot(card):
     return snapshot
 
 
+LIFECYCLE_CRTC_PROPS = ("VRR_ENABLED", "ACTIVE", "MODE_ID")
+LIFECYCLE_BLOBS = ("i915_display_info", "i915_edp_psr_status")
+DEFAULT_MONITORS_XML = Path.home() / ".config" / "monitors.xml"
+
+
+def file_identity(path):
+    """sha256 and size of PATH; a missing or unreadable file is recorded as such."""
+    path = Path(path)
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return {"path": str(path), "state": "missing"}
+    except OSError as exc:
+        return {"path": str(path), "state": f"unreadable: {exc}"}
+    return {"path": str(path), "state": "present",
+            "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+
+
+def lifecycle_snapshot(card=0, monitors_xml=None):
+    """display_snapshot plus the identity of monitors.xml (read-only)."""
+    snapshot = display_snapshot(card)
+    snapshot["monitors_xml"] = file_identity(monitors_xml or DEFAULT_MONITORS_XML)
+    return snapshot
+
+
+def lifecycle_compare(before, after, journal_text=None):
+    """Compare two lifecycle snapshots (AC-4, design section 8).
+
+    Fails on a change to VRR_ENABLED, ACTIVE or MODE_ID on any CRTC, on a
+    monitors.xml change, on a change to any connector vrr_range, or on any
+    non-empty journal line. time_mono and the free-text blobs are reported
+    but never decide the verdict.
+    """
+    differences = []
+
+    def diff(kind, key, b, a):
+        differences.append({"kind": kind, "key": key, "before": b, "after": a})
+
+    cb, ca = before.get("crtc_properties"), after.get("crtc_properties")
+    if not isinstance(cb, dict) or not isinstance(ca, dict):
+        if cb != ca:
+            diff("crtc_properties", "snapshot", cb, ca)
+        elif not isinstance(cb, dict):
+            diff("crtc_properties", "snapshot", cb, ca)  # unreadable: nothing was compared
+    else:
+        for crtc in sorted(set(cb) | set(ca)):
+            pb, pa = cb.get(crtc), ca.get(crtc)
+            if pb is None or pa is None:
+                diff("crtc", crtc, pb is not None, pa is not None)
+                continue
+            for prop in LIFECYCLE_CRTC_PROPS:
+                if pb.get(prop) != pa.get(prop):
+                    diff("crtc_property", f"{crtc}/{prop}", pb.get(prop), pa.get(prop))
+    mb, ma = before.get("monitors_xml"), after.get("monitors_xml")
+    if mb != ma:
+        diff("monitors_xml", "monitors.xml", mb, ma)
+    for key in sorted(k for k in set(before) | set(after) if k.endswith("/vrr_range")):
+        if before.get(key) != after.get(key):
+            diff("vrr_range", key, before.get(key), after.get(key))
+    journal_lines = [ln for ln in (journal_text or "").splitlines() if ln.strip()]
+    if journal_lines:
+        diff("journal", "non-empty lines", None, journal_lines)
+    return {
+        "verdict": "fail" if differences else "pass",
+        "differences": differences,
+        "informational": {
+            "blobs_changed": {k: before.get(k) != after.get(k) for k in LIFECYCLE_BLOBS},
+            "time_mono": [before.get("time_mono"), after.get("time_mono")],
+        },
+        "journal_checked": journal_text is not None,
+    }
+
+
 def capture(output, seconds, card=0, crc_crtc=None, buffer_kb=16384):
     """Record the events into OUTPUT/trace.txt; always remove the instance."""
     output = Path(output).resolve()
@@ -591,7 +665,35 @@ def main(argv=None):
                      help="with --vrr, re-present at the lfc_multiplier choice")
     mod.add_argument("--jitter-ms", type=float, default=0.0,
                      help="uniform error added to each VRR commit time")
+    life = sub.add_parser("lifecycle", help="display state before/after a lifecycle step (AC-4)")
+    lsub = life.add_subparsers(dest="lifecycle_command", required=True)
+    lsnap = lsub.add_parser("snapshot", help="record display state (read-only)")
+    lsnap.add_argument("output")
+    lsnap.add_argument("--card", type=int, default=0)
+    lsnap.add_argument("--monitors-xml", default=str(DEFAULT_MONITORS_XML))
+    lcmp = lsub.add_parser("compare", help="verdict on two snapshots")
+    lcmp.add_argument("before")
+    lcmp.add_argument("after")
+    lcmp.add_argument("--journal", help="text file; any non-empty line fails")
     args = parser.parse_args(argv)
+    if args.command == "lifecycle":
+        if args.lifecycle_command == "snapshot":
+            with open(args.output, "w") as handle:
+                json.dump(lifecycle_snapshot(args.card, args.monitors_xml), handle, indent=1)
+                handle.write("\n")
+            print(args.output)
+            return 0
+        with open(args.before) as handle:
+            before = json.load(handle)
+        with open(args.after) as handle:
+            after = json.load(handle)
+        journal = None
+        if args.journal:
+            with open(args.journal, errors="replace") as handle:
+                journal = handle.read()
+        result = lifecycle_compare(before, after, journal)
+        print(json.dumps(result, indent=1))
+        return 0 if result["verdict"] == "pass" else 1
     if args.command == "capture":
         print(capture(args.output, args.seconds, args.card, args.crc_crtc))
         return 0

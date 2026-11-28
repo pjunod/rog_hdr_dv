@@ -233,5 +233,77 @@ class CaptureGuard(unittest.TestCase):
             cadence.capture(cadence.PROJECT_ROOT / "capture-here", 1)
 
 
+def _snap(**over):
+    base = {"time_mono": 1.0,
+            "crtc_properties": {"80": {"VRR_ENABLED": 0, "ACTIVE": 1, "MODE_ID": 7, "GAMMA_LUT": 3}},
+            "i915_display_info": "info", "i915_edp_psr_status": "psr",
+            "eDP-1/vrr_range": "48-240",
+            "monitors_xml": {"path": "m", "state": "present", "sha256": "ab", "size": 10}}
+    base.update(over)
+    return base
+
+
+class LifecycleTests(unittest.TestCase):
+    def test_identical_passes_and_ignores_time_and_unlisted_props(self):
+        after = _snap(time_mono=99.0)
+        after["crtc_properties"]["80"]["GAMMA_LUT"] = 4
+        result = cadence.lifecycle_compare(_snap(), after)
+        self.assertEqual(result["verdict"], "pass")
+        self.assertEqual(result["differences"], [])
+
+    def test_vrr_enabled_difference_fails(self):
+        after = _snap()
+        after["crtc_properties"]["80"]["VRR_ENABLED"] = 1
+        result = cadence.lifecycle_compare(_snap(), after)
+        self.assertEqual(result["verdict"], "fail")
+        self.assertEqual(result["differences"][0]["key"], "80/VRR_ENABLED")
+        self.assertEqual(result["differences"][0]["before"], 0)
+        self.assertEqual(result["differences"][0]["after"], 1)
+
+    def test_mode_id_and_active_fail(self):
+        after = _snap()
+        after["crtc_properties"]["80"].update(MODE_ID=8, ACTIVE=0)
+        keys = {d["key"] for d in cadence.lifecycle_compare(_snap(), after)["differences"]}
+        self.assertEqual(keys, {"80/MODE_ID", "80/ACTIVE"})
+
+    def test_monitors_xml_hash_and_missing(self):
+        changed = _snap(monitors_xml={"path": "m", "state": "present", "sha256": "cd", "size": 10})
+        self.assertEqual(cadence.lifecycle_compare(_snap(), changed)["verdict"], "fail")
+        gone = _snap(monitors_xml={"path": "m", "state": "missing"})
+        self.assertEqual(cadence.lifecycle_compare(_snap(), gone)["differences"][0]["kind"],
+                         "monitors_xml")
+        self.assertEqual(cadence.lifecycle_compare(gone, gone)["verdict"], "pass")
+
+    def test_vrr_range_difference_fails(self):
+        result = cadence.lifecycle_compare(_snap(), _snap(**{"eDP-1/vrr_range": "60-120"}))
+        self.assertEqual(result["differences"][0]["kind"], "vrr_range")
+
+    def test_journal_lines_fail_blank_lines_do_not(self):
+        self.assertEqual(cadence.lifecycle_compare(_snap(), _snap(), "\n  \n")["verdict"], "pass")
+        result = cadence.lifecycle_compare(_snap(), _snap(), "[1.0] page flip failed\n")
+        self.assertEqual(result["verdict"], "fail")
+        self.assertEqual(result["differences"][0]["kind"], "journal")
+
+    def test_blob_change_is_informational(self):
+        result = cadence.lifecycle_compare(_snap(), _snap(i915_display_info="other"))
+        self.assertEqual(result["verdict"], "pass")
+        self.assertTrue(result["informational"]["blobs_changed"]["i915_display_info"])
+        self.assertFalse(result["informational"]["blobs_changed"]["i915_edp_psr_status"])
+
+    def test_unreadable_crtc_properties_fail(self):
+        bad = _snap(crtc_properties="unreadable: denied")
+        self.assertEqual(cadence.lifecycle_compare(bad, bad)["verdict"], "fail")
+
+    def test_file_identity(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "m.xml"
+            self.assertEqual(cadence.file_identity(p)["state"], "missing")
+            p.write_bytes(b"abc")
+            ident = cadence.file_identity(p)
+            self.assertEqual(ident["size"], 3)
+            self.assertEqual(ident["sha256"][:6], "ba7816")
+
+
 if __name__ == "__main__":
     unittest.main()
