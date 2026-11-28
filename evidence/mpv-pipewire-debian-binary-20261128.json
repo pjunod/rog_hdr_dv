@@ -50,7 +50,25 @@
       "observed_after_s": 3.195512,
       "source_offset_bytes": 934896,
       "contiguous_payload_bytes": 928704
-    }
+    },
+    "encoded_vector_controls": [
+      {
+        "input": "Dolby Channel ID 5.1.4 768 kbit/s test vector",
+        "codec": "eac3-joc",
+        "bursts": 1922,
+        "payload_bytes": 5904384,
+        "payload_sha256": "6ee95693613da2b6daa1a21deb9fd730271f428d2bfd2f4cfd589363365f0240",
+        "identical": true
+      },
+      {
+        "input": "FFmpeg FATE master_audio_7.1_24bit.dts",
+        "codec": "dts-hd-ma",
+        "bursts": 1172,
+        "payload_bytes": 6598176,
+        "payload_sha256": "227f1008f9529b2bdf937ce856d2562d0128162ac930e2579ef4b8fd7474ee18",
+        "identical": true
+      }
+    ]
   },
   "truehd_tail_control": {
     "method": "Fed the raw synthetic TrueHD stream to the FFmpeg 8.1.2 IEC 61937 muxer, then compared independently deframed bytes to the existing ALSA file capture.",

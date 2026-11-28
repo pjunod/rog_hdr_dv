@@ -70,7 +70,12 @@ default and reopened decoded PCM on a route switch. It also resumed a
 TrueHD stream after pause and after seeking to three seconds. The captured
 post-action IEC 61937 payloads are contiguous source spans. The same 6,192
 TrueHD tail bytes were absent from the ALSA capture and a control that sent
-raw TrueHD through FFmpeg's MAT muxer alone.
+raw TrueHD through FFmpeg's MAT muxer alone. The same packaged mpv
+delivered 5,904,384 E-AC-3 JOC bytes and 6,598,176 DTS-HD MA bytes
+bit-exact through IEC 61937. These tests used named codec vectors in the
+private graph.
+[Dolby test vector](https://ott.dolby.com/DISC/assets/54bfa462-f806-4b77-a303-5f8255be9847/channel_ID_voices_514_768.mp4) ·
+[FFmpeg DTS regression fixture](https://fate-suite.ffmpeg.org/dts/).
 [Binary and transport receipt](../evidence/mpv-pipewire-debian-binary-20261128.json).
 
 #### Package source replay
