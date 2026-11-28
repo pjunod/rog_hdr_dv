@@ -1,5 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ROG HDR contributors <rog-hdr@invalid>
+Date: Thu, 26 Nov 2026 12:43:51 -0500
+Subject: [PATCH] subtitle renderers: ask downstream with the overlay caps as
+ filter
+
+dvdspu, assrender and dvbsuboverlay decided whether downstream takes their
+overlay metadata by intersecting an unfiltered peer caps answer with their
+overlay caps. A consumer whose accepted memory depends on stream fields
+that only a filter carries (the GTK Dolby mapper) answered unfiltered with
+identity memory only, so subtitles on NVDEC-decoded Dolby video renegotiated
+forever. Pass the overlay caps as the query filter and test the answer for
+emptiness, as basetextoverlay already does.
+---
+ ext/assrender/gstassrender.c         | 4 ++--
+ gst/dvbsuboverlay/gstdvbsuboverlay.c | 4 ++--
+ gst/dvdspu/gstdvdspu.c               | 4 ++--
+ 3 files changed, 6 insertions(+), 6 deletions(-)
+
 diff --git a/ext/assrender/gstassrender.c b/ext/assrender/gstassrender.c
-index c12c9889ffbd15083e8daafbf47f2f500af987e6..1d91ef396059e84bc201c343534855d96ecebeed 100644
+index c12c988..1d91ef3 100644
 --- a/ext/assrender/gstassrender.c
 +++ b/ext/assrender/gstassrender.c
 @@ -834,8 +834,8 @@ gst_ass_render_negotiate (GstAssRender * render, GstCaps * caps)
@@ -14,7 +33,7 @@ index c12c9889ffbd15083e8daafbf47f2f500af987e6..1d91ef396059e84bc201c343534855d9
  
      GST_DEBUG ("caps have overlay meta %d", caps_has_meta);
 diff --git a/gst/dvbsuboverlay/gstdvbsuboverlay.c b/gst/dvbsuboverlay/gstdvbsuboverlay.c
-index b545aa5ed5f835af2794182de27d1e3af942952a..5a559582211a77fca706f4ef246f11eb4ab078a5 100644
+index b545aa5..5a55958 100644
 --- a/gst/dvbsuboverlay/gstdvbsuboverlay.c
 +++ b/gst/dvbsuboverlay/gstdvbsuboverlay.c
 @@ -678,8 +678,8 @@ gst_dvbsub_overlay_negotiate (GstDVBSubOverlay * overlay, GstCaps * caps)
@@ -29,7 +48,7 @@ index b545aa5ed5f835af2794182de27d1e3af942952a..5a559582211a77fca706f4ef246f11eb
  
      GST_DEBUG_OBJECT (overlay, "Downstream accepts the overlay meta: %d",
 diff --git a/gst/dvdspu/gstdvdspu.c b/gst/dvdspu/gstdvdspu.c
-index 21694e7bd95ad1d6de2ca06e35b30fb911183ec2..7aeff8e7f710b595df37b083c238a1d9e2a43348 100644
+index 21694e7..7aeff8e 100644
 --- a/gst/dvdspu/gstdvdspu.c
 +++ b/gst/dvdspu/gstdvdspu.c
 @@ -1357,8 +1357,8 @@ gst_dvd_spu_negotiate (GstDVDSpu * dvdspu, GstCaps * caps)

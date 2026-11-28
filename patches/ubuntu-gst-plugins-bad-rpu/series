@@ -16,4 +16,7 @@
 0016-debian-version-the-copy-checking-VA-surface-copy-and-marked-NVDEC-output.patch
 0017-nvcodec-keep-the-normal-output-delay-for-profile7-enhancement-streams.patch
 0018-debian-version-the-normal-delay-profile7-NVDEC-decoder.patch
-0019-subtitle-renderers-ask-downstream-with-the-overlay-caps-as-filter.patch
+0019-play-refresh-paused-subtitles-at-the-current-accurate-position.patch
+0020-debian-version-the-paused-subtitle-refresh.patch
+0021-subtitle-renderers-ask-downstream-with-the-overlay-c.patch
+0022-Version-the-filtered-subtitle-renderer-overlay-query.patch

@@ -680,28 +680,37 @@
     },
     {
       "component": "ubuntu-gst-plugins-base-rpu",
-      "base_commit": "1cafd2ac126252d2316dc67d8449bb717cfd3ece",
-      "base_tree": "f80311ceca8066204866df97886d8ebf1b04e8cc",
-      "candidate_commit": "deb42f8c596cd3acb524243dd5344b3464383340",
-      "candidate_tree": "edf18b254ba631b507aa632b4ee0842ff6278210",
-      "patch_count": 6,
+      "base_commit": "11a8782e2732b5a08dd4cfc18c678b4512e27ee4",
+      "base_tree": "0a4ffe526e3ed0e5b110ea90c04cb6040a494872",
+      "candidate_commit": "f5ba2fc4ceafab3ec7be4c5d9fc27e20f3efa649",
+      "candidate_tree": "2c9509099844166b4098296ff1d6578438a532b3",
+      "patch_count": 8,
       "patch_order": [
         "0001-video-carry-owned-Dolby-RPU-with-matched-codec-frames.patch",
         "0002-parse-HEVC-Dolby-decoder-configuration-in-pbutils.patch",
         "0003-package-frame-metadata-and-configuration-interfaces.patch",
         "0004-preserve-through-GL-color-balance-and-package-the-quilt-series.patch",
         "0005-playsink-keep-caps-features-when-filtering-by-the-converters.patch",
-        "0006-debian-version-the-feature-preserving-playsink-converter-bin.patch"
+        "0006-debian-version-the-feature-preserving-playsink-converter-bin.patch",
+        "0007-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch",
+        "0008-debian-preserve-private-ABI-version-ordering-on-Ubuntu-security.patch"
       ],
       "source_origin": {
         "kind": "ubuntu-source-package",
         "package": "gst-plugins-base1.0",
-        "version": "1.28.7-1",
+        "version": "1.28.7-1ubuntu0.2",
+        "authentication": "Acquired by apt-get source against authenticated Ubuntu signed APT source indexes on 2026-11-20; archive hashes below bind the acquired bytes. The dsc OpenPGP signature was not independently checked.",
+        "import_recipe": "dpkg-source extraction with distribution patches; git add -f of every extracted file except .pc; neutral identity and fixed 2026-11-20T14:00:00+0000 author/committer date.",
         "artifacts": [
           {
-            "file": "gst-plugins-base1.0_1.28.7-1.dsc",
-            "sha256": "2e9f9c6f4c3f1c7a7f4c21d9d33c0afbb5d3fdc0c3cdac1b82d62c2cec6f7343",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1.dsc"
+            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.2.debian.tar.xz",
+            "sha256": "f6d5870d7a968a4e450babf7add03253e0364345982382a31451462e98f4adbd",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.2.debian.tar.xz"
+          },
+          {
+            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.2.dsc",
+            "sha256": "73815b574f69e76a91acaae3f9ce92a2ac959b42fb2a6221d43096c173257f36",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.2.dsc"
           },
           {
             "file": "gst-plugins-base1.0_1.28.7.orig.tar.xz",
@@ -712,26 +721,60 @@
             "file": "gst-plugins-base1.0_1.28.7.orig.tar.xz.asc",
             "sha256": "5f53281ad6ae154bac5e6717932b04370f0eafd2355d58b5777594b73568d1ca",
             "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7.orig.tar.xz.asc"
-          },
-          {
-            "file": "gst-plugins-base1.0_1.28.7-1.debian.tar.xz",
-            "sha256": "4e86147d3fc8f39fb476b1b9ec8ab38778ff8902eef2a2bb03e4d852f993f6c3",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1.debian.tar.xz"
           }
         ]
       },
-      "candidate_status": "The normal source and binary packages preserve normalized 16-bit GL color and discard color-sensitive provenance after pixel changes. The four-patch replay matches the distributed rogdv2 source tree. 0005 keeps the caps features of each raw filter structure when playsink's converter bin filters a caps query by its converters, so VA memory with a subtitle overlay reaches the Dolby mapper as such (rogdv3).",
-      "previous_candidate_commit": "4d7ff5c79950aef458a506395b4fe7b78345a2bd",
-      "previous_candidate_tree": "48967577303944e3b5dc66df978ea33e150de0ff",
-      "candidate_package_version": "1.28.7-1+rogdv3"
+      "candidate_status": "Metadata-only ordering correction to 1.28.7-1+rogdv4.ubuntu0.2 on authenticated Ubuntu source 1.28.7-1ubuntu0.2. Source-declared minima unchanged; four generated symbols restored. All 49 packaged ELFs retain every non-NOTE allocated section from the tested unpublished cohort; 300 runtime/non-ELF paths are identical. Normal no-clean base and exact-dependency consumer packages completed; consumer payload and non-control metadata are byte-identical. Strict eight-patch replay and fresh normal source-package replay match all 1442 candidate paths/modes. Original 17-case/24-assertion receipts remain retained; no extra native test, installation or publication is claimed.",
+      "previous_candidate_commit": "cba36fc4a933e550806b7be684be4b6a2ba78d79",
+      "previous_candidate_tree": "cec3a85a7a133be9ba69ff9eac587e817ec7d67e",
+      "candidate_package_version": "1.28.7-1+rogdv4.ubuntu0.2",
+      "previous_source_origin": {
+        "kind": "ubuntu-source-package",
+        "package": "gst-plugins-base1.0",
+        "version": "1.28.7-1ubuntu0.2",
+        "authentication": "Acquired by apt-get source against authenticated Ubuntu signed APT source indexes on 2026-11-20; archive hashes below bind the acquired bytes. The dsc OpenPGP signature was not independently checked.",
+        "import_recipe": "dpkg-source extraction with distribution patches; git add -f of every extracted file except .pc; neutral identity and fixed 2026-11-20T14:00:00+0000 author/committer date.",
+        "artifacts": [
+          {
+            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.2.debian.tar.xz",
+            "sha256": "f6d5870d7a968a4e450babf7add03253e0364345982382a31451462e98f4adbd",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.2.debian.tar.xz"
+          },
+          {
+            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.2.dsc",
+            "sha256": "73815b574f69e76a91acaae3f9ce92a2ac959b42fb2a6221d43096c173257f36",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.2.dsc"
+          },
+          {
+            "file": "gst-plugins-base1.0_1.28.7.orig.tar.xz",
+            "sha256": "ed6e5410f496d171818763af2265e7977154bc7f9b827e98acf8c5bed21dd5a7",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7.orig.tar.xz"
+          },
+          {
+            "file": "gst-plugins-base1.0_1.28.7.orig.tar.xz.asc",
+            "sha256": "5f53281ad6ae154bac5e6717932b04370f0eafd2355d58b5777594b73568d1ca",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7.orig.tar.xz.asc"
+          }
+        ]
+      },
+      "previous_candidate_package_version": "1.28.7-1ubuntu0.2+rogdv4",
+      "candidate_source_package": {
+        "kind": "unsigned-private-source-package",
+        "file": "gst-plugins-base1.0_1.28.7-1+rogdv4.ubuntu0.2.dsc",
+        "sha256": "8f2d7a3118764b6a34263106c98590e024b16b605cf8968362b124de2f71bfd9",
+        "debian_archive": {
+          "file": "gst-plugins-base1.0_1.28.7-1+rogdv4.ubuntu0.2.debian.tar.xz",
+          "sha256": "812efb8f059f2c37accf19de15b1b61ab479b0452c0ac20e801d6fac88d33a2e"
+        }
+      }
     },
     {
       "component": "ubuntu-gst-plugins-bad-rpu",
       "base_commit": "a1f686414dd0d7490c2fbf3438a2f58bfba25521",
       "base_tree": "3048f0c6d8c0f0960b91eee748c3940200788656",
-      "candidate_commit": "ccba1eade837a4d8fbc88ec2c4449c06ba9fea06",
-      "candidate_tree": "bad747d8332f6d79e7a0be6b5b50053a3be777ce",
-      "patch_count": 19,
+      "candidate_commit": "26bcb80d4f9beef2c7d54050611fe5f5570997c8",
+      "candidate_tree": "e74eecfa78b1d20d3772baff19d79ff00f36ca24",
+      "patch_count": 22,
       "patch_order": [
         "0001-h265parse-attach-original-RPU-from-completed-access-units.patch",
         "0002-bind-the-resolved-Dolby-picture-to-the-VA-surface.patch",
@@ -751,7 +794,10 @@
         "0016-debian-version-the-copy-checking-VA-surface-copy-and-marked-NVDEC-output.patch",
         "0017-nvcodec-keep-the-normal-output-delay-for-profile7-enhancement-streams.patch",
         "0018-debian-version-the-normal-delay-profile7-NVDEC-decoder.patch",
-        "0019-subtitle-renderers-ask-downstream-with-the-overlay-caps-as-filter.patch"
+        "0019-play-refresh-paused-subtitles-at-the-current-accurate-position.patch",
+        "0020-debian-version-the-paused-subtitle-refresh.patch",
+        "0021-subtitle-renderers-ask-downstream-with-the-overlay-c.patch",
+        "0022-Version-the-filtered-subtitle-renderer-overlay-query.patch"
       ],
       "source_origin": {
         "kind": "ubuntu-source-package",
@@ -780,18 +826,18 @@
           }
         ]
       },
-      "candidate_status": "Eighteen-patch source candidate. 0017 returns NVDEC to its normal two-picture output delay for Dolby Profile 7 enhancement streams: the enhancement layer repeats the base layer's picture order, and the 16-picture delay held 19 pictures, so a seek into the last 0.8 s of a file produced no picture until end of stream. 0015 makes NVDEC choose its output memory from the consumer's answer for the marked stream, so Showtime's mapper receives CUDA pictures instead of downloaded system memory. 0014 uses vaCopy only when VADisplayAttribCopy reports the default copy mode it requests: iHD on Meteor Lake reports none and crashed inside vaCopy when a decoded picture was deep-copied (WebKit does so at every flush). 0008 removes the VA src_event handler that took the decoder stream lock on RECONFIGURE (a lock-order deadlock with a downstream queue answering the decoder's serialized allocation query in WebKit) and recomputes qualified marked output on every negotiation. 0010 proves a marked output against the whole linked consumer chain with a filtered CAPS query, because passthrough converters answer ACCEPT_CAPS from their templates. Previous seven-patch qualification is retained separately. VA decoders state their DRM render node and the NVDEC H.265 decoder states Dolby enhancement-layer composition in element metadata, so a consumer can choose a decoder from the registry without loading plugins.",
-      "previous_candidate_commit": "783e5327a6b3192abe5e330cfbd1af780b91d7eb",
-      "previous_candidate_tree": "39ff77767c2fcad9b38f1973e95cdd255d430807",
-      "candidate_package_version": "1.28.6-1ubuntu1+rogdv9"
+      "candidate_status": "Twenty-two-patch source candidate. 0021 makes dvdspu, assrender and dvbsuboverlay ask downstream with their overlay caps as the query filter, as basetextoverlay does, so a Dolby title with a default PGS track starts in Showtime on NVDEC; 0022 records the bad11 package version. 0021 was first merged to main as a bare 0019 on top of the eighteen-patch series; it is renumbered here after the paused-subtitle pair and reproduces the source of the installed 1.28.6-1ubuntu1+rogdv11 package. 0019 refreshes an accepted changed subtitle selection at the current accurately re-prerolled picture while paused, through the shared GstPlay API. Pending user seeks take precedence, superseded selections coalesce, and rejected optional refreshes preserve paused playback. 0020 records the normal bad10 package version. A public synthetic API regression qualifies caption removal/restoration, subtitle-ID switching and newer user seek priority; normal installed GNOME acceptance remains separate. 0017 returns NVDEC to its normal two-picture output delay for Dolby Profile 7 enhancement streams: the enhancement layer repeats the base layer's picture order, and the 16-picture delay held 19 pictures, so a seek into the last 0.8 s of a file produced no picture until end of stream. 0015 makes NVDEC choose its output memory from the consumer's answer for the marked stream, so Showtime's mapper receives CUDA pictures instead of downloaded system memory. 0014 uses vaCopy only when VADisplayAttribCopy reports the default copy mode it requests: iHD on Meteor Lake reports none and crashed inside vaCopy when a decoded picture was deep-copied (WebKit does so at every flush). 0008 removes the VA src_event handler that took the decoder stream lock on RECONFIGURE (a lock-order deadlock with a downstream queue answering the decoder's serialized allocation query in WebKit) and recomputes qualified marked output on every negotiation. 0010 proves a marked output against the whole linked consumer chain with a filtered CAPS query, because passthrough converters answer ACCEPT_CAPS from their templates. Previous seven-patch qualification is retained separately. VA decoders state their DRM render node and the NVDEC H.265 decoder states Dolby enhancement-layer composition in element metadata, so a consumer can choose a decoder from the registry without loading plugins.",
+      "previous_candidate_commit": "ccba1eade837a4d8fbc88ec2c4449c06ba9fea06",
+      "previous_candidate_tree": "bad747d8332f6d79e7a0be6b5b50053a3be777ce",
+      "candidate_package_version": "1.28.6-1ubuntu1+rogdv10"
     },
     {
       "component": "ubuntu-gtk4-display-target",
       "base_commit": "06c57761c0d36e1301d11da4ac95cf21c7ceb99b",
       "base_tree": "2cdc31ea1024ca24df50809c5f56a8cbba922094",
-      "candidate_commit": "c6dc12230ebd1ccdd530dacf1912959bbaaf55dd",
-      "candidate_tree": "245c0316b942e7ef229557106d8b83a75ffe26c4",
-      "patch_count": 22,
+      "candidate_commit": "20be17a79b0074563d4af74c9abbb5e058d4fdf8",
+      "candidate_tree": "cc56d8815af0f8b437d5277ea709625d9ab4d6a3",
+      "patch_count": 23,
       "patch_order": [
         "0001-wayland-expose-preferred-color-target-snapshots.patch",
         "0002-debian-stage-preferred-target-snapshots.patch",
@@ -814,7 +860,8 @@
         "0019-debian-package-normal-image-colour-as-rogdv6.patch",
         "0020-tests-cover-normal-wayland-colour-prepare-startup.patch",
         "0021-wayland-accept-absent-image-descriptions-when-freeing.patch",
-        "0022-tests-initialise-GDK-for-wayland-colour-prepare-cases.patch"
+        "0022-tests-initialise-GDK-for-wayland-colour-prepare-cases.patch",
+        "0023-gsk-stabilize-rectangle-coverage-across-damage.patch"
       ],
       "source_origin": {
         "kind": "ubuntu-source-package",
@@ -847,11 +894,16 @@
           "include_ignored": true
         }
       },
-      "candidate_status": "Twenty-patch normal-colour source candidate: exact CMv1/v2 transfer negotiation, ABI-preserving target tokens and one GTK/Vulkan owner. Four unchanged baseline objects passed before edits. Final independent source review found no GTK production defect and requested complete normal-startup coverage; the added source-only fixture now registers fifteen cases. Candidate compilation/linking, focused tests, package build and runtime acceptance remain pending; no rogdv6 installation. Installed rogdv5 and its historical receipts remain separate.",
-      "candidate_package_version": "4.24.1+ds-1+rogdv6",
-      "previous_candidate_commit": "4f7262cbd4083a34b74985943182ac0041a8094c",
-      "previous_candidate_tree": "1bcc5a55318f9ebd1da7aaa840e47d7d7d918514",
+      "candidate_status": "The final patch stabilizes rectangle coverage across cropped and full redraws. The focused GTK build restored the full viewport exactly in same-boot testing. The replay commit imports the prior project tree and applies patch 0023. The Debian source archive reproduces the code and package changelog. Full installed package acceptance is pending.",
+      "candidate_package_version": "4.24.1+ds-1+rogdv7",
+      "previous_candidate_commit": "c6dc12230ebd1ccdd530dacf1912959bbaaf55dd",
+      "previous_candidate_tree": "245c0316b942e7ef229557106d8b83a75ffe26c4",
       "historical_candidate_pins": [
+        {
+          "candidate_commit": "4f7262cbd4083a34b74985943182ac0041a8094c",
+          "candidate_tree": "1bcc5a55318f9ebd1da7aaa840e47d7d7d918514",
+          "scope": "Prior normal-colour source pin for the original Wayland acceptance work."
+        },
         {
           "candidate_commit": "2568b2176cab5e64bc1e01dc5a6fdfbc946f833c",
           "candidate_tree": "46ef2e57785d9651050e2f2620c913423eb8a980",
@@ -916,11 +968,56 @@
     },
     {
       "component": "ubuntu-gst-plugins-good-dovi",
-      "base_commit": "73d3a23875505394b9cbb0a7eca71050d0eeaaa3",
-      "base_tree": "0a06fafebcfba125e6ede43150e685215b307b5b",
-      "candidate_commit": "d19e8df9670a6ed4e60be4200dab35cfce855cef",
-      "candidate_tree": "2595a47937313572c8e3a03f92e80a16283322fd",
+      "base_commit": "3b885453eb48ba92afb374e6445ce2853dfe32af",
+      "base_tree": "c82eb36cbfd3367a4c350956c86322c1be29bd98",
+      "candidate_commit": "a77b312a829f9896d2fb0b246cb0017e085aea6b",
+      "candidate_tree": "ae1db6c29a9e547172bc7693ec698b9b5ade03dd",
       "source_origin": {
+        "kind": "ubuntu-source-package",
+        "package": "gst-plugins-good1.0",
+        "version": "1.28.7-1ubuntu0.1",
+        "authentication": "Acquired by apt-get source against authenticated Ubuntu signed APT source indexes on 2026-11-20; archive hashes below bind the acquired bytes. The dsc OpenPGP signature was not independently checked.",
+        "import_recipe": "dpkg-source extraction with distribution patches; git add -f of every extracted file except .pc; neutral identity and fixed 2026-11-20T14:00:00+0000 author/committer date.",
+        "artifacts": [
+          {
+            "file": "gst-plugins-good1.0_1.28.7-1ubuntu0.1.debian.tar.xz",
+            "sha256": "17736393eed92d45711b46542ffcb4ba824b82f9acf5ec2b5b297ab44eb5b272",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7-1ubuntu0.1.debian.tar.xz"
+          },
+          {
+            "file": "gst-plugins-good1.0_1.28.7-1ubuntu0.1.dsc",
+            "sha256": "301f2cac5394240d5394f45ce5487f068ab4c72b96af4777c02493dfc7260306",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7-1ubuntu0.1.dsc"
+          },
+          {
+            "file": "gst-plugins-good1.0_1.28.7.orig.tar.xz",
+            "sha256": "87256969c82cf3bc8574301f3e7044a90de0ac500a5a27d8ba38c4dde894dd8b",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7.orig.tar.xz"
+          },
+          {
+            "file": "gst-plugins-good1.0_1.28.7.orig.tar.xz.asc",
+            "sha256": "93ba387fd360430a21463ad416649d5feff3d8a129e235bfe074b48f5f52b147",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7.orig.tar.xz.asc"
+          }
+        ]
+      },
+      "patch_order": [
+        "0001-carry-Dolby-configuration-per-sample-entry.patch",
+        "0002-use-the-shared-HEVC-configuration-parser.patch",
+        "0003-declare-the-Dolby-runtime-dependencies-in-Ubuntu-packages.patch",
+        "0004-matroska-preserve-bounded-track-Dolby-configuration.patch",
+        "0005-package-the-reviewed-Matroska-configuration-series.patch",
+        "0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch",
+        "0007-debian-version-the-filter-forwarding-deinterlacer.patch",
+        "0008-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch",
+        "0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch"
+      ],
+      "patch_count": 9,
+      "candidate_status": "Rebased the existing Dolby series onto Ubuntu 1.28.7-1ubuntu0.1, retaining CVE-2026-111183 RTP L8/L16/L24 depayloading channel-count bounds. Strict generated git-am replay matches the complete 1795-path candidate tree ae1db6c29a9e547172bc7693ec698b9b5ade03dd. Imported authorship is retained; refreshed patch envelopes and packaging contexts bind the new source base. Focused compiler link loop established with GCC 15.3 and GStreamer 1.28.7 headers/libraries. Normal binary package compilation succeeded with unit tests disabled; every post-build quilt-applied tracked path and executable mode matches the pinned candidate. Focused test execution, runtime qualification and installation remain pending; prior acceptance receipts remain historical. Adds a source-bound guarded-array regression for the retained Ubuntu RTP helper at 1/64/65/128 channels and capacities 0/1/64; test execution remains pending.",
+      "previous_candidate_commit": "d19e8df9670a6ed4e60be4200dab35cfce855cef",
+      "previous_candidate_tree": "2595a47937313572c8e3a03f92e80a16283322fd",
+      "candidate_package_version": "1.28.7-1ubuntu0.1+rogdv4",
+      "previous_source_origin": {
         "kind": "ubuntu-source-package",
         "artifacts": [
           {
@@ -948,21 +1045,7 @@
         "version": "1.28.7-1build1",
         "authentication": "Downloaded through configured Ubuntu APT source indexes and SHA256 pinned."
       },
-      "patch_order": [
-        "0001-carry-Dolby-configuration-per-sample-entry.patch",
-        "0002-use-the-shared-HEVC-configuration-parser.patch",
-        "0003-declare-the-Dolby-runtime-dependencies-in-Ubuntu-packages.patch",
-        "0004-matroska-preserve-bounded-track-Dolby-configuration.patch",
-        "0005-package-the-reviewed-Matroska-configuration-series.patch",
-        "0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch",
-        "0007-debian-version-the-filter-forwarding-deinterlacer.patch"
-      ],
-      "patch_count": 7,
-      "candidate_status": "The five-patch canonical replay matches all 1,791 paths and modes of the actual unsigned good+2 source package, including normal Debian dependency metadata. Five normal binary outputs and the recorded 25 track controls passed; P5 owned metadata transport passed on normal NVIDIA decoding. P7 is track metadata only, not FEL pixel qualification. 0006 forwards a producer's candidates through the deinterlacer to downstream caps queries, relaxed only by interlacing, field order, frame rate and the interlaced-format feature, so the Dolby mapper behind playsink's deinterlacer answers for the stream it will receive (Intel-decoded Dolby video in Showtime).",
-      "previous_candidate_commit": "7bf3d71a76fcb0697ed5bbe158e1c800b7ce1cf6",
-      "previous_candidate_tree": "ff0cc0b06d9b969a87bc2fc4926f19b28bc00eca",
-      "candidate_package_version": "1.28.7-1build1+rogdv3",
-      "candidate_source_package": {
+      "previous_candidate_source_package": {
         "kind": "unsigned-private-source-package",
         "file": "gst-plugins-good1.0_1.28.7-1build1+rogdv3.dsc",
         "sha256": "6170e14acce1988011c1750489a65ec7bc1cfe9c5ced182967671a220249b1f0",
@@ -1143,11 +1226,11 @@
     },
     {
       "component": "ubuntu-webkitgtk-native-hdr",
-      "base_commit": "5e156fdf2d8daf0485d3b20ffbdde9725bb57d26",
-      "base_tree": "42cb56170bd8e122c8632b3616fd3a2e707bb458",
-      "candidate_commit": "277f494d00f76fab52e2056469ee847396ccf577",
-      "candidate_tree": "9676b87e977c8f1e13f73044f28aa3a5b3715712",
-      "patch_count": 17,
+      "base_commit": "52e6d6acaeb608dcdc2b7950a4f72183dba960d7",
+      "base_tree": "6365406c9499327edcdbb5e73fe126ab481fa440",
+      "candidate_commit": "721aa99fe6bed5a221a88488983c71c44173f18d",
+      "candidate_tree": "0beae8f4c74fb18df7813869ae57df8de79fedcc",
+      "patch_count": 20,
       "patch_order": [
         "0001-webkitgtk-clear-video-and-native-hdr.patch",
         "0002-skia-preserve-image-profiles-and-png16.patch",
@@ -1165,29 +1248,27 @@
         "0014-webkit-build-the-image-colour-series-against-2.52.6-APIs.patch",
         "0015-cmake-skip-implicit-system-include-dirs-for-the-mapper-SDK.patch",
         "0016-skia-release-gl-resources-with-their-own-context-current.patch",
-        "0017-tests-make-the-focused-image-colour-regressions-build.patch"
+        "0017-tests-make-the-focused-image-colour-regressions-build.patch",
+        "0018-webkit-preserve-YUV-range-and-independent-colorimetry.patch",
+        "0019-cmake-register-YUV-private-headers.patch",
+        "0020-texmap-preserve-YUV-shader-sampling-precision.patch"
       ],
       "source_origin": {
         "kind": "ubuntu-source-package",
         "package": "webkit2gtk",
-        "version": "2.52.6-1ubuntu1",
-        "authentication": "Archive hashes match the pinned official descriptor; dsc OpenPGP signature not independently checked.",
-        "descriptor": "https://security.ubuntu.com/ubuntu/pool/main/w/webkit2gtk/webkit2gtk_2.52.6-1ubuntu1.dsc",
+        "version": "2.52.6-1ubuntu1.1",
+        "authentication": "Archive hashes match the pinned official descriptor and the retained authenticated Ubuntu archive inputs; no new dsc OpenPGP signature claim.",
+        "descriptor": "https://security.ubuntu.com/ubuntu/pool/main/w/webkit2gtk/webkit2gtk_2.52.6-1ubuntu1.1.dsc",
         "artifacts": [
-          {
-            "file": "webkit2gtk_2.52.6-1ubuntu1.debian.tar.xz",
-            "sha256": "6a6299568055c96438a801ba5f13300bb6dc3e4256f34f3a1f6be25452c4392e",
-            "url": "https://security.ubuntu.com/ubuntu/pool/main/w/webkit2gtk/webkit2gtk_2.52.6-1ubuntu1.debian.tar.xz"
-          },
           {
             "file": "webkit2gtk_2.52.6.orig.tar.xz",
             "sha256": "179a2ea3f8f6edd4be7f31fdc55afc57bd0729f1fba648c61d4181539ac116fc",
             "url": "https://security.ubuntu.com/ubuntu/pool/main/w/webkit2gtk/webkit2gtk_2.52.6.orig.tar.xz"
           },
           {
-            "file": "webkit2gtk_2.52.6.orig.tar.xz.asc",
-            "sha256": "6694b1f87b10c4b799f2aadf20da7a0b6725b9c3b41b598ecba8bc35d54e7090",
-            "url": "https://security.ubuntu.com/ubuntu/pool/main/w/webkit2gtk/webkit2gtk_2.52.6.orig.tar.xz.asc"
+            "file": "webkit2gtk_2.52.6-1ubuntu1.1.debian.tar.xz",
+            "sha256": "bed73c3adcf65dcde171416c1174d412bc4c1c04994feb0420481f959ac9de75",
+            "url": "https://security.ubuntu.com/ubuntu/pool/main/w/webkit2gtk/webkit2gtk_2.52.6-1ubuntu1.1.debian.tar.xz"
           }
         ],
         "documentation_provenance": {
@@ -1198,10 +1279,10 @@
           "reason": "The case-insensitive Git import omitted the uppercase URL sibling. Packaging preserves the complete official archive documentation; reviewed Source and Tools tree identities are unchanged."
         }
       },
-      "candidate_status": "Thirteen-patch product source candidate: typed profile/PNG16 and nonlinear-sRGB working pipeline plus adversarial-review corrections for actual export layouts, transactional import failure/ownership, GLES2 fallback and test RAII/current-context teardown. Source and prepared focused regressions now comprise nineteen normal/F16 cases plus one requiring actual GLES2. Original Debian tree remains unchanged before separate Ubuntu overlay. Candidate compile/link, affected tests, package and runtime acceptance remain pending; no rogdv7 installation. Historical rogdv6 receipts remain separate.",
-      "candidate_package_version": "2.52.6-1ubuntu1+rogdv7",
-      "previous_candidate_commit": "c1fcae696a4d2eb53258f7c9f2d23d1011b94dca",
-      "previous_candidate_tree": "d540726b883a6f21596105ebb55d43729da7afc1"
+      "candidate_status": "Current-Ubuntu-source twenty-patch candidate adds independent YUV matrix/range/transfer and physical R8/P010 conversion after the reviewed v8 recovery, including shipping private-header registration and YUV shader precision corrections found by the focused compiler/test loop. Isolated incremental compile, focused regressions and refreshed runtime acceptance are pending; v8 installation and historical results are recorded separately.",
+      "candidate_package_version": "2.52.6-1ubuntu1.1+rogdv9",
+      "previous_candidate_commit": "277f494d00f76fab52e2056469ee847396ccf577",
+      "previous_candidate_tree": "9676b87e977c8f1e13f73044f28aa3a5b3715712"
     },
     {
       "component": "ubuntu-network-manager-suspend",

@@ -1,0 +1,42 @@
+{
+  "date": "2026-11-28",
+  "scope": "Managed APT publication, authenticated installed candidates, and ordinary update protection for the final recovery bundle.",
+  "bundle_sha256": "b7fdd48800bb4cee57ba0bd5438ebf30d4349928669831cfe912bf4fa3872f1f",
+  "release": {
+    "archives": 33,
+    "families": 9,
+    "published_hashes_verified": true,
+    "project_authenticated_package_indexes": 3,
+    "installed_candidates_verified": 27,
+    "publication_only_packages": 6
+  },
+  "available_registry": {
+    "candidate_priority": 999,
+    "ordinary_upgrade_recovery_changes": 0,
+    "package_database_preserved": true,
+    "package_holds": 0,
+    "verification_sha256": "c00a68c7d44d0ad98f70384a72ab6235a5339bb9f590b420ec567b5895ead291"
+  },
+  "unavailable_registry": {
+    "isolated": true,
+    "authenticated_ubuntu_package_indexes": 18,
+    "project_indexes": 0,
+    "installed_candidates_verified": 27,
+    "candidate_priority": 999,
+    "ordinary_upgrade_recovery_changes": 0,
+    "verification_sha256": "c2390dbb06d3bdca469c0437a01aa8026e5e67275dd16b57b73773f0e3dfa302"
+  },
+  "authenticated_source_monitor": {
+    "recovery_family_drift": [],
+    "policy_only_alerts": [
+      {
+        "source": "network-manager",
+        "reviewed": "1.58.1-1ubuntu3",
+        "authenticated_candidate": "1.58.1-1ubuntu3.1",
+        "action": "Refresh and qualify the separately managed NetworkManager release."
+      }
+    ],
+    "log_sha256": "a46dcce552cd9596d12334da67ca7d46a24d52de2bc8c61aa73933b6fe766053"
+  },
+  "installed_runtime_receipt": "evidence/ubuntu-installed-frozen-runtime-20261128-v21.json"
+}
