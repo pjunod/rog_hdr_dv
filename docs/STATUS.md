@@ -8,6 +8,13 @@ frames matched and the same process returned to bit-exact DTS-HD MA
 passthrough. The attended HDMI check is deferred.
 [Cause, patch and controls](SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
 
+The reviewed `matbench3` package also kept PCM when the selected sink
+advertised AC-3 but could not carry DTS-HD. Both monitored runs matched
+133,120 eight-channel frames across the policy update, and each restored
+bit-exact DTS-HD output in the same process. The installed 5.8 package
+remains available for its outstanding measurement.
+[Final candidate receipt](../evidence/mpv-dts-pcm-landing-20261128.json).
+
 **November 28, 2026 — TrueHD MAT drain passed in private Debian packages.**
 The new FFmpeg and mpv source pins replay cleanly. The private prototype
 recovered 128 of 128 Atmos access units and all 1,869,792 bytes of a
