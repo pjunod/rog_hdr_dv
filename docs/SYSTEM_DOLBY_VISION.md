@@ -82,8 +82,9 @@ Cinema's former route update reselected the current audio track, which
 triggered a refresh seek during DTS-HD MA playback over muxed HLS. Removing
 that reselect stopped the seek. Clearing `audio-spdif` still restarted the
 already active PCM decoder and produced a 3,282-frame mismatch. Patch 0016
-keeps the decoder and its queued PCM when the policy is cleared after
-fallback. Setting a nonempty passthrough policy still reopens the decoder.
+keeps the decoder and its queued PCM after fallback while the new policy
+lacks an encoded format for the playing track. A policy allowing that
+track’s encoded format still reopens the decoder.
 
 With the private mpv `0.42.0-0ubuntu0+rogdv5.9+matbench2` package and the
 corrected Cinema launcher, all eight channels matched the 48 kHz reference
@@ -93,7 +94,7 @@ kept one PCM decoder, performed zero refresh seeks during the PCM
 interval and restored exact DTS-HD MA passthrough spans in the same
 process. These checks cover the software policy update after PCM began.
 Attended HDMI receiver testing is deferred.
-[Patch 0016](../patches/mpv-fel-system-dv/0016-keep-pcm-when-clearing-passthrough-after-fallback.patch).
+[Patch 0016](../patches/mpv-fel-system-dv/0016-keep-pcm-when-passthrough-is-unavailable.patch).
 
 ### TrueHD MAT at end of stream
 
@@ -107,7 +108,8 @@ A decoder reset still discards the previous framing state.
 
 Replay `ubuntu-ffmpeg-system-dv` and `mpv-fel-system-dv` with
 `tools/reconstruct.py COMPONENT WORKDIR` in separate task-owned source
-directories. The final source patches are FFmpeg 0017 and mpv 0015.
+directories. FFmpeg 0017 and mpv 0015 carry the MAT change. The full mpv
+series also includes the subsequent PCM continuity fix in patch 0016.
 The FFmpeg patch adapts the [upstream proposal](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/24424)
 to the two-buffer implementation in Ubuntu's 8.1.2 source. The
 existing mpv 5.9 package and its changelog overlay cover patches

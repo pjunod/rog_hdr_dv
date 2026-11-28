@@ -94,8 +94,8 @@ page-flip fix and the outstanding hardware checks.
 
 The system mpv source candidate falls back to PCM when PipeWire cannot
 link encoded startup or loses the active encoded link during playback.
-It also retains the PCM decoder when the route controller clears
-passthrough after a native fallback.
+It also retains the PCM decoder after a native fallback while the selected
+route cannot carry the playing track’s encoded format.
 [Private bench results and package status](docs/SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
 
 The paired FFmpeg and mpv TrueHD EOF source changes restored the final MAT
