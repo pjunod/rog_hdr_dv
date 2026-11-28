@@ -2,20 +2,76 @@ Description: play and claim Dolby Vision Profile 5
  Demux keeps exactly a well-formed Profile 5 track (dvh1/dvhe entry, record
  version 1, RPU and base layer present, no enhancement layer,
  bl_signal_compatibility_id 0, md_compression 0) with its DolbyVisionConfig;
- everything else keeps patch 0002's decline. Demux does not depend on what
- RDD reported.
+ everything else keeps patch 0002's decline. Every sample entry of a video
+ track is classified. Demux does not depend on what RDD
+ reported.
+ .
+ A track mixing sample entries is declined only when one entry has no
+ displayable base layer and the entries' configurations differ by their
+ decoded fields; plain HEVC and Profile 8 entries may mix as in stock Firefox.
  .
  Its base layer is not a picture to show, so PDMFactory refuses such a
  configuration, in one rule (DeclinesDolbyVisionWithoutBase) applied to every
- support query, decoder creation and the encrypted path, for every module
+ support query, decoder creation and the encrypted paths, for every module
  except one that maps it (RDD's FFmpeg module when it maps Profile 5) or
- forwards it to a process applying the same rule (RemoteDecoderModule).
- A Profile 5 file without the mapping core fails to load instead of playing
- audio only. With the readback rule in patch 0008,
- kDolbyVisionProfile5ReadbackImplemented is true, so Profile 5 codec strings
- are claimed where RDD maps Profile 5.
+ forwards it to the RDD process (RemoteDecoderModule for RDD).
+ MediaFormatReader does not recycle a decoder across a change of Dolby
+ Vision configuration, and DolbyVisionMapper::HasNoBaseFallback() applies
+ the same displayable-base rule. A Profile 5 file without the mapping core
+ fails to load instead of playing audio only (decision A-DA36ECC8). With the
+ readback rule in patch 0008, kDolbyVisionProfile5ReadbackImplemented is
+ true, so Profile 5 codec strings are claimed where RDD maps Profile 5.
 Author: ROG HDR contributors <rog-hdr@invalid>
 Forwarded: not-needed
+--- a/dom/media/MediaFormatReader.cpp
++++ b/dom/media/MediaFormatReader.cpp
+@@ -2178,17 +2178,42 @@ void MediaFormatReader::HandleDemuxedSamples(
+   if (info && decoder.mLastStreamSourceID != info->GetID()) {
+     nsTArray<RefPtr<MediaRawData>> samples;
+     if (decoder.mDecoder) {
++      // A decoder chosen for one Dolby Vision configuration (or none) is not
++      // the one PDMFactory would choose for another: a stream without a
++      // displayable base layer (Profile 5) may only reach a mapping decoder.
++      // Equal when neither stream has a configuration.
++      const VideoInfo* newVideo = (*info)->GetAsVideoInfo();
++      const VideoInfo* currentVideo = decoder.GetCurrentInfo()->GetAsVideoInfo();
++      const bool dolbyVisionChanged =
++          newVideo && currentVideo &&
++          newVideo->mDolbyVisionConfig != currentVideo->mDolbyVisionConfig;
+       bool recyclable =
+           StaticPrefs::media_decoder_recycle_enabled() &&
+           decoder.mDecoder->SupportDecoderRecycling() &&
+           (*info)->mCrypto.mCryptoScheme ==
+               decoder.GetCurrentInfo()->mCrypto.mCryptoScheme &&
+-          (*info)->mMimeType == decoder.GetCurrentInfo()->mMimeType;
++          (*info)->mMimeType == decoder.GetCurrentInfo()->mMimeType &&
++          !dolbyVisionChanged;
++      const bool alwaysRecycle =
++          decoder.mDecoder->ShouldDecoderAlwaysBeRecycled();
+       LOG("{} stream id has changed from:{} to:{}, recyclable={}, "
+-          "alwaysRecyle={}",
++          "alwaysRecyle={}, dolbyVisionChanged={}",
+           TrackTypeToStr(aTrack), decoder.mLastStreamSourceID, info->GetID(),
+-          recyclable, decoder.mDecoder->ShouldDecoderAlwaysBeRecycled());
+-      recyclable |= decoder.mDecoder->ShouldDecoderAlwaysBeRecycled();
++          recyclable, alwaysRecycle, dolbyVisionChanged);
++      if (alwaysRecycle && dolbyVisionChanged &&
++          newVideo->mDolbyVisionConfig &&
++          !newVideo->mDolbyVisionConfig->HasDisplayableBaseLayer()) {
++        // This decoder cannot be replaced, and it was not chosen to map a
++        // stream without a displayable base layer: never show that base.
++        NotifyError(aTrack,
++                    MediaResult(NS_ERROR_DOM_MEDIA_FATAL_ERR,
++                                RESULT_DETAIL("Dolby Vision stream without a "
++                                              "displayable base layer on a "
++                                              "decoder that is always "
++                                              "recycled")));
++        return;
++      }
++      recyclable |= alwaysRecycle;
+       if (!recyclable && decoder.mTimeThreshold.isNothing() &&
+           (decoder.mNextStreamSourceID.isNothing() ||
+            decoder.mNextStreamSourceID.ref() != info->GetID())) {
 --- a/dom/media/MediaInfo.h
 +++ b/dom/media/MediaInfo.h
 @@ -354,6 +354,17 @@ struct DolbyVisionConfig {
@@ -36,6 +92,85 @@ Forwarded: not-needed
  };
  
  // Stores info relevant to presenting media frames.
+--- a/dom/media/gtest/TestDolbyVisionCodecSupport.cpp
++++ b/dom/media/gtest/TestDolbyVisionCodecSupport.cpp
+@@ -9,6 +9,8 @@
+ 
+ #include "H265.h"
+ #include "MediaCodecsSupport.h"
++#include "MediaInfo.h"
++#include "PDMFactory.h"
+ #include "VideoUtils.h"
+ #include "gtest/gtest.h"
+ 
+@@ -193,3 +195,67 @@ TEST(DolbyVisionCodecSupport, ClaimFollowsTheReport)
+     EXPECT_FALSE(claimed(profile, both)) << static_cast<int>(profile);
+   }
+ }
++
++TEST(DolbyVisionCodecSupport, ModulesDeclineStreamsWithoutBase)
++{
++  auto dolbyVision = [](uint8_t aProfile, uint8_t aCompatibilityId) {
++    mozilla::VideoInfo info;
++    info.mMimeType = "video/hevc"_ns;
++    mozilla::DolbyVisionConfig config;
++    config.mVersionMajor = 1;
++    config.mProfile = aProfile;
++    config.mRpuPresent = true;
++    config.mBlPresent = true;
++    config.mBlSignalCompatibilityId = aCompatibilityId;
++    info.mDolbyVisionConfig = mozilla::Some(config);
++    return info;
++  };
++  const auto maps = [](const mozilla::DolbyVisionConfig&) { return true; };
++  const auto doesNotMap = [](const mozilla::DolbyVisionConfig&) {
++    return false;
++  };
++
++  // No configuration, or a displayable base layer: every module may decode.
++  mozilla::VideoInfo plain;
++  plain.mMimeType = "video/hevc"_ns;
++  mozilla::AudioInfo audio;
++  for (const mozilla::TrackInfo* track :
++       {static_cast<const mozilla::TrackInfo*>(&plain),
++        static_cast<const mozilla::TrackInfo*>(&audio)}) {
++    EXPECT_EQ(mozilla::PDMFactory::DolbyVisionConfigWithoutBase(*track),
++              nullptr);
++    EXPECT_FALSE(
++        mozilla::PDMFactory::DeclinesDolbyVisionWithoutBase(*track, doesNotMap));
++  }
++  const uint8_t displayable[] = {1, 2, 4};
++  for (uint8_t compatibilityId : displayable) {
++    const mozilla::VideoInfo profile8 = dolbyVision(8, compatibilityId);
++    EXPECT_EQ(mozilla::PDMFactory::DolbyVisionConfigWithoutBase(profile8),
++              nullptr);
++    EXPECT_FALSE(mozilla::PDMFactory::DeclinesDolbyVisionWithoutBase(
++        profile8, doesNotMap));
++  }
++
++  // Without a displayable base layer: only a module that maps it may.
++  const mozilla::VideoInfo profile5 = dolbyVision(5, 0);
++  const mozilla::VideoInfo profile8NoBase = dolbyVision(8, 0);
++  for (const mozilla::VideoInfo* track : {&profile5, &profile8NoBase}) {
++    const mozilla::DolbyVisionConfig* config =
++        mozilla::PDMFactory::DolbyVisionConfigWithoutBase(*track);
++    ASSERT_NE(config, nullptr);
++    EXPECT_EQ(config->mProfile, track->mDolbyVisionConfig->mProfile);
++    EXPECT_TRUE(
++        mozilla::PDMFactory::DeclinesDolbyVisionWithoutBase(*track, doesNotMap));
++    EXPECT_FALSE(
++        mozilla::PDMFactory::DeclinesDolbyVisionWithoutBase(*track, maps));
++  }
++
++  // The module is asked about the stream's own configuration.
++  uint8_t askedProfile = 0;
++  (void)mozilla::PDMFactory::DeclinesDolbyVisionWithoutBase(
++      profile5, [&askedProfile](const mozilla::DolbyVisionConfig& aConfig) {
++        askedProfile = aConfig.mProfile;
++        return false;
++      });
++  EXPECT_EQ(askedProfile, 5u);
++}
 --- a/dom/media/gtest/TestMP4Demuxer.cpp
 +++ b/dom/media/gtest/TestMP4Demuxer.cpp
 @@ -1278,8 +1278,10 @@ TEST(MP4Demuxer, VideoInfoDolbyVisionDeclined)
@@ -118,18 +253,118 @@ Forwarded: not-needed
  TEST(MP4Demuxer, VideoInfoDolbyVisionBaseLayerOnly)
  {
    // Profile 7 signalled inside an hvc1/hev1 entry keeps playing its HEVC base
+@@ -1317,3 +1379,86 @@ TEST(MP4Demuxer, VideoInfoDolbyVisionBaseLayerOnly)
+   si.codec_type = MP4PARSE_CODEC_AVC;
+   EXPECT_FALSE(MP4VideoInfo::IsDeclinedDolbyVisionTrack(si));
+ }
++
++TEST(MP4Demuxer, VideoInfoDolbyVisionSampleEntries)
++{
++  auto track = [](Mp4parseTrackVideoSampleInfo* aEntries, uint32_t aCount) {
++    Mp4parseTrackVideoInfo video = MakeVideoInfo(aEntries);
++    video.sample_info_count = aCount;
++    return video;
++  };
++  auto plainHEVC = [] {
++    Mp4parseTrackVideoSampleInfo si{};
++    si.codec_type = MP4PARSE_CODEC_HEVC;
++    si.image_width = 1920;
++    si.image_height = 1080;
++    return si;
++  };
++
++  // One entry: judged as that entry.
++  {
++    Mp4parseTrackVideoSampleInfo entries[] = {
++        MakeDolbyVisionSampleInfo(5, 0, true)};
++    EXPECT_FALSE(MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(
++        track(entries, 1)));
++  }
++  {
++    Mp4parseTrackVideoSampleInfo entries[] = {plainHEVC()};
++    EXPECT_FALSE(MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(
++        track(entries, 1)));
++  }
++  // Entries that agree.
++  {
++    Mp4parseTrackVideoSampleInfo entries[] = {plainHEVC(), plainHEVC()};
++    EXPECT_FALSE(MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(
++        track(entries, 2)));
++  }
++  {
++    Mp4parseTrackVideoSampleInfo entries[] = {
++        MakeDolbyVisionSampleInfo(8, 1, true),
++        MakeDolbyVisionSampleInfo(8, 1, true)};
++    EXPECT_FALSE(MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(
++        track(entries, 2)));
++  }
++  // An hvc1 entry first and a Profile 5 dvh1 entry second: the decoder chosen
++  // for the first must never see the second.
++  {
++    Mp4parseTrackVideoSampleInfo entries[] = {
++        plainHEVC(), MakeDolbyVisionSampleInfo(5, 0, true)};
++    auto video = track(entries, 2);
++    EXPECT_TRUE(MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(video));
++    auto ti = MakeTrackInfo();
++    MP4VideoInfo info;
++    EXPECT_EQ(NS_ERROR_DOM_MEDIA_METADATA_ERR,
++              info.Update(&ti, &video).Code());
++  }
++  // Profile 8 then Profile 5.
++  {
++    Mp4parseTrackVideoSampleInfo entries[] = {
++        MakeDolbyVisionSampleInfo(8, 1, true),
++        MakeDolbyVisionSampleInfo(5, 0, true)};
++    EXPECT_TRUE(MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(
++        track(entries, 2)));
++  }
++  // Entries that all have a displayable base may differ: an hvc1 entry and a
++  // Profile 8 entry play as in stock Firefox, either order.
++  {
++    Mp4parseTrackVideoSampleInfo entries[] = {
++        plainHEVC(), MakeDolbyVisionSampleInfo(8, 1, true)};
++    EXPECT_FALSE(MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(
++        track(entries, 2)));
++  }
++  {
++    Mp4parseTrackVideoSampleInfo entries[] = {
++        MakeDolbyVisionSampleInfo(8, 1, true), plainHEVC()};
++    EXPECT_FALSE(MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(
++        track(entries, 2)));
++  }
++  // A declined entry anywhere declines the track.
++  {
++    Mp4parseTrackVideoSampleInfo entries[] = {
++        plainHEVC(), MakeDolbyVisionSampleInfo(7, 6, true)};
++    EXPECT_TRUE(MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(
++        track(entries, 2)));
++  }
++}
+--- a/dom/media/ipc/RemoteDecoderModule.cpp
++++ b/dom/media/ipc/RemoteDecoderModule.cpp
+@@ -155,6 +155,11 @@ RemoteDecoderModule::DolbyVisionSupportKnown() const {
+   return RemoteMediaManagerChild::EnsureCodecSupportFor(mLocation);
+ }
+ 
++bool RemoteDecoderModule::MapsDolbyVisionWithoutBase(
++    const DolbyVisionConfig& aConfig) const {
++  return mLocation == RemoteMediaIn::RddProcess;
++}
++
+ RefPtr<RemoteDecoderModule::CreateDecoderPromise>
+ RemoteDecoderModule::AsyncCreateDecoder(const CreateDecoderParams& aParams) {
+   if (aParams.mConfig.IsAudio()) {
 --- a/dom/media/ipc/RemoteDecoderModule.h
 +++ b/dom/media/ipc/RemoteDecoderModule.h
-@@ -35,6 +35,12 @@ class RemoteDecoderModule : public PlatformDecoderModule {
+@@ -35,6 +35,11 @@ class RemoteDecoderModule : public PlatformDecoderModule {
    media::MediaCodecsSupported DolbyVisionSupport() const override;
    // Resolves once the remote process has reported its codec support.
    RefPtr<GenericNonExclusivePromise> DolbyVisionSupportKnown() const override;
-+  // The remote process's PDMFactory applies the same rule to the module that
-+  // would decode there, which then maps the stream or declines it.
++  // True for the RDD process only, the one process that maps Dolby Vision;
++  // its PDMFactory applies the same rule to the module that would decode
++  // there, which then maps the stream or declines it.
 +  bool MapsDolbyVisionWithoutBase(
-+      const DolbyVisionConfig& aConfig) const override {
-+    return true;
-+  }
++      const DolbyVisionConfig& aConfig) const override;
  
    RefPtr<CreateDecoderPromise> AsyncCreateDecoder(
        const CreateDecoderParams& aParams) override;
@@ -188,7 +423,7 @@ Forwarded: not-needed
      info(`${codec}: ${JSON.stringify(a)}`);
 --- a/dom/media/mp4/DecoderData.cpp
 +++ b/dom/media/mp4/DecoderData.cpp
-@@ -299,6 +299,41 @@ bool MP4AudioInfo::IsValid() const {
+@@ -299,6 +299,133 @@ bool MP4AudioInfo::IsValid() const {
            mExtendedProfile > 0);
  }
  
@@ -227,20 +462,133 @@ Forwarded: not-needed
 +         dv.dv_bl_signal_compatibility_id == 0 && dv.dv_md_compression == 0;
 +}
 +
++// The Dolby Vision configuration a track of sample entry aInfo carries to
++// the decoder: an HEVC entry's record for Profile 8 with a displayable base
++// layer or a well-formed Profile 5 track, and Nothing() otherwise (no record,
++// or a base layer presented without it).
++static Maybe<DolbyVisionConfig> DolbyVisionConfigOf(
++    const Mp4parseTrackVideoSampleInfo& aInfo) {
++  if (aInfo.codec_type != MP4PARSE_CODEC_HEVC ||
++      !aInfo.has_dolby_vision_config) {
++    return Nothing();
++  }
++  const auto& dv = aInfo.dolby_vision_config;
++  if (!HasDisplayableDolbyVisionBaseLayer(dv) &&
++      !IsMappedOnlyDolbyVisionProfile5(aInfo)) {
++    return Nothing();
++  }
++  DolbyVisionConfig config;
++  config.mVersionMajor = dv.dv_version_major;
++  config.mVersionMinor = dv.dv_version_minor;
++  config.mProfile = dv.dv_profile;
++  config.mLevel = dv.dv_level;
++  config.mRpuPresent = dv.rpu_present_flag;
++  config.mElPresent = dv.el_present_flag;
++  config.mBlPresent = dv.bl_present_flag;
++  config.mBlSignalCompatibilityId = dv.dv_bl_signal_compatibility_id;
++  config.mMdCompression = dv.dv_md_compression;
++  config.mRawRecord.AppendElements(dv.raw_config.data, dv.raw_config.length);
++  return Some(std::move(config));
++}
++
++/* static */
++bool MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(
++    const Mp4parseTrackVideoInfo& aVideo) {
++  if (aVideo.sample_info_count == 0) {
++    return false;
++  }
++  for (uint32_t i = 0; i < aVideo.sample_info_count; i++) {
++    if (IsDeclinedDolbyVisionTrack(aVideo.sample_info[i])) {
++      return true;
++    }
++  }
++  // The track is configured from its first sample entry. An entry whose
++  // pictures may be shown only mapped (no displayable base layer: Profile 5)
++  // must not reach a decoder chosen for a differently configured entry (an
++  // hvc1 entry followed by a Profile 5 dvh1 entry, say), so such a track is
++  // accepted only when every entry carries the same configuration. Entries
++  // that all have a displayable base (plain HEVC and Profile 8) may differ:
++  // a picture without a matching record is shown as its base, as in stock
++  // Firefox. Configurations are compared by their decoded fields, not by the
++  // raw record's bytes (reserved bits may differ).
++  auto sameFields = [](const Maybe<DolbyVisionConfig>& aA,
++                       const Maybe<DolbyVisionConfig>& aB) {
++    if (aA.isSome() != aB.isSome()) {
++      return false;
++    }
++    if (aA.isNothing()) {
++      return true;
++    }
++    return aA->mVersionMajor == aB->mVersionMajor &&
++           aA->mVersionMinor == aB->mVersionMinor &&
++           aA->mProfile == aB->mProfile && aA->mLevel == aB->mLevel &&
++           aA->mRpuPresent == aB->mRpuPresent &&
++           aA->mElPresent == aB->mElPresent &&
++           aA->mBlPresent == aB->mBlPresent &&
++           aA->mBlSignalCompatibilityId == aB->mBlSignalCompatibilityId &&
++           aA->mMdCompression == aB->mMdCompression;
++  };
++  bool anyWithoutBase = false;
++  for (uint32_t i = 0; i < aVideo.sample_info_count; i++) {
++    const Maybe<DolbyVisionConfig> config =
++        DolbyVisionConfigOf(aVideo.sample_info[i]);
++    if (config && !config->HasDisplayableBaseLayer()) {
++      anyWithoutBase = true;
++    }
++  }
++  if (!anyWithoutBase) {
++    return false;
++  }
++  const Maybe<DolbyVisionConfig> first =
++      DolbyVisionConfigOf(aVideo.sample_info[0]);
++  for (uint32_t i = 1; i < aVideo.sample_info_count; i++) {
++    if (!sameFields(DolbyVisionConfigOf(aVideo.sample_info[i]), first)) {
++      MOZ_LOG_FMT(gMP4MetadataLog, LogLevel::Warning,
++                  "Declining a video track whose sample entries 0 and {} "
++                  "carry different Dolby Vision configurations, one without "
++                  "a displayable base layer",
++                  i);
++      return true;
++    }
++  }
++  return false;
++}
++
  MediaResult MP4VideoInfo::Update(const Mp4parseTrackInfo* track,
                                   const Mp4parseTrackVideoInfo* video) {
    auto rv = VerifyAudioOrVideoInfoAndRecordTelemetry(video);
-@@ -413,7 +448,8 @@ MediaResult MP4VideoInfo::Update(const Mp4parseTrackInfo* track,
+@@ -406,27 +533,15 @@ MediaResult MP4VideoInfo::Update(const Mp4parseTrackInfo* track,
+     }
+     mHDRMetadata = Some(hdr);
+   }
+-  if (IsDeclinedDolbyVisionTrack(si)) {
++  if (IsDeclinedDolbyVisionVideoTrack(*video)) {
+     return MediaResult(
+         NS_ERROR_DOM_MEDIA_METADATA_ERR,
+         RESULT_DETAIL("Dolby Vision track without a displayable base layer"));
    }
    if (codecType == MP4PARSE_CODEC_HEVC && si.has_dolby_vision_config) {
      const auto& dv = si.dolby_vision_config;
 -    if (HasDisplayableDolbyVisionBaseLayer(dv)) {
-+    if (HasDisplayableDolbyVisionBaseLayer(dv) ||
-+        IsMappedOnlyDolbyVisionProfile5(si)) {
-       DolbyVisionConfig config;
-       config.mVersionMajor = dv.dv_version_major;
-       config.mVersionMinor = dv.dv_version_minor;
-@@ -437,24 +473,6 @@ MediaResult MP4VideoInfo::Update(const Mp4parseTrackInfo* track,
+-      DolbyVisionConfig config;
+-      config.mVersionMajor = dv.dv_version_major;
+-      config.mVersionMinor = dv.dv_version_minor;
+-      config.mProfile = dv.dv_profile;
+-      config.mLevel = dv.dv_level;
+-      config.mRpuPresent = dv.rpu_present_flag;
+-      config.mElPresent = dv.el_present_flag;
+-      config.mBlPresent = dv.bl_present_flag;
+-      config.mBlSignalCompatibilityId = dv.dv_bl_signal_compatibility_id;
+-      config.mMdCompression = dv.dv_md_compression;
+-      config.mRawRecord.AppendElements(dv.raw_config.data,
+-                                       dv.raw_config.length);
+-      mDolbyVisionConfig = Some(std::move(config));
++    if (Maybe<DolbyVisionConfig> config = DolbyVisionConfigOf(si)) {
++      mDolbyVisionConfig = std::move(config);
+     } else {
+       LOG("Dolby Vision profile {} with compatibility id {}: presenting the "
+           "HEVC base layer only",
+@@ -437,24 +552,6 @@ MediaResult MP4VideoInfo::Update(const Mp4parseTrackInfo* track,
    return NS_OK;
  }
  
@@ -265,7 +613,7 @@ Forwarded: not-needed
  /* static */
  bool MP4VideoInfo::IsDeclinedDolbyVisionTrack(
      const Mp4parseTrackVideoSampleInfo& aInfo) {
-@@ -471,12 +489,15 @@ bool MP4VideoInfo::IsDeclinedDolbyVisionTrack(
+@@ -471,12 +568,15 @@ bool MP4VideoInfo::IsDeclinedDolbyVisionTrack(
      return false;
    }
    const auto& dv = aInfo.dolby_vision_config;
@@ -287,7 +635,7 @@ Forwarded: not-needed
                  "Declining Dolby Vision profile {} track with compatibility id "
 --- a/dom/media/mp4/DecoderData.h
 +++ b/dom/media/mp4/DecoderData.h
-@@ -68,8 +68,10 @@ class MP4VideoInfo : public mozilla::VideoInfo {
+@@ -68,12 +68,21 @@ class MP4VideoInfo : public mozilla::VideoInfo {
    virtual bool IsValid() const override;
  
    // True for a Dolby Vision HEVC track that must not be presented as ordinary
@@ -300,6 +648,37 @@ Forwarded: not-needed
    // MP4Metadata skips such a track like an unrecognised codec, which is how
    // dvh1/dvhe tracks were handled before they were parsed. Logs the reason.
    static bool IsDeclinedDolbyVisionTrack(
+       const Mp4parseTrackVideoSampleInfo& aInfo);
++
++  // The same for a whole video track: true when any of its sample entries is
++  // declined, or when its entries would give the decoder different Dolby
++  // Vision configurations (or one of them none). A single-entry track is
++  // judged exactly as IsDeclinedDolbyVisionTrack() judges its entry.
++  static bool IsDeclinedDolbyVisionVideoTrack(
++      const Mp4parseTrackVideoInfo& aVideo);
+ };
+ 
+ }  // namespace mozilla
+--- a/dom/media/mp4/MP4Metadata.cpp
++++ b/dom/media/mp4/MP4Metadata.cpp
+@@ -203,7 +203,7 @@ MP4Metadata::ResultAndTrackCount MP4Metadata::GetNumberTracks(
+       // We assume the codec of the first sample info is representative of the
+       // whole track and skip it if we don't recognize the codec.
+       if (video.sample_info[0].codec_type == MP4PARSE_CODEC_UNKNOWN ||
+-          MP4VideoInfo::IsDeclinedDolbyVisionTrack(video.sample_info[0])) {
++          MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(video)) {
+         continue;
+       }
+     } else {
+@@ -252,7 +252,7 @@ Maybe<uint32_t> MP4Metadata::TrackTypeToGlobalTrackIndex(
+         auto rv = mp4parse_get_track_video_info(mParser.get(), i, &video);
+         skip = rv != MP4PARSE_STATUS_OK || video.sample_info_count == 0 ||
+                video.sample_info[0].codec_type == MP4PARSE_CODEC_UNKNOWN ||
+-               MP4VideoInfo::IsDeclinedDolbyVisionTrack(video.sample_info[0]);
++               MP4VideoInfo::IsDeclinedDolbyVisionVideoTrack(video);
+       }
+       if (skip) {
+         continue;
 --- a/dom/media/platforms/MediaCodecsSupport.h
 +++ b/dom/media/platforms/MediaCodecsSupport.h
 @@ -99,9 +99,11 @@ inline constexpr MediaCodecsSupported kMediaCodecsDolbyVisionMask = {
@@ -319,7 +698,7 @@ Forwarded: not-needed
  inline constexpr MediaCodecsSupported kMediaCodecsEncodeMask = {
 --- a/dom/media/platforms/PDMFactory.cpp
 +++ b/dom/media/platforms/PDMFactory.cpp
-@@ -347,12 +347,44 @@ RefPtr<PlatformDecoderModule::CreateDecoderPromise> PDMFactory::CreateDecoder(
+@@ -347,12 +347,61 @@ RefPtr<PlatformDecoderModule::CreateDecoderPromise> PDMFactory::CreateDecoder(
                        CreateDecoderParams::EncryptedCustomIdent::True);
  
    if (isEncrypted) {
@@ -338,17 +717,34 @@ Forwarded: not-needed
  }
  
 +/* static */
-+bool PDMFactory::DeclinesDolbyVisionWithoutBase(
-+    const PlatformDecoderModule& aModule, const TrackInfo& aConfig) {
++const DolbyVisionConfig* PDMFactory::DolbyVisionConfigWithoutBase(
++    const TrackInfo& aConfig) {
 +  const VideoInfo* video = aConfig.GetAsVideoInfo();
 +  if (!video || !video->mDolbyVisionConfig ||
 +      video->mDolbyVisionConfig->HasDisplayableBaseLayer()) {
-+    return false;
++    return nullptr;
 +  }
-+  // The base layer of this stream (Profile 5) is not a picture to show, so
++  return video->mDolbyVisionConfig.ptr();
++}
++
++/* static */
++bool PDMFactory::DeclinesDolbyVisionWithoutBase(
++    const TrackInfo& aConfig,
++    const std::function<bool(const DolbyVisionConfig&)>& aModuleMaps) {
++  // The base layer of such a stream (Profile 5) is not a picture to show, so
 +  // only a module that maps it, or forwards it to a process that applies
 +  // this same rule, may decode it.
-+  return !aModule.MapsDolbyVisionWithoutBase(*video->mDolbyVisionConfig);
++  const DolbyVisionConfig* dolbyVision = DolbyVisionConfigWithoutBase(aConfig);
++  return dolbyVision && !aModuleMaps(*dolbyVision);
++}
++
++/* static */
++bool PDMFactory::DeclinesDolbyVisionWithoutBase(
++    const PlatformDecoderModule& aModule, const TrackInfo& aConfig) {
++  return DeclinesDolbyVisionWithoutBase(
++      aConfig, [&aModule](const DolbyVisionConfig& aDolbyVision) {
++        return aModule.MapsDolbyVisionWithoutBase(aDolbyVision);
++      });
 +}
 +
 +/* static */
@@ -364,7 +760,7 @@ Forwarded: not-needed
  RefPtr<PlatformDecoderModule::CreateDecoderPromise>
  PDMFactory::CheckAndMaybeCreateDecoder(CreateDecoderParamsForAsync&& aParams,
                                         uint32_t aIndex,
-@@ -360,7 +392,8 @@ PDMFactory::CheckAndMaybeCreateDecoder(CreateDecoderParamsForAsync&& aParams,
+@@ -360,7 +409,8 @@ PDMFactory::CheckAndMaybeCreateDecoder(CreateDecoderParamsForAsync&& aParams,
    uint32_t i = aIndex;
    auto params = SupportDecoderParams(aParams);
    for (; i < mCurrentPDMs.Length(); i++) {
@@ -374,7 +770,7 @@ Forwarded: not-needed
        continue;
      }
      RefPtr<PlatformDecoderModule::CreateDecoderPromise> p =
-@@ -490,7 +523,7 @@ DecodeSupportSet PDMFactory::Supports(
+@@ -490,7 +540,7 @@ DecodeSupportSet PDMFactory::Supports(
      const SupportDecoderParams& aParams,
      DecoderDoctorDiagnostics* aDiagnostics) const {
    if (mEMEPDM) {
@@ -383,7 +779,7 @@ Forwarded: not-needed
    }
  
    RefPtr<PlatformDecoderModule> current =
-@@ -501,7 +534,7 @@ DecodeSupportSet PDMFactory::Supports(
+@@ -501,7 +551,7 @@ DecodeSupportSet PDMFactory::Supports(
    }
  
    // We have a PDM - check for + return SW/HW support info
@@ -392,7 +788,16 @@ Forwarded: not-needed
  }
  
  already_AddRefed<PlatformDecoderModule> PDMFactory::GetDolbyVisionModule()
-@@ -538,7 +571,7 @@ RefPtr<PDMSupportsDecoderPromise> PDMFactory::SupportsAsync(
+@@ -533,12 +583,16 @@ RefPtr<GenericNonExclusivePromise> PDMFactory::DolbyVisionSupportKnown() const {
+ RefPtr<PDMSupportsDecoderPromise> PDMFactory::SupportsAsync(
+     const SupportDecoderParams& aParams) const {
+   if (mEMEPDM) {
++    if (DeclinesDolbyVisionWithoutBase(*mEMEPDM, aParams.mConfig)) {
++      return PDMSupportsDecoderPromise::CreateAndResolve(DecodeSupportSet{},
++                                                         __func__);
++    }
+     return mEMEPDM->SupportsAsync(aParams);
+   }
  
    nsTArray<RefPtr<PDMSupportsDecoderPromise>> promises(mCurrentPDMs.Length());
    for (const auto& m : mCurrentPDMs) {
@@ -401,7 +806,7 @@ Forwarded: not-needed
        promises.AppendElement(m->SupportsAsync(aParams));
      }
    }
-@@ -931,7 +964,7 @@ already_AddRefed<PlatformDecoderModule> PDMFactory::GetDecoderModule(
+@@ -931,7 +985,7 @@ already_AddRefed<PlatformDecoderModule> PDMFactory::GetDecoderModule(
  
    RefPtr<PlatformDecoderModule> pdm;
    for (const auto& current : mCurrentPDMs) {
@@ -412,16 +817,40 @@ Forwarded: not-needed
      }
 --- a/dom/media/platforms/PDMFactory.h
 +++ b/dom/media/platforms/PDMFactory.h
-@@ -124,6 +124,19 @@ class PDMFactory final {
+@@ -5,6 +5,8 @@
+ #if !defined(PDMFactory_h_)
+ #  define PDMFactory_h_
+ 
++#  include <functional>
++
+ #  include "DecoderDoctorDiagnostics.h"
+ #  include "MediaCodecsSupport.h"
+ #  include "PlatformDecoderModule.h"
+@@ -103,6 +105,19 @@ class PDMFactory final {
+   // process's report; for asynchronous callers (mediaCapabilities).
+   static RefPtr<GenericNonExclusivePromise> EnsureDolbyVisionSupportKnown();
+ 
++  // The one rule for a Dolby Vision stream without a displayable base layer
++  // (Profile 5), as a pure function: aConfig's Dolby Vision configuration
++  // when it has no displayable base layer, or null; and whether a module
++  // whose answer for such a configuration is aModuleMaps
++  // (PlatformDecoderModule::MapsDolbyVisionWithoutBase()) must decline
++  // aConfig. Every support query and decoder creation in PDMFactory goes
++  // through it, so no module shows such a stream's base layer.
++  static const DolbyVisionConfig* DolbyVisionConfigWithoutBase(
++      const TrackInfo& aConfig);
++  static bool DeclinesDolbyVisionWithoutBase(
++      const TrackInfo& aConfig,
++      const std::function<bool(const DolbyVisionConfig&)>& aModuleMaps);
++
+   // For GTests
+   class MOZ_RAII AutoForcePDM {
+    public:
+@@ -124,6 +139,14 @@ class PDMFactory final {
    // The module that would decode an HEVC Main 10 stream, or null.
    already_AddRefed<PlatformDecoderModule> GetDolbyVisionModule() const;
  
-+  // The one rule for a Dolby Vision stream without a displayable base layer
-+  // (Profile 5): true when aConfig is such a stream and aModule neither maps
-+  // it nor forwards it to a process that applies this rule
-+  // (PlatformDecoderModule::MapsDolbyVisionWithoutBase()). Every support
-+  // query and decoder creation here goes through it, so no module shows
-+  // such a stream's base layer.
++  // DeclinesDolbyVisionWithoutBase() with aModule's own answer.
 +  static bool DeclinesDolbyVisionWithoutBase(
 +      const PlatformDecoderModule& aModule, const TrackInfo& aConfig);
 +  // aModule.Supports(), but empty when DeclinesDolbyVisionWithoutBase().
@@ -453,6 +882,43 @@ Forwarded: not-needed
   protected:
    PlatformDecoderModule() = default;
    virtual ~PlatformDecoderModule() = default;
+--- a/dom/media/platforms/ffmpeg/DolbyVisionMapper.cpp
++++ b/dom/media/platforms/ffmpeg/DolbyVisionMapper.cpp
+@@ -345,11 +345,18 @@ uint64_t DolbyVisionMapper::DMABufRenderNode() {
+ 
+ /* static */
+ bool DolbyVisionMapper::HasNoBaseFallback(const DolbyVisionConfig& aConfig) {
++  // Firefox's own rule (DolbyVisionConfig::HasDisplayableBaseLayer(), which
++  // PDMFactory::DeclinesDolbyVisionWithoutBase() also applies) always holds:
++  // a stream whose base layer it does not call displayable never shows it,
++  // whatever the core answers. The core can only add streams to this set.
++  if (!aConfig.HasDisplayableBaseLayer()) {
++    return true;
++  }
+   if (const DolbyVisionCore* core = LoadDolbyVisionCore()) {
+     const rog_dovi_stream_config config = DolbyVisionCoreConfig(aConfig);
+     return core->mNoBaseFallback(&config) != 0;
+   }
+-  return aConfig.mProfile == 5;
++  return false;
+ }
+ 
+ /* static */
+--- a/dom/media/platforms/ffmpeg/DolbyVisionMapper.h
++++ b/dom/media/platforms/ffmpeg/DolbyVisionMapper.h
+@@ -62,9 +62,9 @@ class DolbyVisionMapper final {
+   static uint64_t DMABufRenderNode();
+ 
+   // True when a stream of aConfig has no ordinary base picture (Profile 5).
+-  // The mapping core answers when it is installed. Without it, the stream's
+-  // own profile is the only fact available and Profile 5 is taken to have no
+-  // base, so its base layer is never shown.
++  // Always true when !aConfig.HasDisplayableBaseLayer(), Firefox's own rule;
++  // otherwise the mapping core answers when it is installed, and without it
++  // the base is displayable.
+   static bool HasNoBaseFallback(const DolbyVisionConfig& aConfig);
+ 
+   // The profiles the core maps on DMABufRenderNode() (bit n for Profile n),
 --- a/dom/media/platforms/ffmpeg/FFmpegDecoderModule.h
 +++ b/dom/media/platforms/ffmpeg/FFmpegDecoderModule.h
 @@ -338,7 +338,7 @@ class FFmpegDecoderModule : public PlatformDecoderModule {
