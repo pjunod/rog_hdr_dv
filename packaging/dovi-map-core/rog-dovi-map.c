@@ -886,7 +886,11 @@ static pl_tex allocate_output (rog_dovi_mapper *s, struct rog_dovi_output *out,
     s->gbm_fd = open (path, O_RDWR | O_CLOEXEC);
     if (s->gbm_fd < 0) return NULL;
     s->gbm = gbm_create_device (s->gbm_fd);
-    if (!s->gbm) return NULL;
+    if (!s->gbm) {
+      close (s->gbm_fd);
+      s->gbm_fd = -1;
+      return NULL;
+    }
   }
   uint64_t chosen[64];
   uint32_t n = 0;
