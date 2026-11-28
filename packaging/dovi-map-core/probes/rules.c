@@ -342,6 +342,46 @@ static void dmabuf_bounds_rules (void)
       "a node that is not a /dev/dri render node is refused");
 }
 
+/* A DMABuf picture is imported whole: a record whose visible picture does
+ * not start at the origin is unqualified, so Profile 8 declines and Profile 5
+ * fails, both before the core needs a GPU. */
+static void dmabuf_geometry_rules (void)
+{
+  require (dmabuf_geometry_ok (&(struct rog_dovi_geometry) {4, 4, 0, 0, 4, 4}), "DMABuf geometry at the origin");
+  require (!dmabuf_geometry_ok (&(struct rog_dovi_geometry) {6, 4, 2, 0, 4, 4}), "DMABuf geometry with an x origin");
+  require (!dmabuf_geometry_ok (&(struct rog_dovi_geometry) {4, 6, 0, 2, 4, 4}), "DMABuf geometry with a y origin");
+  size_t size = 0;
+  AVDOVIMetadata *m = valid_metadata (&size);
+  int fd = memfd_create ("rog-dovi-map-geometry", MFD_CLOEXEC);
+  require (m && fd >= 0 && !ftruncate (fd, 48), "memfd and record");
+  static const uint8_t rpu[8] = {0x19, 1, 2, 3, 4, 5, 6, 7};
+  struct rog_dovi_dmabuf in = {.struct_size = sizeof (in), .width = 4, .height = 4,
+      .drm_fourcc = DRM_FORMAT_P010, .num_planes = 2, .planes = {{fd, 0, 8}, {fd, 32, 8}}};
+  for (int profile = 5; profile <= 8; profile += 3) {
+    struct rog_dovi_picture record = {.struct_size = sizeof (record),
+        .libavutil_version = LIBAVUTIL_VERSION_INT, .rpu = rpu, .rpu_size = sizeof (rpu),
+        .metadata = m, .metadata_size = size, .has_config = 1,
+        .config = config ((uint8_t) profile, profile == 5 ? 0 : 1, 0), .profile = (uint32_t) profile,
+        .width = 4, .height = 4, .has_geometry = 1, .geometry = {4, 6, 0, 2, 4, 4}};
+    struct rog_dovi_output out = {.struct_size = sizeof (out), .kind = ROG_DOVI_OUTPUT_HOST,
+        .width = 4, .height = 4, .host_format = ROG_DOVI_FORMAT_RGBA, .acquire = count_acquire};
+    rog_dovi_mapper *mapper = rog_dovi_mapper_new (NULL);
+    const char *error = NULL;
+    acquired = 0;
+    int r = rog_dovi_map_dmabuf (mapper, &in, NULL, &record, ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB,
+        NULL, &out, 0, &error);
+    if (profile == 5)
+      require (r == -1 && rog_dovi_map_last_failure (mapper) == ROG_DOVI_FAILURE_CONTENT && error &&
+          !acquired && !mapper->vk, "Profile 5 DMABuf picture off the origin fails");
+    else
+      require (r == 0 && (rog_dovi_map_last_decline (mapper) & ROG_DOVI_DECLINE_UNQUALIFIED) &&
+          !acquired && !mapper->vk, "Profile 8 DMABuf picture off the origin is unqualified");
+    rog_dovi_mapper_free (mapper);
+  }
+  if (fd >= 0) close (fd);
+  av_free (m);
+}
+
 static void decline_names (void)
 {
   for (uint32_t bit = 1; bit <= ROG_DOVI_DECLINE_CROSS_DEVICE; bit <<= 1) {
@@ -362,6 +402,7 @@ int main (void)
   baseline_rules ();
   lifetime_rules ();
   dmabuf_bounds_rules ();
+  dmabuf_geometry_rules ();
   decline_names ();
   printf ("{\"checks\": %u, \"failures\": %u}\n", checks, failures);
   return failures != 0;

@@ -947,6 +947,13 @@ struct source {
   const struct rog_dovi_dmabuf *dmabuf;     /* DMABuf route */
 };
 
+/* A DMABuf picture is imported whole and the ABI has no crop origin for it,
+ * so its record's visible picture must start at the buffer's origin. */
+static bool dmabuf_geometry_ok (const struct rog_dovi_geometry *geometry)
+{
+  return geometry->x == 0 && geometry->y == 0;
+}
+
 static int render_destination (rog_dovi_mapper *s, const struct source *in,
     const struct rog_dovi_planes *fel_planes, const struct rog_dovi_picture *record,
     const struct rog_dovi_target *t, struct rog_dovi_output *output, bool sdr,
@@ -1017,7 +1024,8 @@ static int render_destination (rog_dovi_mapper *s, const struct source *in,
           !(p->crop_width & ((1u << desc->log2_chroma_w) - 1)) &&
           !(p->crop_height & ((1u << desc->log2_chroma_h) - 1));
     } else if (geometry_ok) {
-      geometry_ok = storage_width == width && storage_height == height;
+      geometry_ok = storage_width == width && storage_height == height &&
+          (!d || dmabuf_geometry_ok (geometry));
     }
     uint32_t profile = record->profile;
     const struct rog_dovi_stream_config *config = configuration;

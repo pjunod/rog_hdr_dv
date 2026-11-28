@@ -134,8 +134,10 @@ struct rog_dovi_planes {
 
 /* A picture in DMABuf memory: DRM_FORMAT_NV12 or DRM_FORMAT_P010, two planes
  * (luma, interleaved chroma), one modifier. width/height are the visible
- * size; plane offsets and pitches may describe a larger allocation. The core
- * never takes ownership of the fds. */
+ * size; plane offsets and pitches may describe a larger allocation. The
+ * picture is imported whole and has no crop origin, so a record whose
+ * geometry has a nonzero x or y is unqualified (ROG_DOVI_DECLINE_UNQUALIFIED;
+ * a Profile 5 picture fails). The core never takes ownership of the fds. */
 struct rog_dovi_dmabuf_plane { int32_t fd; uint32_t offset, pitch; };
 struct rog_dovi_dmabuf {
   uint32_t struct_size, width, height, drm_fourcc;
