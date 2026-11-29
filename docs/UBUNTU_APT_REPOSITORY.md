@@ -19,7 +19,7 @@ The Forgejo registry sections below document the prior publication and
 recovery workflow. Leave its source retired on the migrated ROG unless
 restoring it from the saved rollback configuration.
 
-## Current update contract (November 20)
+## Interim Forgejo update contract (November 20)
 
 The November 18 WebKit replacement exposed a coverage gap: the automatic
 builder below covered only Mutter/libdisplay-info. Browser and video builds
@@ -129,7 +129,10 @@ series, raise `REVISION` and run:
 scripts/check_repository.py --lock-ubuntu-series   # refuses until REVISION is raised
 ```
 
-## Installing on a machine
+## Previous Forgejo client setup
+
+These commands enroll a client in the interim Forgejo registry. Keep that
+source disabled on the migrated ROG except during a deliberate rollback.
 
 **November 2:** the ROG already has nativehdr13 from this repository, including
 both libdisplay-info architectures; do not reinstall it to finish paperwork.
@@ -194,7 +197,11 @@ after the next login.
 
 ## Rollback
 
-The registry deliberately deletes superseded versions; it is **not** a
+For managed packages on the migrated ROG, use the retained signed Aptly
+snapshot and verified archive set. See the
+[central publisher](PACKAGE_DELIVERY.md#releases-are-snapshots).
+
+The earlier Forgejo registry deliberately deletes superseded versions; it is **not** a
 rollback archive. Retain all installed packages from both source families,
 not just `mutter` and `libmutter-51-0`: exact-version GIR, development and test
 companions may also be installed. If libdisplay-info3 is installed as amd64

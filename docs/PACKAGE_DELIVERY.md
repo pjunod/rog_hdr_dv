@@ -192,16 +192,10 @@ directories and group read on the files.
 Anonymous requests get 401. An authenticated fetch of `dists/stonking/InRelease`
 returns the signed release with `Origin: rog-hdr`.
 
-Publishing runs as the `aptly` account:
-
-```bash
-sudo runuser -u aptly -- env HOME=/srv/aptly GNUPGHOME=/srv/aptly/.gnupg \
-  aptly repo add rog-stonking <debs…>
-# then: aptly snapshot create <name> from repo rog-stonking
-#       aptly publish switch -gpg-key=<fingerprint> stonking <name>
-```
-
-The phase 2 publisher (below) wraps these steps.
+Run managed releases through [the central publisher](#publishing), using
+the active signed snapshot as the base. The publisher checks packages,
+serializes publication with a lock, verifies uploaded hashes, and switches
+the signed snapshot after staging completes.
 
 ## Manifest and publisher (phase 2, November 27)
 
@@ -369,7 +363,7 @@ publisher enforces it, not the offline check.
 - **ABI-named sources.** `libplacebo-rog1-360`, `libplacebo-rog387` and the two `librog-dv-provider` libraries are each their own source, named after the binary. Each ABI is therefore a separate entry, and a new ABI needs a manifest entry before it can be published. Old ABI names are never removed automatically; retiring one is a manifest change plus an explicit `aptly repo remove`.
 - **Versioned names accumulate.** The same applies to `libmutter-51-0` when Mutter moves to 52, and to kernels.
 - **`+depfix` repacks** give binaries versions that differ from their source's (`binary_versions`). They retire as phase 4 rebuilds each source.
-- **NetworkManager.** On the ROG, Ubuntu's `1.58.1-1ubuntu3.1` is already the apt candidate over our `+rogsleep1` for `libnm0` and `network-manager-tui`.
+- **NetworkManager.** Before cutover, Ubuntu proposed `1.58.1-1ubuntu3.1` over `+rogsleep1` for parts of the family. The signed baseline selects the installed versions. The newer Ubuntu base still needs a reviewed rebase.
 
 ## Decisions
 
