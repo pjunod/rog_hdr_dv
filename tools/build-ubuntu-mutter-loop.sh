@@ -11,14 +11,15 @@
 #                    series, in name order (the change under development)
 # Environment: IMAGE (default ubuntu:stonking, the ROG's release),
 #   RUNTIME (podman or docker; default whichever exists), JOBS (container CPU
-#   limit, default 6). The container gets 8 GiB of memory and no swap, and is
-#   not privileged; it needs no daemon socket and runs no nested builder.
+#   limit, default 6), NETWORK (container network, default bridge). The
+#   container gets 8 GiB of memory and no swap, and is not privileged; it
+#   needs no daemon socket and runs no nested builder.
 #
 # Steps, each logged to WORK/logs/: reconstruct ubuntu-libdisplay-info and
 # ubuntu-mutter with tools/reconstruct.py (tree hashes checked against
-# sources.json), apply EXTRA_PATCH_DIR, install the build dependencies from
-# debian/control inside the container, build libdisplay-info and Mutter with
-# -Dwerror=true (tools/build-upstream.sh), then run the frame-clock and KMS
+# sources.json), apply EXTRA_PATCH_DIR, package and install the pinned
+# libdisplay-info, install Mutter's build dependencies inside the container,
+# build libdisplay-info and Mutter with -Dwerror=true (tools/build-upstream.sh), then run the frame-clock and KMS
 # update tests. WORK/logs/result.json records each step's outcome.
 set -eu
 [ $# -ge 2 ] || { sed -n '2,20p' "$0"; exit 2; }
@@ -56,7 +57,14 @@ if [ -d /extra ] && ls /extra/*.patch > /dev/null 2>&1; then
   step extra-patches sh -c 'for p in $(ls /extra/*.patch | sort); do git -C /work/src/ubuntu-mutter am --keep-cr "$p" || exit 1; done' || finish 1
   git -C /work/src/ubuntu-mutter log --oneline -n 20 > logs/mutter-head.txt
 fi
-step build-deps sh -c 'cd /work/src/ubuntu-mutter && mk-build-deps -i -r -t "apt-get -y --no-install-recommends" debian/control && cd /work/src/ubuntu-libdisplay-info && mk-build-deps -i -r -t "apt-get -y --no-install-recommends" debian/control' || finish 1
+# The patched Mutter build-depends on the pinned HDR libdisplay-info
+# (0.3.0-1ubuntu1~hdr8 or later), which the public archive lacks, so that
+# library is packaged from its reconstructed tree and installed first.
+MKDEPS='mk-build-deps -i -r -t "apt-get -y --no-install-recommends" debian/control'
+step ldi-build-deps sh -c "cd /work/src/ubuntu-libdisplay-info && $MKDEPS" || finish 1
+step ldi-package sh -c 'cd /work/src/ubuntu-libdisplay-info && DEB_BUILD_OPTIONS="nocheck parallel=$JOBS" dpkg-buildpackage -b -uc -us' || finish 1
+step ldi-install sh -c 'cd /work/src && ls *.deb > /work/logs/ldi-debs.txt && sha256sum *.deb >> /work/logs/ldi-debs.txt && apt-get install -y --no-install-recommends $(ls ./*.deb | grep -v -- -dbgsym_)' || finish 1
+step build-deps sh -c "cd /work/src/ubuntu-mutter && $MKDEPS" || finish 1
 step build sh /repo/tools/build-upstream.sh /work/src/ubuntu-libdisplay-info /work/src/ubuntu-mutter /work/build || { cp build/*.log logs/ 2>/dev/null; finish 1; }
 cp build/*.log logs/ 2>/dev/null
 step test-list meson test -C build/mutter --list
@@ -70,8 +78,8 @@ mount_extra=""
 [ -n "$extra" ] && mount_extra="-v $extra:/extra:ro"
 rc=0
 # shellcheck disable=SC2086
-$RUNTIME run --rm --network=host --cpus="$JOBS" --memory=8g --memory-swap=8g \
-  -v "$repo:/repo:ro" -v "$work:/work" $mount_extra \
+$RUNTIME run --rm --network="${NETWORK:-bridge}" --cpus="$JOBS" --memory=8g --memory-swap=8g \
+  -e JOBS="$JOBS" -v "$repo:/repo:ro" -v "$work:/work" $mount_extra \
   "$IMAGE" sh /work/inner.sh || rc=$?
 cat "$work/logs/result.json" 2>/dev/null
 echo "build-ubuntu-mutter-loop: exit $rc, logs in $work/logs"
