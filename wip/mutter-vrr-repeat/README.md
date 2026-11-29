@@ -17,7 +17,21 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
    - Repeats send no frame feedback.
    - New content without a target, a mode set, VRR off and CRTC teardown all cancel pending repeats.
 
-## Status (2026-11-29)
+## Review (2026-11-29)
+
+An independent adversarial review found these, and the patches here contain the fixes:
+
+- **Blocking.** A failed repeat could orphan a deferred content update and stall the output.
+- **Repeat spacing.** A repeat landing within one refresh of the next content could delay that content.
+- **Use-after-free.** The device-enumeration error path could read a freed CRTC.
+- **Brittle interval estimate.** One dropped frame disabled repeats for four frames. There was no upper bound on T, so a slow caret got 32 flips. The estimate is now a median with single-outlier rejection, and repeats are off below 16 Hz.
+- **Minor.**
+  - A missing deadline timer is now logged.
+  - A repeat now carries a 1×1 damage clip.
+
+The atomic-subclass check in the generic impl-device remains a layering note for upstream review. The review found the buffer references, the feedback attribution, the cancellation paths and the arithmetic sound, and found fixed-refresh and windowed paths unchanged. The status below is for the pre-review series. The revised series has not been compiled yet.
+
+## Status (2026-11-29, before review fixes)
 
 - **[measured, compiler]** The series built in the container loop `tools/build-ubuntu-mutter-loop.sh`, run by the fleet operator on a non-Raft build host.
   - Repository commit `55b31f44`; image `ubuntu:stonking`, digest `ed2128ea…`.

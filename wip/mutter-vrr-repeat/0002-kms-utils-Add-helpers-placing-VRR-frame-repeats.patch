@@ -1,4 +1,4 @@
-From ef46567a79ca83fb1dfc2fb41d82e7db50c9e5cf Mon Sep 17 00:00:00 2001
+From aa1649805385f4a2b2dcea60184c39839a054c7f Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:09:33 -0500
 Subject: [PATCH 2/5] kms/utils: Add helpers placing VRR frame repeats
@@ -13,27 +13,35 @@ presentation time of the content update. A flip whose successor is already
 due is skipped, so a late dispatch never posts two flips in quick
 succession, and nothing is posted once the next content update is due.
 
-Add a second helper deciding whether a repeat is posted while an update
-is pending. An update without a target presentation time goes first. An
-update targeting a later presentation time, e.g. through
-wp_commit_timing_v1, stays pending while repeats aimed before its target
-are posted; repeats aimed at or after its target are not.
+Add a second helper deciding whether a repeat is posted. An update
+pending without a target presentation time goes first. Otherwise the next
+content update is due at the pending update's target, e.g. from
+wp_commit_timing_v1, or at the expected time of the next content update.
+A repeat is only posted if it leaves that content update the panel's
+shortest refresh interval plus the flip evasion, so it never delays it.
+
+Add a third helper estimating the content interval from measured
+intervals: the mean of the intervals within the panel's maximum refresh
+interval of their median, ignoring a single outlier such as a dropped
+frame. There is no estimate with more than one outlier, or for content
+slower than three times the maximum refresh interval (below 16 Hz on a
+48 Hz panel), which is not video or film but e.g. a blinking cursor.
 
 This is presentation scheduling derived from the content interval and
 hardware presentation times; it neither waits for nor retries anything.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- src/backends/native/meta-kms-utils.c |  97 ++++++++++++++++++
- src/backends/native/meta-kms-utils.h |  16 +++
- src/tests/kms-utils-unit-tests.c     | 148 +++++++++++++++++++++++++++
- 3 files changed, 261 insertions(+)
+ src/backends/native/meta-kms-utils.c | 194 ++++++++++++++++++++++++
+ src/backends/native/meta-kms-utils.h |  24 +++
+ src/tests/kms-utils-unit-tests.c     | 217 +++++++++++++++++++++++++++
+ 3 files changed, 435 insertions(+)
 
 diff --git a/src/backends/native/meta-kms-utils.c b/src/backends/native/meta-kms-utils.c
-index 5213002..733f6dd 100644
+index 5213002..01c6a42 100644
 --- a/src/backends/native/meta-kms-utils.c
 +++ b/src/backends/native/meta-kms-utils.c
-@@ -130,4 +130,101 @@ meta_calculate_vrr_frame_repeat (int64_t  content_interval_us,
+@@ -130,4 +130,198 @@ meta_calculate_vrr_frame_repeat (int64_t  content_interval_us,
    return (int) n_flips;
  }
  
@@ -110,33 +118,130 @@ index 5213002..733f6dd 100644
 + * @has_pending_update: whether an update is waiting to be posted
 + * @pending_target_presentation_us: target presentation time of the pending
 + *   update, or 0 if it has none
-+ * @repeat_presentation_us: expected presentation time of the next repeat
++ * @expected_content_presentation_us: when the next content update is
++ *   expected, i.e. the presentation time of the content on screen plus the
++ *   content interval
++ * @repeat_presentation_us: expected presentation time of the repeat
++ * @min_refresh_interval_us: shortest refresh interval of the panel
++ * @evasion_us: time a flip needs from commit until it can be scanned out
 + *
-+ * Decides whether the next repeat of the content on screen is posted while
-+ * an update is pending. An update without a target presentation time is
-+ * posted as soon as possible and goes first. An update targeting a later
-+ * presentation time, e.g. through wp_commit_timing_v1, stays pending while
-+ * the repeats aimed before its target are posted.
++ * Decides whether a repeat of the content on screen is posted. An update
++ * without a target presentation time is posted as soon as possible and goes
++ * first. Otherwise the next content update is due at the target of the
++ * pending update, e.g. from wp_commit_timing_v1, or, with nothing pending,
++ * at @expected_content_presentation_us.
++ *
++ * After a flip, the panel accepts the next one only once its shortest
++ * refresh interval has passed, and that flip has to be committed its evasion
++ * ahead. A repeat is hence only posted if it leaves the next content update
++ * that much time, so that it never delays it.
 + *
 + * Returns: whether to post the repeat
 + */
 +gboolean
 +meta_should_post_vrr_repeat (gboolean has_pending_update,
 +                             int64_t  pending_target_presentation_us,
-+                             int64_t  repeat_presentation_us)
++                             int64_t  expected_content_presentation_us,
++                             int64_t  repeat_presentation_us,
++                             int64_t  min_refresh_interval_us,
++                             int64_t  evasion_us)
 +{
-+  if (!has_pending_update)
-+    return TRUE;
++  int64_t next_content_presentation_us;
 +
-+  if (!pending_target_presentation_us)
++  if (has_pending_update && !pending_target_presentation_us)
 +    return FALSE;
 +
-+  return repeat_presentation_us < pending_target_presentation_us;
++  if (has_pending_update)
++    next_content_presentation_us = pending_target_presentation_us;
++  else
++    next_content_presentation_us = expected_content_presentation_us;
++
++  return (repeat_presentation_us +
++          MAX (min_refresh_interval_us, 0) +
++          MAX (evasion_us, 0) <=
++          next_content_presentation_us);
++}
++
++#define MAX_CONTENT_INTERVAL_SAMPLES 16
++
++/**
++ * meta_estimate_vrr_content_interval:
++ * @intervals_us: (array length=n_intervals): recent intervals between
++ *   content updates, in any order
++ * @n_intervals: number of intervals, at least 3 and at most 16
++ * @max_refresh_interval_us: longest interval the panel holds a frame for
++ *
++ * Estimates the content interval for frame repeats from measured intervals.
++ * Intervals that differ from their median by more than
++ * @max_refresh_interval_us are outliers, e.g. after a dropped or late
++ * update; a single one is ignored. The estimate is the mean of the others,
++ * which evens out the quantization of presentation times.
++ *
++ * Content slower than three times @max_refresh_interval_us, i.e. below
++ * 16 Hz with a 48 Hz minimum refresh rate, is not video or film but e.g. a
++ * blinking cursor, and gets no estimate.
++ *
++ * Returns: the content interval, or 0 when there is none: too few intervals,
++ *   more than one outlier, or content too slow
++ */
++int64_t
++meta_estimate_vrr_content_interval (const int64_t *intervals_us,
++                                    int            n_intervals,
++                                    int64_t        max_refresh_interval_us)
++{
++  int64_t sorted_us[MAX_CONTENT_INTERVAL_SAMPLES];
++  int64_t median_us;
++  int64_t sum_us = 0;
++  int n_inliers = 0;
++  int i;
++
++  if (n_intervals < 3 ||
++      n_intervals > MAX_CONTENT_INTERVAL_SAMPLES ||
++      max_refresh_interval_us <= 0)
++    return 0;
++
++  for (i = 0; i < n_intervals; i++)
++    {
++      int j = i;
++
++      if (intervals_us[i] <= 0)
++        return 0;
++
++      while (j > 0 && sorted_us[j - 1] > intervals_us[i])
++        {
++          sorted_us[j] = sorted_us[j - 1];
++          j--;
++        }
++      sorted_us[j] = intervals_us[i];
++    }
++
++  if (n_intervals % 2)
++    median_us = sorted_us[n_intervals / 2];
++  else
++    median_us = (sorted_us[n_intervals / 2 - 1] +
++                 sorted_us[n_intervals / 2]) / 2;
++
++  for (i = 0; i < n_intervals; i++)
++    {
++      if (ABS (sorted_us[i] - median_us) > max_refresh_interval_us)
++        continue;
++
++      sum_us += sorted_us[i];
++      n_inliers++;
++    }
++
++  if (n_inliers < n_intervals - 1)
++    return 0;
++
++  if (sum_us / n_inliers > 3 * max_refresh_interval_us)
++    return 0;
++
++  return sum_us / n_inliers;
 +}
 +
  
 diff --git a/src/backends/native/meta-kms-utils.h b/src/backends/native/meta-kms-utils.h
-index b354590..dbeab29 100644
+index b354590..8993d91 100644
 --- a/src/backends/native/meta-kms-utils.h
 +++ b/src/backends/native/meta-kms-utils.h
 @@ -17,6 +17,7 @@
@@ -147,7 +252,7 @@ index b354590..dbeab29 100644
  #include <stddef.h>
  #include <stdint.h>
  #include <xf86drmMode.h>
-@@ -35,3 +36,18 @@ int meta_calculate_vrr_frame_repeat (int64_t  content_interval_us,
+@@ -35,3 +36,26 @@ int meta_calculate_vrr_frame_repeat (int64_t  content_interval_us,
                                       int64_t  min_refresh_interval_us,
                                       int64_t  margin_us,
                                       int64_t *out_flip_interval_us);
@@ -165,12 +270,20 @@ index b354590..dbeab29 100644
 +META_EXPORT_TEST
 +gboolean meta_should_post_vrr_repeat (gboolean has_pending_update,
 +                                      int64_t  pending_target_presentation_us,
-+                                      int64_t  repeat_presentation_us);
++                                      int64_t  expected_content_presentation_us,
++                                      int64_t  repeat_presentation_us,
++                                      int64_t  min_refresh_interval_us,
++                                      int64_t  evasion_us);
++
++META_EXPORT_TEST
++int64_t meta_estimate_vrr_content_interval (const int64_t *intervals_us,
++                                            int            n_intervals,
++                                            int64_t        max_refresh_interval_us);
 diff --git a/src/tests/kms-utils-unit-tests.c b/src/tests/kms-utils-unit-tests.c
-index f275c96..db6c74b 100644
+index f275c96..dc3edbf 100644
 --- a/src/tests/kms-utils-unit-tests.c
 +++ b/src/tests/kms-utils-unit-tests.c
-@@ -380,6 +380,148 @@ meta_test_kms_vrr_frame_repeat_limits (void)
+@@ -380,6 +380,215 @@ meta_test_kms_vrr_frame_repeat_limits (void)
      }
  }
  
@@ -278,6 +391,12 @@ index f275c96..db6c74b 100644
 +                   VRR_REPEAT_CONTENT_INTERVAL_US / 3 + 1);
 +}
 +
++/* The next content update is expected at 1041708 µs. A repeat must leave it
++ * the shortest refresh interval plus the flip evasion, 4166 + 1500 µs.
++ */
++#define VRR_REPEAT_EXPECTED_CONTENT_US \
++  (VRR_REPEAT_ANCHOR_US + VRR_REPEAT_CONTENT_INTERVAL_US)
++
 +typedef struct
 +{
 +  const char *name;
@@ -289,11 +408,17 @@ index f275c96..db6c74b 100644
 +
 +static const VrrRepeatPendingTestCase vrr_repeat_pending_test_cases[] = {
 +  { "nothing pending", FALSE, 0, 1013902, TRUE },
++  { "nothing pending, last repeat", FALSE, 0, 1027805, TRUE },
++  { "nothing pending, at the limit", FALSE, 0, 1036042, TRUE },
++  { "nothing pending, past the limit", FALSE, 0, 1036043, FALSE },
 +  { "pending without target", TRUE, 0, 1013902, FALSE },
 +  { "pending targeted after repeat", TRUE, 1041708, 1013902, TRUE },
 +  { "pending targeted after last repeat", TRUE, 1041708, 1027805, TRUE },
++  { "pending targeted at the limit", TRUE, 1033471, 1027805, TRUE },
++  { "pending targeted past the limit", TRUE, 1033470, 1027805, FALSE },
 +  { "pending targeted at repeat", TRUE, 1027805, 1027805, FALSE },
 +  { "pending targeted before repeat", TRUE, 1020000, 1027805, FALSE },
++  { "pending targeted after expected content", TRUE, 1050000, 1040000, TRUE },
 +};
 +
 +static void
@@ -310,16 +435,71 @@ index f275c96..db6c74b 100644
 +
 +      g_assert_cmpint (meta_should_post_vrr_repeat (test_case->has_pending_update,
 +                                                    test_case->pending_target_presentation_us,
-+                                                    test_case->repeat_presentation_us),
++                                                    VRR_REPEAT_EXPECTED_CONTENT_US,
++                                                    test_case->repeat_presentation_us,
++                                                    VRR_MIN_REFRESH_INTERVAL_US,
++                                                    VRR_REPEAT_EVASION_US),
 +                       ==,
 +                       test_case->expected_post);
 +    }
 +}
 +
++typedef struct
++{
++  const char *name;
++  int64_t intervals_us[4];
++  int64_t expected_interval_us;
++} VrrContentIntervalTestCase;
++
++static const VrrContentIntervalTestCase vrr_content_interval_test_cases[] = {
++  { "steady 24 Hz", { 41708, 41708, 41709, 41708 }, 41708 },
++  { "collision quantized 23.976 Hz", { 37600, 45816, 37600, 45816 }, 41708 },
++  { "one dropped frame", { 41708, 83417, 41708, 41709 }, 41708 },
++  { "two dropped frames", { 41708, 83417, 83417, 41709 }, 0 },
++  { "jitter", { 31708, 51708, 41708, 36708 }, 40458 },
++  { "33/50 alternation", { 33333, 50000, 33333, 50000 }, 41666 },
++  { "slow caret", { 600000, 600000, 600000, 600000 }, 0 },
++  { "16 Hz", { 62499, 62499, 62499, 62499 }, 62499 },
++  { "below 16 Hz", { 62500, 62500, 62500, 62500 }, 0 },
++  { "unknown interval", { 41708, 0, 41708, 41708 }, 0 },
++};
++
++static void
++meta_test_kms_vrr_content_interval (void)
++{
++  size_t index;
++
++  for (index = 0; index < G_N_ELEMENTS (vrr_content_interval_test_cases); index++)
++    {
++      const VrrContentIntervalTestCase *test_case =
++        vrr_content_interval_test_cases + index;
++
++      g_test_message ("%s", test_case->name);
++
++      g_assert_cmpint (meta_estimate_vrr_content_interval (test_case->intervals_us,
++                                                           4,
++                                                           VRR_MAX_REFRESH_INTERVAL_US),
++                       ==,
++                       test_case->expected_interval_us);
++    }
++
++  /* Too few intervals, or no maximum refresh interval */
++  g_assert_cmpint (meta_estimate_vrr_content_interval (vrr_content_interval_test_cases[0].intervals_us,
++                                                       2,
++                                                       VRR_MAX_REFRESH_INTERVAL_US),
++                   ==,
++                   0);
++  g_assert_cmpint (meta_estimate_vrr_content_interval (vrr_content_interval_test_cases[0].intervals_us,
++                                                       4,
++                                                       0),
++                   ==,
++                   0);
++}
++
  static void
  init_kms_utils_tests (void)
  {
-@@ -393,6 +535,12 @@ init_kms_utils_tests (void)
+@@ -393,6 +602,14 @@ init_kms_utils_tests (void)
                     meta_test_kms_vrr_frame_repeat_rates);
    g_test_add_func ("/backends/native/kms/vrr-frame-repeat/limits",
                     meta_test_kms_vrr_frame_repeat_limits);
@@ -329,6 +509,8 @@ index f275c96..db6c74b 100644
 +                   meta_test_kms_vrr_repeat_deadline_even);
 +  g_test_add_func ("/backends/native/kms/vrr-repeat-deadline/pending",
 +                   meta_test_kms_vrr_repeat_pending);
++  g_test_add_func ("/backends/native/kms/vrr-content-interval",
++                   meta_test_kms_vrr_content_interval);
  }
  
  int
