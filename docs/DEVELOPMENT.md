@@ -270,7 +270,8 @@ stages the library into its own prefix and compiles with warnings as errors.
 Ubuntu Mutter series on a host with rootless podman or docker. It works in a
 throwaway container of the target release, so nothing is installed on the host.
 It reconstructs both Ubuntu trees, applies optional development patches, builds
-with warnings as errors and runs the frame-clock and KMS update tests. A fleet
+with warnings as errors and runs the kms-utils and frame-clock tests (and
+records the vkms-only kms-update test). A fleet
 operator can run it where agents have no login. Its result is in `WORK/logs/`.
 `tools/package-ubuntu-offline.py` constructs an unprivileged, source-tree-bound
 Ubuntu package set using the exact supplied library packages, with no APT or
