@@ -1,8 +1,12 @@
 #!/bin/sh
 # Flip-trace phase: every player, 24000-1001/24/25/30 fps, fullscreen and
 # windowed, 45 s each. It can run unattended with the session unlocked; only
-# h3-pointer-fs-24 needs a person moving the pointer and runs with ATTENDED=1. Run on the ROG as the session user, from
-# the deployment directory (tools/, fixtures/, logs/, runs/) with sudo -n usable.
+# h3-pointer-fs-24 needs a person moving the pointer and runs with ATTENDED=1.
+# Run on the ROG as the session user, from the deployment directory
+# (tools/, fixtures/, logs/, runs/) with sudo -n usable.
+# After the H3 runs, fullscreen-only discriminators h7-wlshm-fs-R and
+# h7-dmabuf-fs-R (mpv wlshm and dmabuf-wayland outputs) separate compositor,
+# client-GPU and evasion causes of arm jitter in the trace.
 # The CRC phase is window-crc.sh and runs after this one.
 cd "$(dirname "$0")/.."
 SECS=45
@@ -23,7 +27,9 @@ for r in $RATES; do
     for p in plurxargs gtkvideo showtime webkit; do LABELS="$LABELS $p-$m-$r"; done
   done
 done
-LABELS="h3-osd-fs-24$LABELS"
+H7=""
+for r in $RATES; do H7="$H7 h7-wlshm-fs-$r h7-dmabuf-fs-$r"; done
+LABELS="h3-osd-fs-24$H7$LABELS"
 [ "${ATTENDED:-0}" = 1 ] && LABELS="h3-osd-fs-24 h3-pointer-fs-24${LABELS#h3-osd-fs-24}"
 N=0; for l in $LABELS; do N=$((N + 1)); done
 echo "window-1b: $N runs of ${SECS} s, ETA about $(( N * (SECS + 15) / 60 )) min"
@@ -50,7 +56,7 @@ snapshot logs/window-1b-start.json || echo "warning: the starting snapshot faile
 
 run() { # LABEL ARGV...  (mpv runs sample counters; fullscreen runs check VRR engaged)
   label=$1
-  case $label in plurxargs-*|h3-*) MPV_IPC=1 ;; *) MPV_IPC=0 ;; esac
+  case $label in plurxargs-*|h3-*|h7-*) MPV_IPC=1 ;; *) MPV_IPC=0 ;; esac
   case $label in *-fs-*) EXPECT_VRR=1 ;; *) EXPECT_VRR=0 ;; esac
   export MPV_IPC EXPECT_VRR
   sh "$RUN_ONE" "$@"
@@ -72,6 +78,12 @@ if [ "${ATTENDED:-0}" = 1 ]; then
 else
   echo "skipped h3-pointer-fs-24: needs a person to move the pointer (set ATTENDED=1)"
 fi
+
+for r in $RATES; do
+  f=$F/cadence-hdr10-$r-1920x1080-660s.mp4
+  run h7-wlshm-fs-$r $SECS mpv --no-config --fs --no-terminal --vo=wlshm --hwdec=no --length=$SECS "$f"
+  run h7-dmabuf-fs-$r $SECS mpv --no-config --fs --no-terminal --vo=dmabuf-wayland --hwdec=vaapi --length=$SECS "$f"
+done
 
 for r in $RATES; do
   f=$F/cadence-hdr10-$r-1920x1080-660s.mp4

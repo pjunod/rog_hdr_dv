@@ -124,6 +124,51 @@ class Receipt(unittest.TestCase):
             self.assertEqual(out["host_load"]["samples"], 2)
             self.assertEqual(out["host_load"]["cpu_some"], {"mean": 2.5, "max": 4.0})
 
+    def test_kms_fields_are_kept_and_printed(self):
+        import contextlib
+        import io
+        kms = {"verdict": "even", "frames": 10, "expected_frames": 10.0,
+               "atomic_ioctl": {"main": "KMS thread", "calls": {"KMS thread": 9},
+                                "interval_ms": {"count": 8, "mean": 20.0, "stdev": 1.25, "max": 30.0}},
+               "ioctl_to_arm_ms": {"count": 9, "mean": 3.0, "stdev": 0.5, "p50": 3.0, "p95": 4.5, "max": 5.0},
+               "pipe_update_ms": {"evasion": {"count": 9, "mean": 1.0, "stdev": 0.1, "max": 2.5},
+                                  "ioctl_to_start": None}}
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "runs"
+            runs.mkdir()
+            self.make_run(runs, "h7-wlshm-fs-24")
+            saved = sr.cadence.analyze, sr.wayland.report
+            sr.cadence.analyze = lambda *a, **k: dict(kms)
+            sr.wayland.report = lambda *a, **k: {"verdict": "even"}
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out):
+                    sr.main(["x", str(runs), str(Path(tmp) / "out.json")])
+            finally:
+                sr.cadence.analyze, sr.wayland.report = saved
+            flips = json.loads((Path(tmp) / "out.json").read_text())["runs"][0]["flips"]
+            self.assertEqual(flips["ioctl_to_arm_ms"]["p95"], 4.5)
+            self.assertEqual(flips["pipe_update_ms"]["evasion"]["max"], 2.5)
+            self.assertIn("ioctl sd=1.25 ioctl\u2192arm p95=4.5 evasion max=2.5", out.getvalue())
+
+    def test_line_shows_none_without_kms_events(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "runs"
+            runs.mkdir()
+            self.make_run(runs, "showtime-fs-30")
+            saved = sr.cadence.analyze, sr.wayland.report
+            sr.cadence.analyze = lambda *a, **k: {"verdict": "even", "atomic_ioctl": None}
+            sr.wayland.report = lambda *a, **k: {"verdict": "even"}
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out):
+                    sr.main(["x", str(runs), str(Path(tmp) / "out.json")])
+            finally:
+                sr.cadence.analyze, sr.wayland.report = saved
+            self.assertIn("ioctl sd=None ioctl\u2192arm p95=None evasion max=None", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

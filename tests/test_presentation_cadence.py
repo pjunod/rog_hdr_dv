@@ -5,6 +5,7 @@ import json
 from fractions import Fraction
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools/cadence/presentation_cadence.py"
@@ -404,6 +405,155 @@ class DeliveredFlipTests(unittest.TestCase):
         report = cadence.analyze(vb + arms, Fraction(24), skip_s=0)
         self.assertEqual(report["flip_source"], "vblank-latched")
         self.assertIn("VRR", report["flip_source_note"])
+
+
+IOCTL = ("      {comm}-{pid}  [003] ..... {t:.6f}: sys_ioctl(fd: 0000000e, cmd: {cmd}, "
+         "arg: 7ffd12345678)")
+ENTER_IOCTL = ("      {comm}-{pid}  [003] ..... {t:.6f}: sys_enter_ioctl: fd: 0x0000000e, "
+               "cmd: 0xc03864bc, arg: 0x7ffd12345678")
+UPDATE = ("kworker/u94:1-881 [018] d.... {t:.6f}: {name}: dev 0000:00:02.0, pipe {p}, "
+          "frame={f}, scanline=1700, min=1580, max=1600")
+
+
+class KmsEvents(unittest.TestCase):
+    """Atomic ioctls and pipe-update markers around the plane arms."""
+
+    def trace(self, ioctl_gaps=None, with_updates=True, with_ioctls=True):
+        out = []
+        for k in range(60):
+            t = 1000 + k * 0.02 + (ioctl_gaps[k % len(ioctl_gaps)] if ioctl_gaps else 0)
+            if with_ioctls:
+                out.append(IOCTL.format(comm="KMS thread", pid=1234, t=t, cmd="c03864bc"))
+                out.append(IOCTL.format(comm="other", pid=77, t=t + 0.001, cmd="c03864bc"))
+                out.append(IOCTL.format(comm="KMS thread", pid=1234, t=t + 0.002, cmd="c0286405"))
+            if with_updates:
+                out.append(UPDATE.format(t=t + 0.003, name="intel_pipe_update_start", p="A", f=k))
+                out.append(UPDATE.format(t=t + 0.005, name="intel_pipe_update_vblank_evaded",
+                                         p="A", f=k + 1))
+                out.append(UPDATE.format(t=t + 0.003, name="intel_pipe_update_start", p="B", f=k))
+            out.append(ARM.format(t=t + 0.006, p="A", plane="plane 1A", f=k))
+        return sorted(out, key=lambda line: float(line.split(": ")[0].split()[-1]))
+
+    def test_ioctl_lines_parse_in_both_forms(self):
+        lines = [IOCTL.format(comm="KMS thread", pid=1234, t=33101.098, cmd="c03864bc"),
+                 ENTER_IOCTL.format(comm="KMS thread", pid=1234, t=33101.118),
+                 IOCTL.format(comm="KMS thread", pid=1234, t=33101.2, cmd="c0286405")]
+        ioctls, _, _ = cadence.parse_trace_kms(lines)
+        self.assertEqual(ioctls, [(33101.098, "KMS thread"), (33101.118, "KMS thread")])
+
+    def test_update_markers_filtered_by_pipe(self):
+        lines = [UPDATE.format(t=5.0, name="intel_pipe_update_start", p="A", f=1),
+                 UPDATE.format(t=5.1, name="intel_pipe_update_start", p="B", f=1),
+                 UPDATE.format(t=5.2, name="intel_pipe_update_vblank_evaded", p="A", f=2)]
+        _, starts, evaded = cadence.parse_trace_kms(lines)
+        self.assertEqual((starts, evaded), ([5.0], [5.2]))
+
+    def test_ioctl_interval_stats_group_by_comm(self):
+        report = cadence.analyze(self.trace(), Fraction(50), skip_s=0)
+        ioctl = report["atomic_ioctl"]
+        self.assertEqual(ioctl["calls"], {"KMS thread": 47, "other": 47})
+        self.assertEqual(ioctl["main"], "KMS thread")   # ties break by name
+        self.assertAlmostEqual(ioctl["interval_ms"]["mean"], 20.0, places=2)
+        self.assertAlmostEqual(ioctl["interval_ms"]["stdev"], 0.0, places=2)
+        self.assertGreater(ioctl["interval_ms"]["count"], 20)
+
+    def test_main_comm_is_the_one_with_most_calls(self):
+        lines = self.trace() + [IOCTL.format(comm="other", pid=77, t=1000.5 + k / 1000, cmd="c03864bc")
+                                for k in range(5)]
+        self.assertEqual(cadence.analyze(lines, Fraction(50), skip_s=0)["atomic_ioctl"]["main"], "other")
+
+    def test_ioctl_to_arm_latency(self):
+        report = cadence.analyze(self.trace(), Fraction(50), skip_s=0)
+        latency = report["ioctl_to_arm_ms"]
+        self.assertAlmostEqual(latency["mean"], 6.0, places=2)
+        self.assertAlmostEqual(latency["p50"], 6.0, places=2)
+        self.assertAlmostEqual(latency["p95"], 6.0, places=2)
+        self.assertAlmostEqual(latency["max"], 6.0, places=2)
+
+    def test_ioctl_older_than_fifty_ms_is_skipped(self):
+        lines = [IOCTL.format(comm="KMS thread", pid=1, t=1000.0, cmd="c03864bc")]
+        lines += [ARM.format(t=1000.0 + 0.1 + k * 0.02, p="A", plane="plane 1A", f=k) for k in range(30)]
+        self.assertIsNone(cadence.analyze(lines, Fraction(50), skip_s=0)["ioctl_to_arm_ms"])
+
+    def test_evasion_wait_and_ioctl_to_start(self):
+        update = cadence.analyze(self.trace(), Fraction(50), skip_s=0)["pipe_update_ms"]
+        self.assertEqual(update["evasion"]["count"], update["ioctl_to_start"]["count"])
+        self.assertAlmostEqual(update["evasion"]["mean"], 2.0, places=2)
+        self.assertAlmostEqual(update["evasion"]["max"], 2.0, places=2)
+        self.assertAlmostEqual(update["ioctl_to_start"]["mean"], 3.0, places=2)
+
+    def test_evasion_ignores_other_pipe_and_unmatched_start(self):
+        lines = self.trace(with_ioctls=False)
+        lines.append(UPDATE.format(t=1000.0, name="intel_pipe_update_vblank_evaded", p="B", f=0))
+        update = cadence.analyze(lines, Fraction(50), skip_s=0)["pipe_update_ms"]
+        self.assertAlmostEqual(update["evasion"]["max"], 2.0, places=2)
+        self.assertIsNone(update["ioctl_to_start"])
+
+    def test_absent_events_give_null_fields(self):
+        report = cadence.analyze(self.trace(with_updates=False, with_ioctls=False),
+                                 Fraction(50), skip_s=0)
+        for key in ("atomic_ioctl", "ioctl_to_arm_ms", "pipe_update_ms"):
+            self.assertIn(key, report)
+            self.assertIsNone(report[key])
+        self.assertIn("arm_interval_ms", report)
+
+    def test_arm_only_trace_keeps_its_fields(self):
+        report = cadence.analyze(flips([1000 + k / 24 for k in range(48)]), Fraction(24), skip_s=0)
+        self.assertEqual(report["verdict"], "even")
+        self.assertIsNone(report["atomic_ioctl"])
+
+
+class OptionalEvents(unittest.TestCase):
+    """capture enables optional events only where the kernel has them."""
+
+    def instance(self, root, present):
+        for event in present:
+            directory = Path(root) / "events" / event
+            directory.mkdir(parents=True)
+            (directory / "enable").write_text("")
+            (directory / "filter").write_text("")
+        return Path(root)
+
+    def test_all_present_enables_and_filters_the_ioctl(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.instance(tmp, cadence.OPTIONAL_EVENTS)
+            enabled, unavailable = cadence.enable_optional_events(root)
+            self.assertEqual((enabled, unavailable), (list(cadence.OPTIONAL_EVENTS), []))
+            ioctl = root / "events/syscalls/sys_enter_ioctl"
+            self.assertEqual((ioctl / "filter").read_text(), "cmd == 0xc03864bc")
+            self.assertEqual((ioctl / "enable").read_text(), "1")
+
+    def test_missing_directory_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            present = [e for e in cadence.OPTIONAL_EVENTS if e != "syscalls/sys_enter_ioctl"]
+            enabled, unavailable = cadence.enable_optional_events(self.instance(tmp, present))
+            self.assertEqual(enabled, present)
+            self.assertEqual(unavailable, ["syscalls/sys_enter_ioctl"])
+
+    def test_failed_enable_write_is_unavailable_and_clears_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.instance(tmp, cadence.OPTIONAL_EVENTS)
+            real = cadence.tracefs_write
+
+            def flaky(path, value):
+                if Path(path).name == "enable" and "sys_enter_ioctl" in str(path):
+                    raise OSError("denied")
+                real(path, value)
+            cadence.tracefs_write = flaky
+            try:
+                enabled, unavailable = cadence.enable_optional_events(root)
+            finally:
+                cadence.tracefs_write = real
+            self.assertEqual(unavailable, ["syscalls/sys_enter_ioctl"])
+            self.assertEqual((root / "events/syscalls/sys_enter_ioctl/filter").read_text(), "0")
+            self.assertNotIn("syscalls/sys_enter_ioctl", enabled)
+
+    def test_clear_event_filter_writes_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.instance(tmp, cadence.OPTIONAL_EVENTS)
+            cadence.enable_optional_events(root)
+            cadence.clear_event_filter(root, "syscalls/sys_enter_ioctl")
+            self.assertEqual((root / "events/syscalls/sys_enter_ioctl/filter").read_text(), "0")
 
 
 if __name__ == "__main__":

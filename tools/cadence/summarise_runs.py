@@ -32,7 +32,8 @@ cadence = load("presentation_cadence")
 wayland = load("parse_wayland_debug")
 KEEP = ("verdict", "reason", "frames", "expected_frames", "frame_deficit", "median_ms",
         "min_ms", "max_ms", "stdev_ms", "off_median", "long_holds", "irregular_every_s",
-        "refresh_histogram", "cursor_only_flips", "arm_interval_ms")
+        "refresh_histogram", "cursor_only_flips", "arm_interval_ms", "atomic_ioctl",
+        "ioctl_to_arm_ms", "pipe_update_ms")
 
 
 def rate_of(label):
@@ -149,9 +150,13 @@ def main(argv):
         f, c = r["flips"], r.get("client", {})
         commit = c.get("buffer_commit_interval_ms", {}).get("stdev")
         arm = f.get("arm_interval_ms", {}).get("stdev")
+        ioctl_sd = ((f.get("atomic_ioctl") or {}).get("interval_ms") or {}).get("stdev")
+        ioctl_arm_p95 = (f.get("ioctl_to_arm_ms") or {}).get("p95")
+        evasion_max = ((f.get("pipe_update_ms") or {}).get("evasion") or {}).get("max")
         print(f"{r['label']:26} vrr={r['vrr']['sequence']} n={f.get('frames')}/{f.get('expected_frames')} "
               f"flip med={f.get('median_ms')} sd={f.get('stdev_ms')} [{f.get('min_ms')}..{f.get('max_ms')}] "
-              f"| commit sd={commit} arm sd={arm} present sd={c.get('stdev_ms')} | pf_err={r['page_flip_errors']} "
+              f"| commit sd={commit} arm sd={arm} ioctl sd={ioctl_sd} ioctl→arm p95={ioctl_arm_p95} "
+              f"evasion max={evasion_max} present sd={c.get('stdev_ms')} | pf_err={r['page_flip_errors']} "
               f"played={r['playback_confirmed']} "
               f"valid={None if r['validity'] is None else r['validity'].get('valid')} "
               f"life={None if r['lifecycle'] is None else r['lifecycle']['verdict']} "

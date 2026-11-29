@@ -10,6 +10,7 @@ measurement can be compared with what the timing alone allows. Stdlib only.
 """
 
 import argparse
+import bisect
 from collections import Counter
 from fractions import Fraction
 import hashlib
@@ -36,10 +37,24 @@ EVENTS = (
     "drm/drm_vblank_event_queued",
     "drm/drm_vblank_event_delivered",
 )
+# Events that help separate compositor, client-GPU and evasion causes of arm
+# jitter. They are recorded when the kernel has them and never required.
+ATOMIC_IOCTL_CMD = "0xc03864bc"   # DRM_IOCTL_MODE_ATOMIC
+OPTIONAL_EVENTS = (
+    "i915/intel_pipe_update_start",
+    "i915/intel_pipe_update_vblank_evaded",
+    "i915/intel_pipe_update_end",
+    "syscalls/sys_enter_ioctl",
+)
+OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": f"cmd == {ATOMIC_IOCTL_CMD}"}
+IOCTL_EVENTS = ("sys_ioctl", "sys_enter_ioctl")
+IOCTL_CMD = re.compile(r"\bcmd: (?:0x)?c03864bc\b", re.I)
+IOCTL_MAX_GAP_MS = 50.0
 DEFAULT_TOLERANCE_MS = 0.75
+# The event name is followed by ":" (tracepoints) or "(" (syscall events).
 LINE = re.compile(
     r"^\s*(?P<task>.+?)-(?P<pid>\d+)\s+\[(?P<cpu>\d+)\]\s+(?:\S+\s+)?"
-    r"(?P<ts>\d+\.\d+):\s+(?P<event>\w+):\s+(?P<body>.*)$")
+    r"(?P<ts>\d+\.\d+):\s+(?P<event>\w+)(?::\s+|\()(?P<body>.*)$")
 PIPE = re.compile(r"\bpipe (?P<pipe>[A-Z])\b")
 FRAME = re.compile(r"\bframe=(?P<frame>\d+)")
 VBLANK = re.compile(r"crtc=(?P<crtc>\d+), seq=(?P<seq>\d+), time=(?P<time>-?\d+)")
@@ -165,6 +180,93 @@ def parse_trace_arms(lines, pipe="A"):
             if found and found["pipe"] == pipe:
                 arms.append((float(match["ts"]), plane["plane"].strip() if plane else "?"))
     return arms
+
+
+def parse_trace_kms(lines, pipe="A"):
+    """Atomic ioctls and pipe-update markers.
+
+    Returns (ioctls, starts, evaded): ioctls are (time, comm) of every atomic
+    ioctl entry on any task; starts and evaded are the times of
+    intel_pipe_update_start and intel_pipe_update_vblank_evaded on the pipe.
+    """
+    ioctls, starts, evaded = [], [], []
+    for line in lines:
+        match = LINE.match(line)
+        if not match:
+            continue
+        event, body = match["event"], match["body"]
+        if event in IOCTL_EVENTS:
+            if IOCTL_CMD.search(body):
+                ioctls.append((float(match["ts"]), match["task"]))
+        elif event in ("intel_pipe_update_start", "intel_pipe_update_vblank_evaded"):
+            found = PIPE.search(body)
+            if found and found["pipe"] == pipe:
+                (starts if event == "intel_pipe_update_start" else evaded).append(
+                    float(match["ts"]))
+    return sorted(ioctls), sorted(starts), sorted(evaded)
+
+
+def stat_block(values, percentiles=False):
+    """count, mean, stdev, max (and p50, p95) of a list of ms values; None if empty."""
+    if not values:
+        return None
+    block = {"count": len(values), "mean": round(statistics.fmean(values), 4),
+             "stdev": round(statistics.pstdev(values), 4)}
+    if percentiles:
+        ordered = sorted(values)
+        block["p50"] = round(statistics.median(ordered), 4)
+        block["p95"] = round(ordered[max(math.ceil(0.95 * len(ordered)) - 1, 0)], 4)
+    block["max"] = round(max(values), 4)
+    return block
+
+
+def last_before(times, when):
+    """Latest element of sorted TIMES at or before WHEN, else None."""
+    index = bisect.bisect_right(times, when)
+    return times[index - 1] if index else None
+
+
+def kms_statistics(ioctls, starts, evaded, arms, span=None):
+    """Atomic-ioctl cadence, ioctl-to-arm latency and evasion wait.
+
+    ARMS are the non-cursor arm times to attribute; SPAN is an optional
+    (begin, end) restricting the ioctls whose interval is counted. Absent
+    events give None fields.
+    """
+    report = {"atomic_ioctl": None, "ioctl_to_arm_ms": None, "pipe_update_ms": None}
+    main_times = []
+    counted = [i for i in ioctls if not span or span[0] <= i[0] <= span[1]]
+    if counted:
+        calls = Counter(comm for _, comm in counted)
+        main = max(sorted(calls), key=calls.get)
+        # Latency lookups use every ioctl of that task, also just before SPAN.
+        main_times = [when for when, comm in ioctls if comm == main]
+        in_span = [when for when, comm in counted if comm == main]
+        gaps = [1000 * (b - a) for a, b in zip(in_span, in_span[1:])]
+        report["atomic_ioctl"] = {"main": main, "calls": dict(sorted(calls.items())),
+                                  "interval_ms": stat_block(gaps)}
+    latency, to_start, waits = [], [], []
+    for arm in arms:
+        ioctl = last_before(main_times, arm)
+        if ioctl is not None and 1000 * (arm - ioctl) <= IOCTL_MAX_GAP_MS:
+            latency.append(1000 * (arm - ioctl))
+        begun = last_before(starts, arm)
+        if begun is None:
+            continue
+        # Evasion wait: the update's start to the vblank_evaded that follows
+        # it, before this arm. Matched in order on the pipe; the frame field
+        # can differ between the two events when evasion crosses a vblank.
+        done = last_before(evaded, arm)
+        if done is not None and done >= begun:
+            waits.append(1000 * (done - begun))
+        ioctl = last_before(main_times, begun)
+        if ioctl is not None and 1000 * (begun - ioctl) <= IOCTL_MAX_GAP_MS:
+            to_start.append(1000 * (begun - ioctl))
+    report["ioctl_to_arm_ms"] = stat_block(latency, percentiles=True)
+    if waits or to_start:
+        report["pipe_update_ms"] = {"evasion": stat_block(waits),
+                                    "ioctl_to_start": stat_block(to_start)}
+    return report
 
 
 def content_flips(flips, planes):
@@ -336,14 +438,17 @@ def analyze(lines, rate, pipe="A", skip_s=5.0, window_s=None,
     report["flip_source"] = flip_source
     if flip_source == "vblank-latched":
         report["flip_source_note"] = VRR_NOTE
-    arms = [when for when, name in parse_trace_arms(lines_cache) if "cursor" not in name] \
+    arms = [when for when, name in parse_trace_arms(lines_cache, pipe) if "cursor" not in name] \
         if lines_cache else []
+    span = None
     if len(arms) > 20:
         trim = arms[len(arms) // 10: -(len(arms) // 10)]
         gaps = [1000 * (b - a) for a, b in zip(trim, trim[1:])]
         report["arm_interval_ms"] = {"median": round(statistics.median(gaps), 4),
                                      "stdev": round(statistics.pstdev(gaps), 4),
                                      "min": round(min(gaps), 3), "max": round(max(gaps), 3)}
+        arms, span = trim, (trim[0], trim[-1])   # same window for the KMS statistics
+    report.update(kms_statistics(*parse_trace_kms(lines_cache, pipe), arms, span))
     report["crc_refreshes"] = len(crcs)
     if crcs:
         report["distinct_crcs"] = len({crc for _, _, crc in crcs})
@@ -629,6 +734,39 @@ def lifecycle_compare(before, after, journal_text=None):
     }
 
 
+def enable_optional_events(instance, optional=OPTIONAL_EVENTS):
+    """Enable each optional event that exists; return (enabled, unavailable).
+
+    A filter is written before its event is enabled. An event whose directory
+    is missing, or whose filter or enable write fails, is unavailable (a
+    filter already written for it is cleared again).
+    """
+    enabled, unavailable = [], []
+    for event in optional:
+        directory = Path(instance) / "events" / event
+        try:
+            if not directory.is_dir():
+                raise FileNotFoundError(directory)
+            if event in OPTIONAL_FILTERS:
+                tracefs_write(directory / "filter", OPTIONAL_FILTERS[event])
+            tracefs_write(directory / "enable", "1")
+        except OSError:
+            unavailable.append(event)
+            clear_event_filter(instance, event)
+            continue
+        enabled.append(event)
+    return enabled, unavailable
+
+
+def clear_event_filter(instance, event):
+    if event not in OPTIONAL_FILTERS:
+        return
+    try:
+        tracefs_write(Path(instance) / "events" / event / "filter", "0")
+    except OSError:
+        pass
+
+
 def capture(output, seconds, card=0, crc_crtc=None, buffer_kb=16384):
     """Record the events into OUTPUT/trace.txt; always remove the instance."""
     output = Path(output).resolve()
@@ -643,12 +781,16 @@ def capture(output, seconds, card=0, crc_crtc=None, buffer_kb=16384):
               "card": card, "crc_crtc": crc_crtc, "events": list(EVENTS),
               "before": display_snapshot(card)}
     crc_lines = []
+    optional_enabled = []
     instance.mkdir()
     try:
         tracefs_write(instance / "trace_clock", "mono")
         tracefs_write(instance / "buffer_size_kb", str(buffer_kb))
         for event in EVENTS:
             tracefs_write(instance / "events" / event / "enable", "1")
+        optional_enabled, unavailable = enable_optional_events(instance)
+        header["events"] = list(EVENTS) + optional_enabled
+        header["unavailable_events"] = unavailable
         crc_thread = None
         if crc_crtc is not None:
             data = DRI_DEBUGFS / str(card) / f"crtc-{crc_crtc}" / "crc" / "data"
@@ -700,11 +842,12 @@ def capture(output, seconds, card=0, crc_crtc=None, buffer_kb=16384):
         stop.set()
     finally:
         stop.set()
-        for event in EVENTS:
+        for event in list(EVENTS) + optional_enabled:
             try:
                 tracefs_write(instance / "events" / event / "enable", "0")
             except OSError:
                 pass
+            clear_event_filter(instance, event)
         instance.rmdir()
         header["after"] = display_snapshot(card)
         header["dropped_crc_reader_chunks"] = 0
