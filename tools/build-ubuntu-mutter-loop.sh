@@ -1,0 +1,76 @@
+#!/bin/sh
+# Bounded compiler loop for the Ubuntu Mutter series, run on a Linux host that
+# has rootless podman or docker. Nothing is installed on the host: the build
+# runs in a throwaway container of the target release, all output stays in
+# WORK, and the container is removed on exit.
+#
+# usage: build-ubuntu-mutter-loop.sh REPO_SNAPSHOT WORK [EXTRA_PATCH_DIR]
+#   REPO_SNAPSHOT    a checkout or export of this repository at a pinned commit
+#   WORK             a new, empty directory for sources, build and logs
+#   EXTRA_PATCH_DIR  optional git-format patches applied after the pinned
+#                    series, in name order (the change under development)
+# Environment: IMAGE (default ubuntu:stonking, the ROG's release),
+#   RUNTIME (podman or docker; default whichever exists), JOBS (default 6).
+#
+# Steps, each logged to WORK/logs/: reconstruct ubuntu-libdisplay-info and
+# ubuntu-mutter with tools/reconstruct.py (tree hashes checked against
+# sources.json), apply EXTRA_PATCH_DIR, install the build dependencies from
+# debian/control inside the container, build libdisplay-info and Mutter with
+# -Dwerror=true (tools/build-upstream.sh), then run the frame-clock and KMS
+# update tests. WORK/logs/result.json records each step's outcome.
+set -eu
+[ $# -ge 2 ] || { sed -n '2,20p' "$0"; exit 2; }
+repo=$(cd "$1" && pwd); work=$2; extra=${3:-}
+[ -e "$work" ] && { echo "refusing: $work exists"; exit 2; }
+[ -n "$extra" ] && extra=$(cd "$extra" && pwd)
+IMAGE=${IMAGE:-ubuntu:stonking}
+JOBS=${JOBS:-6}
+if [ -z "${RUNTIME:-}" ]; then
+  if command -v podman > /dev/null; then RUNTIME=podman
+  elif command -v docker > /dev/null; then RUNTIME=docker
+  else echo "no podman or docker on this host"; exit 3; fi
+fi
+mkdir -p "$work/logs"; work=$(cd "$work" && pwd)
+git -C "$repo" rev-parse HEAD > "$work/logs/repo-commit.txt" 2>/dev/null || echo unknown > "$work/logs/repo-commit.txt"
+{ uname -a; echo "runtime=$RUNTIME image=$IMAGE jobs=$JOBS"; } > "$work/logs/host.txt"
+
+cat > "$work/inner.sh" <<'INNER'
+#!/bin/sh
+set -u
+cd /work
+step() { # NAME COMMAND...
+  name=$1; shift
+  if "$@" > "logs/$name.log" 2>&1; then echo "\"$name\": \"ok\"," >> logs/steps; return 0; fi
+  echo "\"$name\": \"failed\"," >> logs/steps; return 1
+}
+finish() { { echo "{"; cat logs/steps; echo "\"done\": true}"; } > logs/result.json; exit "$1"; }
+: > logs/steps
+export DEBIAN_FRONTEND=noninteractive
+step apt-base sh -c 'apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 dpkg-dev devscripts equivs meson ninja-build pkgconf' || finish 1
+export GIT_AUTHOR_NAME=build GIT_AUTHOR_EMAIL=build@invalid GIT_COMMITTER_NAME=build GIT_COMMITTER_EMAIL=build@invalid
+step reconstruct-ldi python3 /repo/tools/reconstruct.py ubuntu-libdisplay-info /work/src || finish 1
+step reconstruct-mutter python3 /repo/tools/reconstruct.py ubuntu-mutter /work/src || finish 1
+if [ -d /extra ] && ls /extra/*.patch > /dev/null 2>&1; then
+  step extra-patches sh -c 'for p in $(ls /extra/*.patch | sort); do git -C /work/src/ubuntu-mutter am --keep-cr "$p" || exit 1; done' || finish 1
+  git -C /work/src/ubuntu-mutter log --oneline -n 20 > logs/mutter-head.txt
+fi
+step build-deps sh -c 'cd /work/src/ubuntu-mutter && mk-build-deps -i -r -t "apt-get -y --no-install-recommends" debian/control && cd /work/src/ubuntu-libdisplay-info && mk-build-deps -i -r -t "apt-get -y --no-install-recommends" debian/control' || finish 1
+step build sh /repo/tools/build-upstream.sh /work/src/ubuntu-libdisplay-info /work/src/ubuntu-mutter /work/build || { cp build/*.log logs/ 2>/dev/null; finish 1; }
+cp build/*.log logs/ 2>/dev/null
+step test-list meson test -C build/mutter --list
+apt-get install -y --no-install-recommends dbus xauth xvfb > logs/apt-test.log 2>&1
+step tests sh -c 'cd build/mutter && dbus-run-session -- meson test --no-rebuild --print-errorlogs --num-processes 4 frame-clock frame-clock-passive frame-clock-timeline kms-update'
+finish $?
+INNER
+chmod +x "$work/inner.sh"
+
+mount_extra=""
+[ -n "$extra" ] && mount_extra="-v $extra:/extra:ro"
+rc=0
+# shellcheck disable=SC2086
+$RUNTIME run --rm --network=host --cpus="$JOBS" --memory=8g \
+  -v "$repo:/repo:ro" -v "$work:/work" $mount_extra \
+  "$IMAGE" sh /work/inner.sh || rc=$?
+cat "$work/logs/result.json" 2>/dev/null
+echo "build-ubuntu-mutter-loop: exit $rc, logs in $work/logs"
+exit $rc

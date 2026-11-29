@@ -266,6 +266,12 @@ newer Ubuntu import or imply signature authentication beyond recorded evidence.
 
 `tools/build-upstream.sh LIB_SOURCE MUTTER_SOURCE BUILD_ROOT ORIG_ARCHIVE`
 stages the library into its own prefix and compiles with warnings as errors.
+`tools/build-ubuntu-mutter-loop.sh REPO WORK [PATCH_DIR]` runs that loop for the
+Ubuntu Mutter series on a host with rootless podman or docker. It works in a
+throwaway container of the target release, so nothing is installed on the host.
+It reconstructs both Ubuntu trees, applies optional development patches, builds
+with warnings as errors and runs the frame-clock and KMS update tests. A fleet
+operator can run it where agents have no login. Its result is in `WORK/logs/`.
 `tools/package-ubuntu-offline.py` constructs an unprivileged, source-tree-bound
 Ubuntu package set using the exact supplied library packages, with no APT or
 host installation and no units. [Ubuntu delivery](NATIVEHDR10_UBUNTU_DELIVERY.md)
