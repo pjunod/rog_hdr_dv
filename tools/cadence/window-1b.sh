@@ -1,6 +1,7 @@
 #!/bin/sh
-# Owner-attended window, flip-trace phase: every player, 24000-1001/24/25/30 fps,
-# fullscreen and windowed, 45 s each. Run on the ROG as the session user, from
+# Flip-trace phase: every player, 24000-1001/24/25/30 fps, fullscreen and
+# windowed, 45 s each. It can run unattended with the session unlocked; only
+# h3-pointer-fs-24 needs a person moving the pointer and runs with ATTENDED=1. Run on the ROG as the session user, from
 # the deployment directory (tools/, fixtures/, logs/, runs/) with sudo -n usable.
 # The CRC phase is window-crc.sh and runs after this one.
 cd "$(dirname "$0")/.."
@@ -22,7 +23,8 @@ for r in $RATES; do
     for p in plurxargs gtkvideo showtime webkit; do LABELS="$LABELS $p-$m-$r"; done
   done
 done
-LABELS="h3-osd-fs-24 h3-pointer-fs-24$LABELS"
+LABELS="h3-osd-fs-24$LABELS"
+[ "${ATTENDED:-0}" = 1 ] && LABELS="h3-osd-fs-24 h3-pointer-fs-24${LABELS#h3-osd-fs-24}"
 N=0; for l in $LABELS; do N=$((N + 1)); done
 echo "window-1b: $N runs of ${SECS} s, ETA about $(( N * (SECS + 15) / 60 )) min"
 
@@ -64,8 +66,12 @@ plurx() { # LABEL MODE RATE [EXTRA mpv options...]
 
 # H3: do the on-screen display or the pointer cause extra flips?
 plurx h3-osd-fs-24 fs 24 --osd-level=3 '--osd-msg3=cadence ${playback-time} ${estimated-vf-fps} ${avsync}'
-echo "H3 POINTER RUN (h3-pointer-fs-24): owner, move the pointer continuously for the whole next ${SECS} s"
-plurx h3-pointer-fs-24 fs 24
+if [ "${ATTENDED:-0}" = 1 ]; then
+  echo "H3 POINTER RUN (h3-pointer-fs-24): owner, move the pointer continuously for the whole next ${SECS} s"
+  plurx h3-pointer-fs-24 fs 24
+else
+  echo "skipped h3-pointer-fs-24: needs a person to move the pointer (set ATTENDED=1)"
+fi
 
 for r in $RATES; do
   f=$F/cadence-hdr10-$r-1920x1080-660s.mp4

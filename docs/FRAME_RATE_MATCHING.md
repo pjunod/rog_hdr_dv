@@ -107,13 +107,16 @@ Generated with FFmpeg into an owned directory on the external drive, never commi
   - `capture`: tracefs flip trace and optional CRC hold, never leaving a tracer enabled.
   - `analyze`: interval histogram, maximum deviation, repeats and drops, periodicity, CRC calibration decoding, and the pass/fail of section 1. Output is one JSON receipt per run under `evidence/`, with no raw captures.
   - `model`: the timing predictions of section 12.
+- `host_load.py`: samples CPU, memory and IO pressure (PSI avg10), the load average and available memory once a second during each run (`host-load.jsonl`). Runs may share the laptop with light CI jobs, so analysis checks whether timing error tracks host load instead of assuming an idle machine. *Added 2026-11-29.*
 
 Unit tests for the parser and the analyser use synthetic traces, including the exact patterns in the section 1 table, and run in the Python fast lane.
 
 ### 4.4 Where runs happen
 
 - A private nested or headless Mutter cannot show VRR, so it is used only to develop the tooling.
-- Real runs are on the ROG's own session. They play fullscreen video on the owner's display, so they happen in an attended window. They change no setting.
+- Real runs are on the ROG's own session. They play fullscreen video on the owner's display and change no setting.
+  - The flip-trace runs may run unattended at a quiet time the fleet coordinator picks, with the session unlocked (owner, 2026-11-28). Quiet means no heavy-build or GPU-using CI job, not a fully idle machine, and each run records host load.
+  - The CRC pass forces a modeset blink, so it stays owner-attended.
 
 ## 5. Predicted causes, to be tested in this order
 

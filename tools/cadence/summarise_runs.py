@@ -5,8 +5,8 @@ usage: summarise_runs.py RUNS_DIR OUT.json [--skip S] [--window W]
 
 Each run directory holds trace.txt and capture.json from
 presentation_cadence.py capture, wayland-debug.log, run.json and
-journal-flip.txt from run-one.sh, and, when present, validity.json and
-lifecycle.json. The run label's rate field (for example
+journal-flip.txt from run-one.sh, and, when present, validity.json,
+lifecycle.json and host-load.jsonl (summarised into `host_load`). The run label's rate field (for example
 `mpv-fs-24000-1001`) gives the source rate. Only derived numbers go into the
 receipt; raw traces stay where they are.
 """
@@ -88,6 +88,15 @@ def load_json(path):
         return None
 
 
+def host_load_summary(path):
+    if not path.exists():
+        return None
+    try:
+        return load("host_load").summarise(path)
+    except (OSError, ValueError):
+        return None
+
+
 def receipt(run, skip, window):
     label = run.name
     rate = rate_of(label)
@@ -123,6 +132,7 @@ def receipt(run, skip, window):
     out["lifecycle"] = None if lifecycle is None else {
         "verdict": lifecycle.get("verdict"),
         "differences": sorted({d.get("kind") for d in lifecycle.get("differences", [])})}
+    out["host_load"] = host_load_summary(run / "host-load.jsonl")
     out["run"] = json.loads((run / "run.json").read_text()) if (run / "run.json").exists() else {}
     return out
 
@@ -144,7 +154,8 @@ def main(argv):
               f"| commit sd={commit} arm sd={arm} present sd={c.get('stdev_ms')} | pf_err={r['page_flip_errors']} "
               f"played={r['playback_confirmed']} "
               f"valid={None if r['validity'] is None else r['validity'].get('valid')} "
-              f"life={None if r['lifecycle'] is None else r['lifecycle']['verdict']}")
+              f"life={None if r['lifecycle'] is None else r['lifecycle']['verdict']} "
+              f"load_cpu_some_max={((r.get('host_load') or {}).get('cpu_some') or {}).get('max')}")
     return 0
 
 

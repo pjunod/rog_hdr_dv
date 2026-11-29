@@ -114,6 +114,16 @@ class Receipt(unittest.TestCase):
             self.assertFalse(out["validity"]["valid"])
             self.assertEqual(out["lifecycle"], {"verdict": "fail", "differences": ["journal", "mode"]})
 
+    def test_host_load_summary_is_included_when_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self.make_run(tmp, "showtime-fs-30")
+            self.assertIsNone(self.receipt(run)["host_load"])
+            rows = [{"t": 1, "cpu_some": 1.0}, {"t": 2, "cpu_some": 4.0}]
+            (run / "host-load.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+            out = self.receipt(run)
+            self.assertEqual(out["host_load"]["samples"], 2)
+            self.assertEqual(out["host_load"]["cpu_some"], {"mean": 2.5, "max": 4.0})
+
 
 if __name__ == "__main__":
     unittest.main()
