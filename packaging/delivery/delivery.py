@@ -28,9 +28,12 @@ SNAPSHOT_STAMP = re.compile(r"\d{8}T\d{6}Z\Z")
 
 ENTRY_FIELDS = {"source", "project", "class", "binaries", "architectures",
                 "shadows_ubuntu", "version", "series", "reconcile_with",
-                "multiarch_same", "binary_architectures", "binary_versions", "kernel", "note"}
+                "multiarch_same", "binary_architectures", "binary_versions", "kernel", "note", "forgejo", "coherent_release"}
 REQUIRED_ENTRY_FIELDS = {"source", "project", "class", "binaries",
                          "architectures", "shadows_ubuntu", "version"}
+
+FORGEJO_FIELDS = {"component", "automatic", "derivative", "pin", "provenance", "project", "policy_only",
+                  "monitor_scope", "optional", "omit", "expected_package_version"}
 
 
 def unique_object(pairs):
@@ -159,6 +162,8 @@ def validate(manifest, root=None):
             if (not _string_list(pairs) or not set(pairs) <= set(entry["binaries"])
                     or len([a for a in arches if a != "all"]) < 2):
                 errors.append(f"{where}: multiarch_same must name listed binaries of an entry with two architectures")
+        if "coherent_release" in entry and entry["coherent_release"] is not True:
+            errors.append(f"{where}: coherent_release must be true when specified")
         if "binary_versions" in entry:
             versions = entry["binary_versions"]
             if (not isinstance(versions, dict) or not versions
@@ -191,7 +196,53 @@ def validate(manifest, root=None):
             for name in item["binaries"]:
                 if name in owners:
                     errors.append(f"binary {name} is both published and {list_name}")
+    managed = set()
+    unconfirmed = manifest.get("unconfirmed", [])
+    for entry in packages + (unconfirmed if isinstance(unconfirmed, list) else []):
+        if not isinstance(entry, dict) or "forgejo" not in entry:
+            continue
+        spec = entry["forgejo"]
+        source = entry.get("source")
+        if not isinstance(source, str) or source in managed:
+            errors.append(f"invalid or repeated Forgejo source: {source!r}")
+            continue
+        managed.add(source)
+        if (not isinstance(spec, dict) or not isinstance(spec.get("derivative"), str)
+                or not re.fullmatch(r"\+[a-z0-9]+", spec["derivative"])):
+            errors.append(f"{source}: Forgejo policy needs a derivative suffix")
+            continue
+        if unknown := sorted(set(spec) - FORGEJO_FIELDS):
+            errors.append(f"{source}: unknown Forgejo fields {unknown}")
+        for field in ("automatic", "policy_only", "project"):
+            if field in spec and type(spec[field]) is not bool:
+                errors.append(f"{source}: Forgejo {field} must be a boolean")
+        for field in ("component", "pin", "provenance", "monitor_scope", "expected_package_version"):
+            if field in spec and (not isinstance(spec[field], str) or not spec[field]):
+                errors.append(f"{source}: Forgejo {field} must be a nonempty string")
+        if entry in unconfirmed:
+            if spec.get("policy_only") is not True:
+                errors.append(f"{source}: unconfirmed sources may only carry an interim version pin")
+            validate_forgejo_architectures(entry, source, errors)
+        binaries = entry.get("binaries")
+        optional, omit = spec.get("optional", []), spec.get("omit", [])
+        if (not _string_list(binaries) or not isinstance(optional, list) or not isinstance(omit, list)
+                or not all(isinstance(name, str) for name in optional + omit)
+                or set(optional) & set(omit) or not set(optional + omit) <= set(binaries)
+                or not set(binaries) - set(optional + omit)):
+            errors.append(f"{source}: invalid optional/omitted Forgejo binaries")
     return errors
+
+
+def validate_forgejo_architectures(entry, source, errors):
+    arches = entry.get("architectures")
+    binaries = entry.get("binaries")
+    by_binary = entry.get("binary_architectures", {})
+    if (not _string_list(arches) or not set(arches) <= set(ARCHITECTURES)
+            or not _string_list(binaries) or not isinstance(by_binary, dict)
+            or not set(by_binary) <= set(binaries)
+            or not all(_string_list(values) and set(values) <= set(arches)
+                       for values in by_binary.values())):
+        errors.append(f"{source}: invalid Forgejo binary architectures")
 
 
 def binary_index(manifest):
