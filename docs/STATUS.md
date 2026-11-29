@@ -58,11 +58,12 @@ project package is local. Real-title Cinema and receiver checks remain open.
 [Binary and transport receipt](../evidence/mpv-pipewire-debian-binary-20261128.json). [Source and coverage](SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
 
 **November 27, 2026 — package delivery through APT is expanding.**
-The interim Forgejo registry delivers Mutter, libdisplay-info, mpv
-`+rogdv5.8` and plurx Player `0.5.7-1`. The planned authenticated aptly
-repository serves an empty signed snapshot. The delivery manifest, publisher,
-pin generator and `rog-apt-config` are in development. Baseline import,
-project CI publishing and migration of the ROG remain open.
+Forgejo delivers Mutter, libdisplay-info, mpv `+rogdv5.8` and plurx Player
+`0.5.7-1` to the ROG. The delivery manifest, publisher, pin generator and
+config package landed after review and the fast lane. An isolated Aptly
+1.6.2 rehearsal published the 19 interim packages as two signed snapshots
+and verified the resulting index. The baseline import, project CI
+publishing and ROG migration remain open.
 [Design, phases and decisions](PACKAGE_DELIVERY.md).
 
 **November 27, 2026 — the renderer tells a full enhancement layer from a minimal one; installed.**

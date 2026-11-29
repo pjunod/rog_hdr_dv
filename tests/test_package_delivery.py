@@ -9,6 +9,7 @@ import copy
 import datetime
 import hashlib
 import io
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,8 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 DELIVERY = REPOSITORY / "packaging" / "delivery"
@@ -59,6 +62,122 @@ def make_deb(directory, name, version, arch, source=None, depends=None, multiarc
     path = Path(directory) / f"{name}_{version.split(':')[-1]}_{arch}.deb"
     path.write_bytes(body)
     return path
+
+
+class ReleaseIntakeTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("fetch_release", DELIVERY / "forgejo-release.py")
+        self.fetch = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.fetch)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.output = root / "received"
+        self.package = make_deb(root, "plurx-player", "0.5.8-1", "amd64")
+        self.server = "https://forge.example.invalid"
+        self.tag = "plurx-player-deb-0.5.8-1"
+        self.receipt = "0" * 40
+        api = f"{self.server}/api/v1/repos/noirr/plurx"
+        download_path = f"{self.server}/noirr/plurx/releases/download/{self.tag}"
+        self.asset = f"{download_path}/{self.package.name}"
+        self.checksums = f"{download_path}/SHA256SUMS"
+        self.release_url = f"{api}/releases/tags/{self.tag}"
+        self.routes = {
+            self.release_url: json.dumps({
+                "draft": False, "tag_name": self.tag, "body": f"Source commit `{self.receipt}`.",
+                "assets": [
+                    {"name": self.package.name, "type": "attachment"},
+                    {"name": "SHA256SUMS", "type": "attachment"},
+                ],
+            }).encode(),
+            f"{api}/tags/{self.tag}": json.dumps({"commit": {"sha": self.receipt}}).encode(),
+            self.checksums: f"{publish.sha256(self.package)}  {self.package.name}\n".encode(),
+            self.asset: self.package.read_bytes(),
+        }
+
+    def retrieve(self):
+        def response(request, timeout):
+            self.assertEqual(request.get_header("Authorization"), "token local-fixture")
+            return io.BytesIO(self.routes[request.full_url])
+
+        with patch.object(self.fetch, "build_opener") as opener:
+            opener.return_value.open.side_effect = response
+            self.fetch.retrieve(delivery.load_manifest(), "plurx", self.tag, self.output,
+                                self.server, "local-fixture")
+
+    def test_release_preserves_verified_bytes_and_commit(self):
+        self.retrieve()
+        self.assertEqual((self.output / self.package.name).read_bytes(), self.package.read_bytes())
+        receipt = json.loads((self.output / "release.json").read_text())
+        self.assertEqual(receipt["source_commit"], self.receipt)
+
+    def test_failed_checksum_keeps_output_absent(self):
+        self.routes[self.asset] = b"changed bytes"
+        with self.assertRaisesRegex(ValueError, "differs from the released digest"):
+            self.retrieve()
+        self.assertFalse(self.output.exists())
+
+    def test_link_asset_is_rejected_before_request(self):
+        release = json.loads(self.routes[self.release_url])
+        release["assets"][0]["type"] = "external"
+        self.routes[self.release_url] = json.dumps(release).encode()
+        with self.assertRaisesRegex(ValueError, "not an uploaded Forgejo asset"):
+            self.retrieve()
+        self.assertFalse(self.output.exists())
+
+
+    def test_publisher_refuses_modified_fetched_bytes(self):
+        self.retrieve()
+        package = self.output / self.package.name
+        package.write_bytes(b"changed after receipt")
+        with self.assertRaisesRegex(ValueError, "differ from the verified release receipt"):
+            publish.verify_release_receipt(self.output, [package], delivery.load_manifest(), "plurx", required=True)
+
+
+    def test_attach_publishes_only_after_the_package_and_checksum_upload(self):
+        commit = "a" * 40
+        checksums = self.package.parent / "SHA256SUMS"
+        checksums.write_text(f"{publish.sha256(self.package)}  {self.package.name}\n")
+        calls = []
+        api = f"{self.server}/api/v1/repos/noirr/plurx"
+        uploads = []
+        draft = True
+
+        def response(request, timeout):
+            nonlocal draft
+            self.assertEqual(request.get_header("Authorization"), "token local-fixture")
+            url, method = request.full_url, request.get_method()
+            calls.append((method, url))
+            if url == api:
+                return io.BytesIO(b'{"private":true}')
+            if url == f"{api}/tags/{self.tag}":
+                if draft:
+                    raise HTTPError(url, 404, "not published", {}, io.BytesIO())
+                return io.BytesIO(json.dumps({"commit": {"sha": commit}}).encode())
+            if url == self.release_url:
+                raise HTTPError(url, 404, "no release", {}, io.BytesIO())
+            if url == f"{api}/releases" and method == "POST":
+                request_body = json.loads(request.data)
+                self.assertEqual(request_body["target_commitish"], commit)
+                self.assertTrue(request_body["draft"])
+                return io.BytesIO(json.dumps({"id": 1, "assets": [], **request_body}).encode())
+            if url.startswith(f"{api}/releases/1/assets?name=") and method == "POST":
+                uploads.append(url.rsplit("=", 1)[-1])
+                return io.BytesIO()
+            if url == f"{api}/releases/1" and method == "PATCH":
+                self.assertEqual(uploads, [self.package.name, "SHA256SUMS"])
+                self.assertEqual(json.loads(request.data), {"draft": False})
+                draft = False
+                return io.BytesIO()
+            self.fail(f"Unexpected fixture request {method} {url}")
+
+        with patch.dict(os.environ, FORGEJO_SHA=commit, FORGEJO_REPOSITORY="noirr/plurx"):
+            with patch.object(self.fetch, "build_opener") as opener:
+                opener.return_value.open.side_effect = response
+                self.fetch.attach(delivery.load_manifest(), "plurx", self.package.parent, commit,
+                                  self.server, "local-fixture")
+        self.assertFalse(draft)
+        self.assertEqual(calls[-1], ("GET", f"{api}/tags/{self.tag}"))
 
 
 class ManifestTests(unittest.TestCase):
@@ -128,15 +247,31 @@ class ManifestTests(unittest.TestCase):
         debian = package / "debian"
         for script in ("preinst", "postinst", "prerm", "postrm"):
             self.assertFalse((debian / script).exists(), script)
-        sources = (debian / "rog-hdr.sources").read_text()
+        sources = (debian / "rog-hdr.sources.in").read_text()
         fingerprint = self.manifest["repository"]["signing_key"]
         self.assertIn(f"Signed-By: /usr/share/keyrings/rog-hdr-archive-keyring.asc {fingerprint}\n", sources)
-        self.assertIn("URIs: http://forge.lan:8095/", sources)
-        self.assertNotIn("@", sources)
-        hits = [p for p in package.rglob("*") if p.is_file() and "forge.lan:8095" in p.read_text(errors="ignore")]
-        self.assertEqual(hits, [debian / "rog-hdr.sources"])
+        self.assertIn("URIs: @REPOSITORY_URL@", sources)
+        self.assertNotIn("http:", sources)
+        self.assertNotIn("https:", sources)
         self.assertEqual((debian / "signing-key-fingerprint").read_text().strip(),
                          self.manifest["repository"]["signing_key"])
+
+
+    def test_config_source_uses_a_supplied_endpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            debian = DELIVERY / "rog-apt-config" / "debian"
+            for name in ("render-source.py", "rog-hdr.sources.in"):
+                (root / name).write_bytes((debian / name).read_bytes())
+            script = [sys.executable, str(root / "render-source.py")]
+            env = dict(os.environ, ROG_APT_REPOSITORY_URL="https://apt.example.invalid/rog")
+            subprocess.run(script, env=env, check=True)
+            self.assertIn("URIs: https://apt.example.invalid/rog/\n", (root / "rog-hdr.sources").read_text())
+            for invalid in ("", "https://user:pw@apt.example.invalid", "https://apt.example.invalid\nEnabled: no"):
+                with self.subTest(uri=invalid):
+                    env["ROG_APT_REPOSITORY_URL"] = invalid
+                    result = subprocess.run(script, env=env, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
 
 
 class OpenPGPTests(unittest.TestCase):

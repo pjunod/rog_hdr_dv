@@ -254,6 +254,23 @@ ROG_APT_HOST=aptly@<repository host> packaging/delivery/publish.py --project rog
 
 The host comes only from the environment; the repository never names it.
 
+For packages built by other projects, the publisher first retrieves the
+named release from its owning Forgejo repository. Keep the retrieved
+bundle and its source commit with the release receipt.
+
+```bash
+python3 packaging/delivery/forgejo-release.py --project plurx \
+  plurx-player-deb-<version> <new-output-directory>
+```
+
+Set `ROG_APT_FORGEJO_URL` to the HTTPS service or its authenticated loopback
+tunnel. Provide a read-only
+`ROG_APT_FORGEJO_TOKEN` through the runner environment. The tool checks
+the actual Git tag, the package digests and the delivery manifest before
+making the output directory available for publication. Invoke `publish.py`
+with `--require-release-receipt` when publishing CI bundles.
+
+
 **Checks on each `.deb`.** The publisher refuses the whole directory, before
 it contacts the host, when any of these fails:
 
@@ -303,11 +320,15 @@ packaging/delivery/pins.py --check   # what scripts/check_repository.py enforces
 ```
 
 `rog-apt-config` installs three files:
-- `/etc/apt/sources.list.d/rog-hdr.sources`, whose URL `http://forge.lan:8095/` appears only in `debian/rog-hdr.sources`;
+- `/etc/apt/sources.list.d/rog-hdr.sources`, rendered from the build
+  environment's `ROG_APT_REPOSITORY_URL`;
 - `/usr/share/keyrings/rog-hdr-archive-keyring.asc`;
 - `/etc/apt/preferences.d/rog-hdr`.
 
-It has no maintainer scripts, so it runs no apt, and it installs no credential.
+Build the config package with `ROG_APT_REPOSITORY_URL` set to the real
+endpoint reachable by clients. The build rejects an absent URL or one
+containing credentials. The packaged source contains the URL and the public
+signing fingerprint. APT authentication still comes from the local auth file.
 
 The key file is checked in, and the source stanza restricts APT to the
 approved fingerprint. `fetch-key.py` fetches the public key with the
