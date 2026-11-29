@@ -10,7 +10,9 @@
 #   EXTRA_PATCH_DIR  optional git-format patches applied after the pinned
 #                    series, in name order (the change under development)
 # Environment: IMAGE (default ubuntu:stonking, the ROG's release),
-#   RUNTIME (podman or docker; default whichever exists), JOBS (default 6).
+#   RUNTIME (podman or docker; default whichever exists), JOBS (container CPU
+#   limit, default 6). The container gets 8 GiB of memory and no swap, and is
+#   not privileged; it needs no daemon socket and runs no nested builder.
 #
 # Steps, each logged to WORK/logs/: reconstruct ubuntu-libdisplay-info and
 # ubuntu-mutter with tools/reconstruct.py (tree hashes checked against
@@ -68,7 +70,7 @@ mount_extra=""
 [ -n "$extra" ] && mount_extra="-v $extra:/extra:ro"
 rc=0
 # shellcheck disable=SC2086
-$RUNTIME run --rm --network=host --cpus="$JOBS" --memory=8g \
+$RUNTIME run --rm --network=host --cpus="$JOBS" --memory=8g --memory-swap=8g \
   -v "$repo:/repo:ro" -v "$work:/work" $mount_extra \
   "$IMAGE" sh /work/inner.sh || rc=$?
 cat "$work/logs/result.json" 2>/dev/null
