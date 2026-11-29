@@ -20,8 +20,8 @@
 # sources.json), apply EXTRA_PATCH_DIR, package and install the pinned
 # libdisplay-info, install Mutter's build dependencies inside the container,
 # build libdisplay-info and Mutter with -Dwerror=true (tools/build-upstream.sh),
-# then run the kms-utils and frame-clock tests, which decide the result, and
-# the kms-update test, which needs vkms and is only recorded.
+# then run the kms-utils and frame-clock tests (kms-update is a vkms test
+# and is not built in this configuration).
 # WORK/logs/result.json records each step's outcome.
 set -eu
 [ $# -ge 2 ] || { sed -n '2,20p' "$0"; exit 2; }
@@ -72,11 +72,7 @@ cp build/*.log logs/ 2>/dev/null
 step test-list meson test -C build/mutter --list
 apt-get install -y --no-install-recommends dbus xauth xvfb > logs/apt-test.log 2>&1
 step tests sh -c 'cd build/mutter && dbus-run-session -- meson test --no-rebuild --print-errorlogs --num-processes 4 kms-utils frame-clock frame-clock-passive frame-clock-timeline'
-rc_tests=$?
-# kms-update needs a vkms device, so in a container its failure is expected;
-# it is recorded but does not decide the result.
-step tests-kms-update sh -c 'cd build/mutter && dbus-run-session -- meson test --no-rebuild --print-errorlogs kms-update'
-finish $rc_tests
+finish $?
 INNER
 chmod +x "$work/inner.sh"
 
