@@ -1,12 +1,16 @@
 # Package delivery — one APT repository for every project package
 
-Companion to the [APT repository](UBUNTU_APT_REPOSITORY.md), which describes
-the current Forgejo registry for Mutter and libdisplay-info, and to the
-[software handoff](SOFTWARE_DELIVERY.md), which records what is installed now.
-This document is the **design** that replaces both delivery paths. The
-server (phase 1) and the manifest and publisher (phase 2) exist; no machine
-uses the repository yet, and nothing has been published to it. The
-[status page](STATUS.md) records each phase as it lands.
+The ROG uses the authenticated Aptly HTTPS repository for managed project
+packages. See [APT client setup](UBUNTU_APT_REPOSITORY.md) and the
+[deployment status](STATUS.md) for the source switch and verification.
+
+The source-only cutover on November 28 published 78 archives and confirmed
+that all 61 covered installed versions stayed exact APT candidates. The
+only package installed was `rog-apt-config` 1.0. The live upgrade
+simulation proposed zero package changes. The earlier Forgejo source and
+pin were retained for rollback. The three ASUS utilities of unconfirmed
+origin remain installed outside this feed. The first live runtime upgrade
+is a separate qualified release.
 
 ## Goal
 
@@ -35,7 +39,7 @@ container tooling, kernel installers) keep their vendors' channels.
   - The private key stays on lab3, under that account.
   - The public key is published and shipped in the config package (below).
 - Releases carry `Origin: rog-hdr` and `Label: rog-hdr`. Pins can therefore name this repository rather than a host.
-- A dedicated nginx site on lab3 serves the published tree over HTTP with basic authentication.
+- A dedicated nginx site on lab3 serves the published tree over HTTPS with basic authentication. The ROG trusts its dedicated CA for this APT host.
   - There is no anonymous read: some builds are not cleared for publication.
   - Machines read as one read-only machine account. The credential lives in `/etc/apt/auth.conf.d/rog-hdr.conf` (mode 0600) and never in Git or in a package.
 
@@ -117,12 +121,11 @@ no meta package. `apt upgrade` never installs a new kernel; the owner runs
 `apt install linux-image-<version>` when releasing one. The saved GRUB default
 stays the owner's.
 
-## Interim channel until the migration (decided November 27)
+## Previous interim channel (November 27–28)
 
-The WebKit recovery effort is already extending the Forgejo registry, with
-WebKit, GStreamer and their families, and the ROG already reads it. The owner
-decided that the Forgejo registry is the **interim** delivery channel and that
-aptly takes over at phase 6. Until then:
+The WebKit recovery effort extended the Forgejo registry to cover WebKit,
+GStreamer and their families. It was the ROG’s interim feed before the
+Aptly source switch. Its operating rules were:
 
 - **New builds publish to the Forgejo registry**, through one publisher (this effort), using `packaging/ubuntu/publish.sh` and `registry.sh`. Sessions that build packages hand over a folder of `.deb` files with their SHA-256s; they don't upload or `dpkg -i`.
 - **Upload order:** dependencies first and consumers last, so the index never offers a package whose dependencies are missing. Each release is rehearsed on the ROG with `apt-get -s` before and after it is published.
@@ -165,38 +168,34 @@ switches to the final Origin-based pin.
    - `apt-cache policy` names this origin for each one;
    - one real new build reaches the machine through `apt upgrade`.
 
-## Server as built (phase 1, November 27)
+## Aptly server and HTTPS access
 
-lab3 now serves an empty published repository; no machine uses it yet.
+The initial server published an empty snapshot. The live HTTPS publication
+now serves the signed ROG baseline.
 
 | Part | As built |
 |---|---|
 | aptly | Ubuntu's `aptly` 1.6.2, run as the system account `aptly` (home `/srv/aptly`, mode 0750); config in `/srv/aptly/.aptly.conf`, data in `/srv/aptly/data`, signer `gpg2` |
 | Local repository | `rog-stonking`, distribution `stonking`, component `main`, architectures amd64 and i386 |
-| Published | Snapshot `rog-stonking-0000-empty`, `Origin: rog-hdr`, `Label: rog-hdr` |
+| Published | The signed ROG baseline, `Origin: rog-hdr`, `Label: rog-hdr`. The initial empty snapshot is retained. |
 | Repository key | ed25519 signing key `2DA6B7DE09D5671941650C1A36DDB628371F0745` (`ROG HDR package repository <rog-hdr@invalid>`), no expiry; the private key and its revocation certificate stay in the `aptly` account's GnuPG home. The public key is served as `rog-hdr-archive-keyring.asc` |
-| Web server | Ubuntu's nginx on port 8095 only (the stock default site removed), serving `/srv/aptly/data/public` with basic authentication; `www-data` reads the tree through the `aptly` group |
+| Web server | A dedicated HTTPS nginx listener on port 8095 serves the Aptly tree with basic authentication. `www-data` reads it through the `aptly` group. |
 | Reader | One user, `rog-apt-reader`, in `/etc/nginx/rog-apt.htpasswd` (root:www-data 0640). The password is kept in the operator's secret store as `rog-apt-reader`, never in Git |
 
-The current lab endpoint uses plain HTTP. Signatures authenticate the
-index and package hashes. For HTTP, the APT auth entry must match the
-scheme explicitly with `machine http://<repository-host>:8095/`.
-Before serving private packages, the migration must verify access
-through an encrypted transport.
+APT trusts the operator-provided CA for the repository host. Archive
+signatures independently authenticate the index and package hashes.
+Scope the machine credential to `machine https://<repository-host>:8095/`.
+After publication, check reader-group permissions on the index and pool
+before a client refresh. Nginx needs group traversal on the published
+directories and group read on the files.
 
 Anonymous requests get 401. An authenticated fetch of `dists/stonking/InRelease`
 returns the signed release with `Origin: rog-hdr`.
 
-Publishing runs as the `aptly` account:
-
-```bash
-sudo runuser -u aptly -- env HOME=/srv/aptly GNUPGHOME=/srv/aptly/.gnupg \
-  aptly repo add rog-stonking <debs…>
-# then: aptly snapshot create <name> from repo rog-stonking
-#       aptly publish switch -gpg-key=<fingerprint> stonking <name>
-```
-
-The phase 2 publisher (below) wraps these steps.
+Run managed releases through [the central publisher](#publishing), using
+the active signed snapshot as the base. The publisher checks packages,
+serializes publication with a lock, verifies uploaded hashes, and switches
+the signed snapshot after staging completes.
 
 ## Manifest and publisher (phase 2, November 27)
 
@@ -364,7 +363,7 @@ publisher enforces it, not the offline check.
 - **ABI-named sources.** `libplacebo-rog1-360`, `libplacebo-rog387` and the two `librog-dv-provider` libraries are each their own source, named after the binary. Each ABI is therefore a separate entry, and a new ABI needs a manifest entry before it can be published. Old ABI names are never removed automatically; retiring one is a manifest change plus an explicit `aptly repo remove`.
 - **Versioned names accumulate.** The same applies to `libmutter-51-0` when Mutter moves to 52, and to kernels.
 - **`+depfix` repacks** give binaries versions that differ from their source's (`binary_versions`). They retire as phase 4 rebuilds each source.
-- **NetworkManager.** On the ROG, Ubuntu's `1.58.1-1ubuntu3.1` is already the apt candidate over our `+rogsleep1` for `libnm0` and `network-manager-tui`.
+- **NetworkManager.** Before cutover, Ubuntu proposed `1.58.1-1ubuntu3.1` over `+rogsleep1` for parts of the family. The signed baseline selects the installed versions. The newer Ubuntu base still needs a reviewed rebase.
 
 ## Decisions
 
@@ -374,4 +373,4 @@ an independent review.
 1. **One private repository for everything,** read by a read-only machine account. Splitting the public and private builds across two repositories would break the dependency chains that cross them.
 2. **A single publisher holds the only write credential.** The pin is generated from the manifest, so no unlisted name can win.
 3. **Kernels go through apt with no meta package and no hold.** The owner installs each kernel and keeps the GRUB default.
-4. **aptly replaces the Forgejo registry** for delivery, at phase 6. Until then the Forgejo registry is the interim channel (see above), as the owner decided later the same day after the WebKit effort's work came to light.
+4. **Aptly replaces the Forgejo registry** for managed ROG delivery. Phase 6 completed on November 28 with a source-only cutover.

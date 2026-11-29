@@ -5,7 +5,21 @@ Companion to [operations](OPERATIONS.md) (inspecting the laptop safely) and
 before this repository existed) — this is *how a machine gets the patched
 Mutter and libdisplay-info, and how they stay current with Ubuntu*.
 
-## Current update contract (November 20)
+## ROG client source after November 28
+
+The ROG uses the authenticated Aptly HTTPS source for managed project
+packages. Usual APT operations use the source, keyring, and pins installed
+by `rog-apt-config`. The APT reader credential and the CA trust scoped to
+the repository host are provisioned locally. See the
+[package delivery and cutover record](PACKAGE_DELIVERY.md).
+
+Use `apt-cache policy <package>` to confirm the candidate comes from the Aptly source
+and `apt-get -s upgrade` to inspect the plan before a coordinated upgrade.
+The Forgejo registry sections below document the prior publication and
+recovery workflow. Leave its source retired on the migrated ROG unless
+restoring it from the saved rollback configuration.
+
+## Interim Forgejo update contract (November 20)
 
 The November 18 WebKit replacement exposed a coverage gap: the automatic
 builder below covered only Mutter/libdisplay-info. Browser and video builds
@@ -115,7 +129,10 @@ series, raise `REVISION` and run:
 scripts/check_repository.py --lock-ubuntu-series   # refuses until REVISION is raised
 ```
 
-## Installing on a machine
+## Previous Forgejo client setup
+
+These commands enroll a client in the interim Forgejo registry. Keep that
+source disabled on the migrated ROG except during a deliberate rollback.
 
 **November 2:** the ROG already has nativehdr13 from this repository, including
 both libdisplay-info architectures; do not reinstall it to finish paperwork.
@@ -180,7 +197,11 @@ after the next login.
 
 ## Rollback
 
-The registry deliberately deletes superseded versions; it is **not** a
+For managed packages on the migrated ROG, use the retained signed Aptly
+snapshot and verified archive set. See the
+[central publisher](PACKAGE_DELIVERY.md#releases-are-snapshots).
+
+The earlier Forgejo registry deliberately deletes superseded versions; it is **not** a
 rollback archive. Retain all installed packages from both source families,
 not just `mutter` and `libmutter-51-0`: exact-version GIR, development and test
 companions may also be installed. If libdisplay-info3 is installed as amd64
