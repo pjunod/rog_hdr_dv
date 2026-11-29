@@ -5,6 +5,20 @@ Companion to [operations](OPERATIONS.md) (inspecting the laptop safely) and
 before this repository existed) — this is *how a machine gets the patched
 Mutter and libdisplay-info, and how they stay current with Ubuntu*.
 
+## ROG client source after November 28
+
+The ROG uses the authenticated Aptly HTTPS source for managed project
+packages. Usual APT operations use the source, keyring, and pins installed
+by `rog-apt-config`. The APT reader credential and the CA trust scoped to
+the repository host are provisioned locally. See the
+[package delivery and cutover record](PACKAGE_DELIVERY.md).
+
+Use `apt-cache policy <package>` to confirm the candidate comes from the Aptly source
+and `apt-get -s upgrade` to inspect the plan before a coordinated upgrade.
+The Forgejo registry sections below document the prior publication and
+recovery workflow. Leave its source retired on the migrated ROG unless
+restoring it from the saved rollback configuration.
+
 ## Current update contract (November 20)
 
 The November 18 WebKit replacement exposed a coverage gap: the automatic

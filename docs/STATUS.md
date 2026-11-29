@@ -1,5 +1,13 @@
 # Status — what is working and what remains
 
+**November 28, 2026 — the ROG switched to the authenticated Aptly HTTPS feed.**
+The signed baseline contains 78 verified archives. APT kept the existing
+version for all 61 covered installed packages and proposed zero runtime
+changes. Only the config package was installed. mpv remains at 5.8 and
+EasyEffects at `+rog3`. The previous source and pin are saved for recovery.
+The three unconfirmed ASUS utilities stay installed outside the feed.
+[Cutover and publication details](PACKAGE_DELIVERY.md).
+
 **November 28, 2026 — WebKit and Showtime pass the installed recovery suite.**
 The final package set includes WebKit `+rogdv9`, GTK `+rogdv7` and
 Showtime `+rogdv5.18+depfix1` with matching GStreamer packages. Showtime
