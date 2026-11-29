@@ -141,6 +141,23 @@ Each is a hypothesis with the measurement that confirms or kills it and the plac
   - That gives n = 3 for 23.976 and 24 (13.9 ms), n = 2 for 25, 29.97 and 30, and n = 1 for 50 and above, for any margin up to 0.8 ms.
   - The content interval comes from `wp_commit_timing_v1` targets when a client supplies them. Otherwise it comes from the measured update period of the fullscreen surface, because mpv 0.42 and GTK do not use commit-timing.
   - The maximum frame time comes from the EDID minimum Mutter already holds (`meta_output_info_get_min_refresh_rate`). The hard-coded constant is not used for this.
+- **Implementation design** (*added 2026-11-29*). It was read from the deployed source, `51.0-1ubuntu3` plus this repository's series (candidate tree `acc1f840`). Neither the Ubuntu patches nor this repository's series touch the frame clock or the KMS deadline code, so upstream 51.0 has the same logic.
+  - **[source]** The VRR deadline logic lives in the KMS thread, not the main-thread frame clock:
+    - `meta_kms_crtc_determine_deadline` (`meta-kms-crtc.c`) computes the deadline.
+    - The deadline timer in `meta-kms-impl-device.c` calls it.
+    - `meta_kms_crtc_set_vrr_presentation_time` keeps `last_presentation_us` and a four-sample ring of presentation intervals.
+  - **[source]** The maximum frame time already comes from the EDID minimum. `meta_output_kms` passes `meta_output_info_get_min_refresh_rate` to `meta_kms_crtc_set_min_refresh_rate`, and `MAXIMUM_REFRESH_INTERVAL_US` (1/30 s) caps it.
+  - **[source]** The only update the KMS thread raises by itself is a cursor-only update, the `kms_update == NULL` branch. That branch aims at `last vblank + maximum refresh interval`, the same 20.83 ms at which the panel repeats, so it cannot fix the collision.
+  - **Design.**
+    - Keep the content interval T separately from the presentation ring. That ring would otherwise include the repeats.
+    - After each content flip in variable mode with T above the maximum frame time less the margin, re-post the current primary-plane buffer as repeat flips at `last content presentation + k·T/n`, for k = 1 … n−1.
+    - A new content update cancels any pending repeat.
+    - T is the `wp_commit_timing_v1` target spacing when a client supplies one, and otherwise the measured content update period.
+    - The repeats are anchored to hardware presentation times, not to main-thread dispatch.
+    - The KMS thread posts them itself, so main-loop timing (one candidate for H7) cannot move them.
+  - **Preconditions before any code:**
+    - The window-1b discriminator runs, so that H7's source is known: compositor commit, client GPU fence or i915 evasion.
+    - A Linux compiler loop for Mutter (section 10 step 5 and `docs/DEVELOPMENT.md` section 3). Neither exists yet.
 
 ### H3. Extra flips from the cursor or on-screen display
 
@@ -298,10 +315,13 @@ clients to target presentation times.
   - Plane arms and client commits are unaffected.
 - **H1: not observed.** mpv 0.42 commits evenly at the source rate in every mode (interval sd 0.10–0.18 ms). There are no 240 Hz grid steps.
 - **H2: confirmed at the hardware level.** At 23.976 fps under VRR, a frame arriving 44 µs after a forced repeat began was held until that refresh's 4.17 ms minimum ended, giving a 45.84 ms interval. How often this happens is not yet measured.
-- **H7 (new): Mutter adds 1.7–2.7 ms (sd) between the client's commit and its KMS commit under VRR.**
-  - Mutter commits every mpv frame exactly once.
+- **H7 (new): 1.7–2.7 ms (sd) of jitter between the client's commit and the primary-plane arm under VRR.**
+  - Every mpv frame is armed exactly once.
   - At 30 fps, flips follow arms within 0.3 ms, so this jitter is the presented cadence: only 35% of intervals are within 1.0 ms.
-  - Proposed fix location: Mutter's variable-mode frame clock, together with H2. This is pending the coordinating session.
+  - *Corrected 2026-11-29:* the arms are emitted from the i915 commit worker (kworker), after it waits for the client buffer's fence. The jitter is therefore not yet attributable to Mutter. It could equally be:
+    - the client's GPU render;
+    - i915 vblank evasion.
+  - The capture now records Mutter's atomic ioctls and `intel_pipe_update_*`, and window-1b adds mpv `wlshm` and `dmabuf-wayland` runs, which have no client GPU render. These separate the three. The fix location follows from that result.
 - **H4: confirmed.** GtkVideo and Showtime commit with 6–10 ms sd.
 - **H5: indicated, but the WebKit runs did not confirm playback.**
 - **H3: one run toggled VRR three times.**
