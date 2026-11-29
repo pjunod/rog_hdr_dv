@@ -1,0 +1,33 @@
+# Work in progress: even VRR repeats for film (frame-rate matching H2)
+
+These five patches present each VRR content frame as n evenly spaced flips. The panel then never repeats a frame on its own schedule, which otherwise collides with 23.976 and 24 fps frames. The design, the hypothesis and the evidence are in [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md), section 5 (H2) and section 12.
+
+## Base
+
+The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` plus `patches/ubuntu-mutter`, candidate tree `acc1f840cdd78696a8fd76aec2bf362948c713bd`. Apply them in name order with `git am`.
+
+## Patches
+
+1. **`kms/utils`, flip count.** A pure helper picks the smallest n that keeps each flip within the panel's maximum refresh interval less a margin.
+2. **`kms/utils`, flip placement.** Helpers place each repeat at `anchor + k·T/n − evasion`. They also decide whether a pending content update with a later commit-timing target allows a repeat first.
+3. **`kms/update`.** A plane assignment can be assigned again, which re-posts the same buffer as a real plane update.
+4. **`kms/crtc`.** The repeat count uses the EDID maximum interval and the CRTC's measured flip evasion as the margin. A margin above 833 µs gives 25 fps n=3 and 50 fps n=2; the cadence is still even.
+5. **`kms/impl-device`.** The KMS thread posts repeats from hardware presentation times, and only on the atomic path.
+   - The content interval comes from commit-timing spacing, or otherwise from the measured content period. Repeats and cursor-only flips are excluded from it.
+   - Repeats send no frame feedback.
+   - New content without a target, a mode set, VRR off and CRTC teardown all cancel pending repeats.
+
+## Status (2026-11-29)
+
+- **[measured, compiler]** The series built in the container loop `tools/build-ubuntu-mutter-loop.sh`, run by the fleet operator on a non-Raft build host.
+  - Repository commit `55b31f44`; image `ubuntu:stonking`, digest `ed2128ea…`.
+  - Both trees reconstructed and matched their pins.
+  - The build used `-Dwerror=true` and emitted no warnings.
+  - `kms-utils`, `frame-clock`, `frame-clock-passive` and `frame-clock-timeline` passed 4/4, including the five new `vrr-frame-repeat` and `vrr-repeat-deadline` cases.
+  - The unmodified tree passed the same 4/4 in a separate run.
+  - The logs are private (sha256 `b4facbb4…` for the H2 run, `bd4f3b5e…` for the baseline).
+- **Not established:**
+  - The KMS-thread state machine has not run: the vkms tests are not built in this configuration.
+  - No hardware run yet. In particular, it is unmeasured whether i915 treats a same-buffer atomic flip as a VRR frame push.
+  - Not reviewed adversarially, not packaged, not installed.
+  - It moves to `patches/ubuntu-mutter`, with `SHA256SUMS` and `sources.json` updated, only after the attended measurement shows even holds.

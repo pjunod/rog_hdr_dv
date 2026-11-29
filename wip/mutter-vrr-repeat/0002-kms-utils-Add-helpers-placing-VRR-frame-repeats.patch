@@ -1,0 +1,337 @@
+From ef46567a79ca83fb1dfc2fb41d82e7db50c9e5cf Mon Sep 17 00:00:00 2001
+From: claude-agent <claude-agent@users.noreply.invalid>
+Date: Sun, 29 Nov 2026 12:09:33 -0500
+Subject: [PATCH 2/5] kms/utils: Add helpers placing VRR frame repeats
+
+Add a pure helper that, given the presentation time of a content update,
+the content interval, the number of flips per content update and the time
+a flip needs from commit to scanout, returns which repeat to post next and
+when to commit it.
+
+Flip k is aimed at anchor + k * interval / n, anchored to the hardware
+presentation time of the content update. A flip whose successor is already
+due is skipped, so a late dispatch never posts two flips in quick
+succession, and nothing is posted once the next content update is due.
+
+Add a second helper deciding whether a repeat is posted while an update
+is pending. An update without a target presentation time goes first. An
+update targeting a later presentation time, e.g. through
+wp_commit_timing_v1, stays pending while repeats aimed before its target
+are posted; repeats aimed at or after its target are not.
+
+This is presentation scheduling derived from the content interval and
+hardware presentation times; it neither waits for nor retries anything.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/backends/native/meta-kms-utils.c |  97 ++++++++++++++++++
+ src/backends/native/meta-kms-utils.h |  16 +++
+ src/tests/kms-utils-unit-tests.c     | 148 +++++++++++++++++++++++++++
+ 3 files changed, 261 insertions(+)
+
+diff --git a/src/backends/native/meta-kms-utils.c b/src/backends/native/meta-kms-utils.c
+index 5213002..733f6dd 100644
+--- a/src/backends/native/meta-kms-utils.c
++++ b/src/backends/native/meta-kms-utils.c
+@@ -130,4 +130,101 @@ meta_calculate_vrr_frame_repeat (int64_t  content_interval_us,
+   return (int) n_flips;
+ }
+ 
++/**
++ * meta_calculate_vrr_repeat_deadline:
++ * @anchor_us: presentation time of the content update
++ * @content_interval_us: interval between content updates
++ * @n_flips: number of flips per content update, see
++ *   meta_calculate_vrr_frame_repeat()
++ * @next_flip: index of the earliest flip not posted yet, starting at 1 for
++ *   the first repeat after the content update itself
++ * @evasion_us: time a flip needs from commit until it can be scanned out
++ * @now_us: current time
++ * @out_deadline_us: (out): when to commit the flip
++ * @out_presentation_us: (out): when the flip is expected to be presented
++ *
++ * Calculates when to commit the next repeat of a content update presented at
++ * @anchor_us. Flip k is aimed at @anchor_us + k * @content_interval_us /
++ * @n_flips. A flip whose successor is already due is skipped, so that a late
++ * dispatch never posts two flips in quick succession, and no repeat is posted
++ * once the next content update is due.
++ *
++ * Returns: the index of the flip to post, or 0 when no repeat remains
++ */
++int
++meta_calculate_vrr_repeat_deadline (int64_t  anchor_us,
++                                    int64_t  content_interval_us,
++                                    int      n_flips,
++                                    int      next_flip,
++                                    int64_t  evasion_us,
++                                    int64_t  now_us,
++                                    int64_t *out_deadline_us,
++                                    int64_t *out_presentation_us)
++{
++  int flip;
++
++  if (n_flips < 2 || next_flip < 1 || content_interval_us <= 0)
++    return 0;
++
++  for (flip = next_flip; flip < n_flips; flip++)
++    {
++      int64_t presentation_us;
++      int64_t deadline_us;
++      int64_t following_deadline_us;
++
++      following_deadline_us =
++        anchor_us +
++        ((int64_t) flip + 1) * content_interval_us / n_flips -
++        evasion_us;
++      if (following_deadline_us <= now_us)
++        continue;
++
++      presentation_us =
++        anchor_us + (int64_t) flip * content_interval_us / n_flips;
++      deadline_us = presentation_us - evasion_us;
++
++      if (deadline_us < now_us)
++        {
++          deadline_us = now_us;
++          presentation_us = now_us + evasion_us;
++        }
++
++      *out_deadline_us = deadline_us;
++      *out_presentation_us = presentation_us;
++
++      return flip;
++    }
++
++  return 0;
++}
++
++/**
++ * meta_should_post_vrr_repeat:
++ * @has_pending_update: whether an update is waiting to be posted
++ * @pending_target_presentation_us: target presentation time of the pending
++ *   update, or 0 if it has none
++ * @repeat_presentation_us: expected presentation time of the next repeat
++ *
++ * Decides whether the next repeat of the content on screen is posted while
++ * an update is pending. An update without a target presentation time is
++ * posted as soon as possible and goes first. An update targeting a later
++ * presentation time, e.g. through wp_commit_timing_v1, stays pending while
++ * the repeats aimed before its target are posted.
++ *
++ * Returns: whether to post the repeat
++ */
++gboolean
++meta_should_post_vrr_repeat (gboolean has_pending_update,
++                             int64_t  pending_target_presentation_us,
++                             int64_t  repeat_presentation_us)
++{
++  if (!has_pending_update)
++    return TRUE;
++
++  if (!pending_target_presentation_us)
++    return FALSE;
++
++  return repeat_presentation_us < pending_target_presentation_us;
++}
++
+ 
+diff --git a/src/backends/native/meta-kms-utils.h b/src/backends/native/meta-kms-utils.h
+index b354590..dbeab29 100644
+--- a/src/backends/native/meta-kms-utils.h
++++ b/src/backends/native/meta-kms-utils.h
+@@ -17,6 +17,7 @@
+ 
+ #pragma once
+ 
++#include <glib.h>
+ #include <stddef.h>
+ #include <stdint.h>
+ #include <xf86drmMode.h>
+@@ -35,3 +36,18 @@ int meta_calculate_vrr_frame_repeat (int64_t  content_interval_us,
+                                      int64_t  min_refresh_interval_us,
+                                      int64_t  margin_us,
+                                      int64_t *out_flip_interval_us);
++
++META_EXPORT_TEST
++int meta_calculate_vrr_repeat_deadline (int64_t  anchor_us,
++                                        int64_t  content_interval_us,
++                                        int      n_flips,
++                                        int      next_flip,
++                                        int64_t  evasion_us,
++                                        int64_t  now_us,
++                                        int64_t *out_deadline_us,
++                                        int64_t *out_presentation_us);
++
++META_EXPORT_TEST
++gboolean meta_should_post_vrr_repeat (gboolean has_pending_update,
++                                      int64_t  pending_target_presentation_us,
++                                      int64_t  repeat_presentation_us);
+diff --git a/src/tests/kms-utils-unit-tests.c b/src/tests/kms-utils-unit-tests.c
+index f275c96..db6c74b 100644
+--- a/src/tests/kms-utils-unit-tests.c
++++ b/src/tests/kms-utils-unit-tests.c
+@@ -380,6 +380,148 @@ meta_test_kms_vrr_frame_repeat_limits (void)
+     }
+ }
+ 
++/* 23.976 Hz content presented as 3 flips, i.e. a 13902 µs flip interval */
++#define VRR_REPEAT_ANCHOR_US 1000000
++#define VRR_REPEAT_CONTENT_INTERVAL_US 41708
++#define VRR_REPEAT_EVASION_US 1500
++
++typedef struct
++{
++  const char *name;
++  int n_flips;
++  int next_flip;
++  int64_t now_us;
++  int expected_flip;
++  int64_t expected_deadline_us;
++  int64_t expected_presentation_us;
++} VrrRepeatDeadlineTestCase;
++
++static const VrrRepeatDeadlineTestCase vrr_repeat_deadline_test_cases[] = {
++  { "first repeat", 3, 1, 1000000, 1, 1012402, 1013902 },
++  { "second repeat", 3, 2, 1000000, 2, 1026305, 1027805 },
++  { "first repeat late", 3, 1, 1013000, 1, 1013000, 1014500 },
++  { "first repeat skipped", 3, 1, 1026305, 2, 1026305, 1027805 },
++  { "second repeat late", 3, 2, 1030000, 2, 1030000, 1031500 },
++  { "content update due", 3, 2, 1040208, 0, -1, -1 },
++  { "all repeats posted", 3, 3, 1000000, 0, -1, -1 },
++  { "no repeats", 1, 1, 1000000, 0, -1, -1 },
++  { "content update itself", 3, 0, 1000000, 0, -1, -1 },
++};
++
++static void
++meta_test_kms_vrr_repeat_deadline (void)
++{
++  size_t index;
++
++  for (index = 0; index < G_N_ELEMENTS (vrr_repeat_deadline_test_cases); index++)
++    {
++      const VrrRepeatDeadlineTestCase *test_case =
++        vrr_repeat_deadline_test_cases + index;
++      int64_t deadline_us = -1;
++      int64_t presentation_us = -1;
++      int flip;
++
++      g_test_message ("%s", test_case->name);
++
++      flip = meta_calculate_vrr_repeat_deadline (VRR_REPEAT_ANCHOR_US,
++                                                 VRR_REPEAT_CONTENT_INTERVAL_US,
++                                                 test_case->n_flips,
++                                                 test_case->next_flip,
++                                                 VRR_REPEAT_EVASION_US,
++                                                 test_case->now_us,
++                                                 &deadline_us,
++                                                 &presentation_us);
++      g_assert_cmpint (flip, ==, test_case->expected_flip);
++      g_assert_cmpint (deadline_us, ==, test_case->expected_deadline_us);
++      g_assert_cmpint (presentation_us,
++                       ==,
++                       test_case->expected_presentation_us);
++    }
++}
++
++static void
++meta_test_kms_vrr_repeat_deadline_even (void)
++{
++  int64_t now_us = VRR_REPEAT_ANCHOR_US;
++  int64_t previous_presentation_us = VRR_REPEAT_ANCHOR_US;
++  int next_flip = 1;
++  int n_posted = 0;
++  int64_t deadline_us;
++  int64_t presentation_us;
++  int flip;
++
++  /* Dispatching exactly at each deadline yields evenly spaced flips that
++   * end one flip interval before the next content update.
++   */
++  while ((flip = meta_calculate_vrr_repeat_deadline (VRR_REPEAT_ANCHOR_US,
++                                                     VRR_REPEAT_CONTENT_INTERVAL_US,
++                                                     3,
++                                                     next_flip,
++                                                     VRR_REPEAT_EVASION_US,
++                                                     now_us,
++                                                     &deadline_us,
++                                                     &presentation_us)))
++    {
++      g_assert_cmpint (flip, ==, next_flip);
++      g_assert_cmpint (deadline_us, >=, now_us);
++      g_assert_cmpint (presentation_us - previous_presentation_us,
++                       >=,
++                       VRR_REPEAT_CONTENT_INTERVAL_US / 3);
++      g_assert_cmpint (presentation_us - previous_presentation_us,
++                       <=,
++                       VRR_REPEAT_CONTENT_INTERVAL_US / 3 + 1);
++
++      previous_presentation_us = presentation_us;
++      now_us = deadline_us;
++      next_flip = flip + 1;
++      n_posted++;
++    }
++
++  g_assert_cmpint (n_posted, ==, 2);
++  g_assert_cmpint (VRR_REPEAT_ANCHOR_US + VRR_REPEAT_CONTENT_INTERVAL_US -
++                   previous_presentation_us,
++                   <=,
++                   VRR_REPEAT_CONTENT_INTERVAL_US / 3 + 1);
++}
++
++typedef struct
++{
++  const char *name;
++  gboolean has_pending_update;
++  int64_t pending_target_presentation_us;
++  int64_t repeat_presentation_us;
++  gboolean expected_post;
++} VrrRepeatPendingTestCase;
++
++static const VrrRepeatPendingTestCase vrr_repeat_pending_test_cases[] = {
++  { "nothing pending", FALSE, 0, 1013902, TRUE },
++  { "pending without target", TRUE, 0, 1013902, FALSE },
++  { "pending targeted after repeat", TRUE, 1041708, 1013902, TRUE },
++  { "pending targeted after last repeat", TRUE, 1041708, 1027805, TRUE },
++  { "pending targeted at repeat", TRUE, 1027805, 1027805, FALSE },
++  { "pending targeted before repeat", TRUE, 1020000, 1027805, FALSE },
++};
++
++static void
++meta_test_kms_vrr_repeat_pending (void)
++{
++  size_t index;
++
++  for (index = 0; index < G_N_ELEMENTS (vrr_repeat_pending_test_cases); index++)
++    {
++      const VrrRepeatPendingTestCase *test_case =
++        vrr_repeat_pending_test_cases + index;
++
++      g_test_message ("%s", test_case->name);
++
++      g_assert_cmpint (meta_should_post_vrr_repeat (test_case->has_pending_update,
++                                                    test_case->pending_target_presentation_us,
++                                                    test_case->repeat_presentation_us),
++                       ==,
++                       test_case->expected_post);
++    }
++}
++
+ static void
+ init_kms_utils_tests (void)
+ {
+@@ -393,6 +535,12 @@ init_kms_utils_tests (void)
+                    meta_test_kms_vrr_frame_repeat_rates);
+   g_test_add_func ("/backends/native/kms/vrr-frame-repeat/limits",
+                    meta_test_kms_vrr_frame_repeat_limits);
++  g_test_add_func ("/backends/native/kms/vrr-repeat-deadline/cases",
++                   meta_test_kms_vrr_repeat_deadline);
++  g_test_add_func ("/backends/native/kms/vrr-repeat-deadline/even",
++                   meta_test_kms_vrr_repeat_deadline_even);
++  g_test_add_func ("/backends/native/kms/vrr-repeat-deadline/pending",
++                   meta_test_kms_vrr_repeat_pending);
+ }
+ 
+ int
+-- 
+2.54.0 (Apple Git-157)
+

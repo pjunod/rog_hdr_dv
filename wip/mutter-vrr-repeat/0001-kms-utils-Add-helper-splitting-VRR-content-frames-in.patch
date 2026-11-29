@@ -1,0 +1,286 @@
+From 34dad5992a250c384b538c7b084435eef70e35ba Mon Sep 17 00:00:00 2001
+From: claude-agent <claude-agent@users.noreply.invalid>
+Date: Sun, 29 Nov 2026 12:03:14 -0500
+Subject: [PATCH 1/5] kms/utils: Add helper splitting VRR content frames into
+ even flips
+
+With variable refresh rate the panel scans the current frame out again
+by itself when no flip arrives within its maximum refresh interval. A
+content update that becomes due just after such a repeat started has to
+wait until that refresh completes. Content with a constant interval just
+above a multiple of the maximum refresh interval is then presented with
+alternating durations: 23.976 Hz video on a 48-240 Hz panel (41.71 ms
+per frame against 2 x 20.83 ms) is held alternately for about 37.6 and
+45.8 ms.
+
+Presenting each content frame as n evenly spaced flips, each at most the
+maximum refresh interval less a safety margin, keeps the panel from
+repeating frames on its own schedule. Add a pure helper that calculates
+n and the flip interval. It returns 1 when no repeat is needed, when
+the margin leaves no usable range, or when the flips would be shorter
+than the panel's minimum refresh interval.
+
+On a 48-240 Hz panel it gives three flips for 23.976 and 24 Hz, two for
+25, 29.97 and 30 Hz, and one for 50 Hz and above, for any margin up to
+800 us. The helper is not used yet.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/backends/native/meta-kms-utils.c |  70 ++++++++++++++
+ src/backends/native/meta-kms-utils.h |   7 ++
+ src/tests/kms-utils-unit-tests.c     | 138 +++++++++++++++++++++++++++
+ 3 files changed, 215 insertions(+)
+
+diff --git a/src/backends/native/meta-kms-utils.c b/src/backends/native/meta-kms-utils.c
+index 42bb27b..5213002 100644
+--- a/src/backends/native/meta-kms-utils.c
++++ b/src/backends/native/meta-kms-utils.c
+@@ -60,4 +60,74 @@ meta_calculate_drm_mode_vblank_duration_us (const drmModeModeInfo *drm_mode)
+   return value;
+ }
+ 
++/**
++ * meta_calculate_vrr_frame_repeat:
++ * @content_interval_us: interval between content updates
++ * @max_refresh_interval_us: longest interval the panel holds a frame for
++ *   before it scans the same frame out again by itself
++ * @min_refresh_interval_us: shortest refresh interval the panel supports
++ * @margin_us: safety margin below @max_refresh_interval_us
++ * @out_flip_interval_us: (out) (optional): interval between the flips that
++ *   present one content update
++ *
++ * With variable refresh rate, a content update that becomes due shortly
++ * after the panel started repeating the previous frame by itself has to wait
++ * until that refresh completes. Content with a constant interval just above a
++ * multiple of the maximum refresh interval, e.g. 23.976 Hz video on a panel
++ * with a 48 Hz minimum refresh rate, is then presented with alternating long
++ * and short durations.
++ *
++ * Presenting each content update as a number of evenly spaced flips, each
++ * at least @margin_us shorter than @max_refresh_interval_us, keeps the panel
++ * from repeating frames by itself. This calculates the smallest such number
++ * of flips.
++ *
++ * Callers should place flip k of a content update at
++ * start + k * @content_interval_us / n rather than accumulate
++ * @out_flip_interval_us, which is rounded down.
++ *
++ * Returns: the number of flips per content update; 1 when no repeat is
++ *   needed, or when the flips would have to be shorter than
++ *   @min_refresh_interval_us.
++ */
++int
++meta_calculate_vrr_frame_repeat (int64_t  content_interval_us,
++                                 int64_t  max_refresh_interval_us,
++                                 int64_t  min_refresh_interval_us,
++                                 int64_t  margin_us,
++                                 int64_t *out_flip_interval_us)
++{
++  int64_t limit_us;
++  int64_t n_flips;
++  int64_t flip_interval_us;
++
++  if (out_flip_interval_us)
++    *out_flip_interval_us = MAX (content_interval_us, 0);
++
++  if (content_interval_us <= 0 ||
++      max_refresh_interval_us <= 0 ||
++      margin_us < 0)
++    return 1;
++
++  limit_us = max_refresh_interval_us - margin_us;
++  if (limit_us <= 0 || limit_us < min_refresh_interval_us)
++    return 1;
++
++  if (content_interval_us <= limit_us)
++    return 1;
++
++  n_flips = (content_interval_us + limit_us - 1) / limit_us;
++  if (n_flips > G_MAXINT)
++    return 1;
++
++  flip_interval_us = content_interval_us / n_flips;
++  if (flip_interval_us < min_refresh_interval_us)
++    return 1;
++
++  if (out_flip_interval_us)
++    *out_flip_interval_us = flip_interval_us;
++
++  return (int) n_flips;
++}
++
+ 
+diff --git a/src/backends/native/meta-kms-utils.h b/src/backends/native/meta-kms-utils.h
+index 1a4cdb8..b354590 100644
+--- a/src/backends/native/meta-kms-utils.h
++++ b/src/backends/native/meta-kms-utils.h
+@@ -28,3 +28,10 @@ float meta_calculate_drm_mode_refresh_rate (const drmModeModeInfo *drm_mode);
+ 
+ META_EXPORT_TEST
+ int64_t meta_calculate_drm_mode_vblank_duration_us (const drmModeModeInfo *drm_mode);
++
++META_EXPORT_TEST
++int meta_calculate_vrr_frame_repeat (int64_t  content_interval_us,
++                                     int64_t  max_refresh_interval_us,
++                                     int64_t  min_refresh_interval_us,
++                                     int64_t  margin_us,
++                                     int64_t *out_flip_interval_us);
+diff --git a/src/tests/kms-utils-unit-tests.c b/src/tests/kms-utils-unit-tests.c
+index 34201c7..f275c96 100644
+--- a/src/tests/kms-utils-unit-tests.c
++++ b/src/tests/kms-utils-unit-tests.c
+@@ -246,6 +246,140 @@ meta_test_kms_update_fixed16 (void)
+   g_assert_cmpint (meta_fixed_16_to_int (-809041920), ==, -12345);
+ }
+ 
++/* A 48-240 Hz variable refresh rate range */
++#define VRR_MAX_REFRESH_INTERVAL_US (G_USEC_PER_SEC / 48)
++#define VRR_MIN_REFRESH_INTERVAL_US (G_USEC_PER_SEC / 240)
++
++typedef struct
++{
++  const char *name;
++  int64_t content_interval_us;
++  int expected_n_flips;
++} VrrFrameRepeatRateTestCase;
++
++static const VrrFrameRepeatRateTestCase vrr_frame_repeat_rate_test_cases[] = {
++  { "23.976 Hz", 41708, 3 },
++  { "24 Hz", 41667, 3 },
++  { "25 Hz", 40000, 2 },
++  { "29.97 Hz", 33367, 2 },
++  { "30 Hz", 33333, 2 },
++  { "50 Hz", 20000, 1 },
++  { "59.94 Hz", 16683, 1 },
++  { "60 Hz", 16667, 1 },
++  { "120 Hz", 8333, 1 },
++  { "240 Hz", 4167, 1 },
++};
++
++static void
++meta_test_kms_vrr_frame_repeat_rates (void)
++{
++  int64_t margin_us;
++
++  for (margin_us = 0; margin_us <= 800; margin_us += 100)
++    {
++      size_t index;
++
++      for (index = 0;
++           index < G_N_ELEMENTS (vrr_frame_repeat_rate_test_cases);
++           index++)
++        {
++          const VrrFrameRepeatRateTestCase *test_case =
++            vrr_frame_repeat_rate_test_cases + index;
++          int64_t flip_interval_us = -1;
++          int n_flips;
++
++          g_test_message ("%s, margin %" G_GINT64_FORMAT " µs",
++                          test_case->name, margin_us);
++
++          n_flips =
++            meta_calculate_vrr_frame_repeat (test_case->content_interval_us,
++                                             VRR_MAX_REFRESH_INTERVAL_US,
++                                             VRR_MIN_REFRESH_INTERVAL_US,
++                                             margin_us,
++                                             &flip_interval_us);
++          g_assert_cmpint (n_flips, ==, test_case->expected_n_flips);
++          g_assert_cmpint (flip_interval_us,
++                           ==,
++                           test_case->content_interval_us / n_flips);
++          g_assert_cmpint (flip_interval_us,
++                           >=,
++                           VRR_MIN_REFRESH_INTERVAL_US);
++          if (n_flips > 1)
++            {
++              g_assert_cmpint (flip_interval_us,
++                               <=,
++                               VRR_MAX_REFRESH_INTERVAL_US - margin_us);
++              /* One flip fewer would exceed the limit */
++              g_assert_cmpint (test_case->content_interval_us,
++                               >,
++                               (n_flips - 1) *
++                               (VRR_MAX_REFRESH_INTERVAL_US - margin_us));
++            }
++        }
++    }
++}
++
++typedef struct
++{
++  const char *name;
++  int64_t content_interval_us;
++  int64_t max_refresh_interval_us;
++  int64_t min_refresh_interval_us;
++  int64_t margin_us;
++  int expected_n_flips;
++  int64_t expected_flip_interval_us;
++} VrrFrameRepeatTestCase;
++
++static const VrrFrameRepeatTestCase vrr_frame_repeat_test_cases[] = {
++  { "unknown content interval", 0, 20833, 4166, 500, 1, 0 },
++  { "negative content interval", -41708, 20833, 4166, 500, 1, 0 },
++  { "unknown maximum refresh interval", 41708, 0, 4166, 500, 1, 41708 },
++  { "negative margin", 41708, 20833, 4166, -1, 1, 41708 },
++  { "margin exceeds maximum", 41708, 20833, 4166, 20833, 1, 41708 },
++  { "margin leaves less than minimum", 41708, 5000, 4166, 900, 1, 41708 },
++  { "exactly the limit", 20333, 20833, 4166, 500, 1, 20333 },
++  { "one above the limit", 20334, 20833, 4166, 500, 2, 10167 },
++  { "flips shorter than minimum", 6100, 6000, 4166, 0, 1, 6100 },
++  { "narrow range", 41708, 8333, 4166, 0, 6, 6951 },
++  { "no minimum", 41708, 20833, 0, 0, 3, 13902 },
++};
++
++static void
++meta_test_kms_vrr_frame_repeat_limits (void)
++{
++  size_t index;
++
++  for (index = 0; index < G_N_ELEMENTS (vrr_frame_repeat_test_cases); index++)
++    {
++      const VrrFrameRepeatTestCase *test_case =
++        vrr_frame_repeat_test_cases + index;
++      int64_t flip_interval_us = -1;
++      int n_flips;
++
++      g_test_message ("%s", test_case->name);
++
++      n_flips =
++        meta_calculate_vrr_frame_repeat (test_case->content_interval_us,
++                                         test_case->max_refresh_interval_us,
++                                         test_case->min_refresh_interval_us,
++                                         test_case->margin_us,
++                                         &flip_interval_us);
++      g_assert_cmpint (n_flips, ==, test_case->expected_n_flips);
++      g_assert_cmpint (flip_interval_us,
++                       ==,
++                       test_case->expected_flip_interval_us);
++
++      /* The flip interval is optional */
++      n_flips =
++        meta_calculate_vrr_frame_repeat (test_case->content_interval_us,
++                                         test_case->max_refresh_interval_us,
++                                         test_case->min_refresh_interval_us,
++                                         test_case->margin_us,
++                                         NULL);
++      g_assert_cmpint (n_flips, ==, test_case->expected_n_flips);
++    }
++}
++
+ static void
+ init_kms_utils_tests (void)
+ {
+@@ -255,6 +389,10 @@ init_kms_utils_tests (void)
+                    meta_test_kms_vblank_duration);
+   g_test_add_func ("/backends/native/kms/update/fixed16",
+                    meta_test_kms_update_fixed16);
++  g_test_add_func ("/backends/native/kms/vrr-frame-repeat/rates",
++                   meta_test_kms_vrr_frame_repeat_rates);
++  g_test_add_func ("/backends/native/kms/vrr-frame-repeat/limits",
++                   meta_test_kms_vrr_frame_repeat_limits);
+ }
+ 
+ int
+-- 
+2.54.0 (Apple Git-157)
+
