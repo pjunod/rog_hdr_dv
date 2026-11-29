@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "date": "2026-11-28",
+  "scope": "Showtime subtitle startup source and package verification",
+  "observed_failure": {
+    "error": "invalid subtitle stream index 0",
+    "stream_request_seconds": 2.78762603,
+    "uri_loaded_seconds": 2.787965023,
+    "first_media_info_seconds": 4.143927762
+  },
+  "change": "Apply initial subtitle selection after all pending URI loads and matching live stream discovery. Keep delayed menu rebuilding independent of playback selection.",
+  "source": {
+    "version": "50.0-2+rogdv5.18",
+    "patch_sha256": "0055c00b3581d808fb90d4c8868c7a35cfedbba199bc9978ff7ce0b1ef8d1abf",
+    "deb_sha256": "aae75b967dc6f595765f33179c8a987343839642d5d9892dae8b6e2612af602d",
+    "canonical_predecessor_version": "50.0-2+rogdv5.16",
+    "member_sha256": {
+      "play.py": "698ca48244c0b60b7a755cfa88753ee580bad88af5931f7e07c44393663ec82b",
+      "widgets/options.py": "5a3f624d43da43d930c6e469ab529cb6c08438c196d78b62ea16847017c428f3",
+      "widgets/window.py": "6609e502672cd969e07eb55a3f10d3c21b6bb02d3b34a0e6510fc253174fda16",
+      "mpris.py": "28a4b0bf40e9533e9b0761f50d7ece183cf1477622036e3b969bcde5e5278137"
+    }
+  },
+  "release_candidate": {
+    "version": "50.0-2+rogdv5.18+depfix1",
+    "deb_sha256": "b715ab3c935f74c7645bb1c21ae5058d699b83676dc57ce86865f0cdd98b07dd",
+    "rollback_version": "50.0-2+rogdv5.16+depfix1",
+    "rollback_sha256": "efde9bb2edb0b18ad7dfa8f38aeae4347f22f004379b2d8801cb438f7b00a700",
+    "dependency_fields_equal_to_rollback": true,
+    "payload_and_maintainer_scripts_equal_to_canonical_build": true
+  },
+  "verification": {
+    "offline_cases": [
+      "previous URI",
+      "subtitle-free media",
+      "duplicate updates",
+      "explicit None",
+      "explicit alternate track",
+      "same URI reopen",
+      "two rapid same-URI opens"
+    ],
+    "native_headless_uri_messages": [
+      "URI_LOADED",
+      "URI_LOADED"
+    ],
+    "runtime_qualification_in_scope": false
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "date": "2026-11-28",
+  "component": "ubuntu-gtk4-display-target",
+  "scope": "Focused exact viewport restoration, source replay, package build and offline APT rehearsal.",
+  "source": {
+    "package": "gtk4",
+    "version": "4.24.1+ds-1+rogdv7",
+    "public_patch": "patches/ubuntu-gtk4-display-target/0023-gsk-stabilize-rectangle-coverage-across-damage.patch",
+    "public_patch_sha256": "c85e5f4fb235769a8742adc9e53d4198f3e46bafea4d9cc91b0ae0be1f18ffd3",
+    "prior_project_tree": "245c0316b942e7ef229557106d8b83a75ffe26c4",
+    "candidate_tree": "cc56d8815af0f8b437d5277ea709625d9ab4d6a3",
+    "candidate_commit": "20be17a79b0074563d4af74c9abbb5e058d4fdf8",
+    "source_package_sha256": "3efbb5ca403bb3074458531b3bab97dfd133c45744aecd8dfd9906ba9eb17d72",
+    "debian_archive_sha256": "1f1fb09069345232a2d1ad68d09323823d06e57ea9323999860d1be5791b7b80",
+    "independent_source_replay_matches": true
+  },
+  "focused_runtime": {
+    "capture_width": 1280,
+    "capture_height": 800,
+    "pixels_per_capture": 1024000,
+    "evaluated_viewport_pixels": 921600,
+    "active_captures_at_616_nits": 6,
+    "raw_capture_format": "XR30",
+    "all_full_capture_bytes_equal": true,
+    "original_restored_and_fresh_equal": true,
+    "normal_damage": true,
+    "exact_viewport_tolerance_codes": 0,
+    "independent_evaluator_byte_match": true,
+    "launch_boot_unchanged": true,
+    "owned_descendants_reaped": true,
+    "private_receipt_sha256": "e30885f1e19455609a2cf8857fdfc8400e44da4cdf50d519a70ccb7f9fd9c369",
+    "evaluated_viewport_height": 720
+  },
+  "shipping_binary": {
+    "elf_sha256": "04ea42dd0881f1744ca653c2398db2ea40a53cfed7e56f4f7dc1292ab6d55aba",
+    "exported_abi_matches_prior_install": true,
+    "exported_symbols": 5525,
+    "gsk_shader_resources_matching_focused_build": 88,
+    "binary_manifest_sha256": "48b59738c6575c07aa7a9b1a9a137bbb3d8950247e44baeed27dee2cfc911eed"
+  },
+  "apt_rehearsal": {
+    "forward_upgrades": 8,
+    "inverse_restores": 8,
+    "removals": 0,
+    "artifacts": {
+      "gir1.2-gtk-4.0_4.24.1+ds-1+rogdv7_amd64.deb": "3f3fa4856f5aecf6bc94edc32e2ef492cd223a851d04b73e33c598bb1a3971a9",
+      "gstreamer1.0-gtk4_0.15.2-1ubuntu2+rogdv5.8+depfix4_amd64.deb": "71c3182296032863d040a4b3cf32f8fc6ea07c08c12938720639a85cd5537a35",
+      "gtk-update-icon-cache_4.24.1+ds-1+rogdv7_amd64.deb": "3f38051b0954a6180dd110a186e4ab365aa14339697bfb68a411f23e000a66fd",
+      "libgtk-4-1_4.24.1+ds-1+rogdv7_amd64.deb": "3f7624f48b31a897ecdedf0983b2bdc36846000f935e2ac5941a1a204101225e",
+      "libgtk-4-bin_4.24.1+ds-1+rogdv7_amd64.deb": "0608b6889472cea0c33c609eb412588155784c7afab4f973434b9c12cc8449c8",
+      "libgtk-4-common_4.24.1+ds-1+rogdv7_all.deb": "5796fcd5db071c4d847426f5821f7936528890330a48a16ee2cc07e57317f080",
+      "libgtk-4-dev_4.24.1+ds-1+rogdv7_amd64.deb": "6e4276018fb20141cbde2f5bcceb2d9b6d656c5632798890dbc1ec1bab5b10eb",
+      "showtime_50.0-2+rogdv5.16+depfix1_all.deb": "efde9bb2edb0b18ad7dfa8f38aeae4347f22f004379b2d8801cb438f7b00a700"
+    },
+    "rollback": {
+      "gir1.2-gtk-4.0_4.24.1+ds-1+rogdv6_amd64.deb": "af3f1d57eb961171230b9bcc30e862e8f25eb5b2d24f1569ca9700302b2847c8",
+      "gstreamer1.0-gtk4_0.15.2-1ubuntu2+rogdv5.8+depfix2_amd64.deb": "16c7a76da28d084f9703915645f3ec17703d2bed92b740f7228b6b9bafafe41b",
+      "gtk-update-icon-cache_4.24.1+ds-1+rogdv6_amd64.deb": "961fb69cf21dc04c575dddbecc0931dc5b6fba4547ccfb691b08c406b22b2618",
+      "libgtk-4-1_4.24.1+ds-1+rogdv6_amd64.deb": "08a47eddb3e2802d0df95a38a441eca9b25b5549f94cf0c451198d9ba0f4b293",
+      "libgtk-4-bin_4.24.1+ds-1+rogdv6_amd64.deb": "976862d04283995ee2689f8892ab743e6a516a32aba81ead8b7ab8cb9eed72c8",
+      "libgtk-4-common_4.24.1+ds-1+rogdv6_all.deb": "93e676de2cab53bc28fc447afef089eebcbb3b88f87b075edb340ebf5697a4a8",
+      "libgtk-4-dev_4.24.1+ds-1+rogdv6_amd64.deb": "1d87c2f2504e61697f5d5d352b3e620e4e013c9d09a1b83b63db65450ef30b16",
+      "showtime_50.0-2+rogdv5.15+depfix3_all.deb": "be5cfd380c0f8a7c6f77da53ea79b72af79747e2449227ad53ac9789a07985f5"
+    }
+  },
+  "qualification": "The focused diagnostic and offline rehearsal passed. Installed full-suite qualification is recorded separately."
+}

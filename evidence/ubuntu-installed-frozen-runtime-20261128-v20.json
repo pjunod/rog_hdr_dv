@@ -1,0 +1,42 @@
+{
+  "date": "2026-11-28",
+  "scope": "First complete frozen three-phase run against the installed GTK and WebKit recovery closure.",
+  "run": "v20",
+  "boot_consistency": {
+    "launch_to_outer_exit": true,
+    "independent_evaluation_in_launch_boot": true
+  },
+  "outer_receipt_sha256": "db88066962ceecef3463fd1b0eb6a11294c87421d60cf83e8296484d6af9d0bf",
+  "independent_evaluation_receipt_sha256": "69ab4fee84ac3036f772fda12a305d55e4a3ce2a5abb7f46fccfed497eb2a499",
+  "qualifies": false,
+  "attribution": {
+    "run": "028",
+    "evaluator_valid": true,
+    "exact_viewport_restoration": true
+  },
+  "showtime_caption": {
+    "run": "004",
+    "captures_completed": 7,
+    "exact_active_and_disabled_restoration": true,
+    "passed": false,
+    "application_error": "gst_play_set_subtitle_track rejected index 0",
+    "ordering": {
+      "subtitle_error_seconds": 2.78762603,
+      "uri_loaded_seconds": 2.787965023,
+      "first_stream_collection_seconds": 2.801742826,
+      "first_media_info_seconds": 4.143927762
+    },
+    "receipt_sha256": "4c5d8d150212429c1ac126b789427e48bcbce8b60bc550b2735d1833163702b0"
+  },
+  "browser": {
+    "fresh_cases_captured": 12,
+    "fresh_cases_passed": 12,
+    "phases_passed": 54,
+    "independent_same_boot_replay": true,
+    "analysis_sha256": "16e321eee2d94b6c8c7020b53642927335802135dce6c66bab3ec0b9ac90277d"
+  },
+  "cleanup": {
+    "owned_descendants_reaped": true,
+    "failures": 0
+  }
+}

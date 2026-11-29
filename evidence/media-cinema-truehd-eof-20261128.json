@@ -1,0 +1,43 @@
+{
+  "date": "2026-11-28",
+  "effort": "E-AA7E9A5CE9",
+  "scope": "Private Cinema loopback fMP4 playback with a PipeWire ALSA file sink",
+  "cinema_source": "c644a49",
+  "mpv_source": "0.42.0-0ubuntu0+rogdv5.9 Debian source with a decoder EOF prototype",
+  "mpv_executable_sha256": "53af0792a22ffb362a62ec0d3760dd27e77bf35c71bd4bb5608e69b9678ab29e",
+  "avformat_source": "FFmpeg 8.1.2 with a two-buffer adaptation of proposed MAT finalization",
+  "avformat_library_sha256": "c0c4ae594522e8625cda3fa6b64da5702239ab7fbe7c11d9592594061d9d6256",
+  "upstream_proposal": "https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/24424",
+  "fixtures": [
+    {
+      "source": "FFmpeg FATE truehd/atmos.thd with synthetic video",
+      "source_access_units": 128,
+      "source_bytes": 58738,
+      "source_sha256": "020c9b9e67f80de105663af191740f8b60f550107c9f765b632f4cd5efb1c6ab",
+      "existing_player_with_patched_library": {"recovered_access_units": 120, "recovered_bytes": 55196},
+      "combined_prototype": {"identical": true, "recovered_bytes": 58738, "mat_bursts": 6}
+    },
+    {
+      "source": "Synthetic TrueHD channel-identification stream",
+      "source_bytes": 1869792,
+      "source_sha256": "b2ac0b873951db3755cc2a79eee346f1e1f96357287065b345f385fb8475f1c6",
+      "combined_prototype": {"identical": true, "recovered_bytes": 1869792, "mat_bursts": 300}
+    }
+  ],
+  "standalone_muxer": {
+    "both_truehd_streams_identical": true,
+    "previous_truehd_burst_prefixes_unchanged": true,
+    "unchanged_control_outputs": ["AC-3", "E-AC-3", "DTS core"]
+  },
+  "transport_controls": {
+    "truehd_pause_resume_contiguous": true,
+    "truehd_seek_contiguous": true,
+    "ac3_fell_back_once_in_same_process": true,
+    "ac3_fallback_pcm_matches_reference_matrix": true
+  },
+  "limits": [
+    "The initial comparison used a loader environment override that Cinema removes. The recorded comparison verifies the library hash at the container's normal resolution path.",
+    "Prototype build with temporary libavformat mount and rebuilt mpv executable. Release packaging and independent review remain open.",
+    "Tests used prebuilt loopback playlists. Plurx server behavior, physical receiver and Atmos rendering remain open."
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "date": "2026-11-28",
+  "effort": "E-AA7E9A5CE9",
+  "scope": "Digital software bench using private ALSA file sinks and an upstream mpv build. Source replay covers the project series.",
+  "mpv_upstream": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
+  "project_source_commit": "77823c2d09a9b23d2ff8faa1e2dd637ce7d1ffa6",
+  "project_candidate_tree": "f9661686c6d230a66dc95a3e4d0f28e4953ee32a",
+  "bench_source_diff_sha256": "5b70d26ee3638215036f1f827106601d301d0cf2a96b4f1d1ce05df368c9428f",
+  "project_patch_sha256": "23bb9c6d26f78e233877f9aa3113da776ac21baac18c19b3b1da47e9d71a3fd0",
+  "image_id": "sha256:a1bf77721a566f74df5278bda6c63323aff3f5a3c250092e78de1b1ac1ba1105",
+  "versions": {
+    "mpv": "0.42.0",
+    "pipewire": "1.6.8",
+    "wireplumber": "0.5.17"
+  },
+  "baseline": {
+    "case": "forced AC-3 on a PCM-only graph",
+    "audio_open_attempts": 27,
+    "alsa_bytes": 0,
+    "player_exit": 0
+  },
+  "cases": [
+    {
+      "case": "forced AC-3, PCM-only graph",
+      "pcm_fallbacks": 1,
+      "expected_matrix": "5.1 into 7.1",
+      "matrix_match": true
+    },
+    {
+      "case": "forced TrueHD, PCM-only graph",
+      "pcm_fallbacks": 1,
+      "expected_matrix": "5.1 into 7.1",
+      "matrix_match": true
+    },
+    {
+      "case": "forced AC-3, capable default",
+      "pcm_fallbacks": 0,
+      "identical": true,
+      "iec61937_bursts": 188,
+      "payload_bytes": 481280,
+      "payload_sha256": "80da31068cbfea42e6141c8891d89c829233fb9a898db8084e757d94218373a0"
+    },
+    {
+      "case": "forced AC-3, PCM-only default with capable alternate and selected-sink policy",
+      "policy_commit": "a28f4f2f530dc7012398489b42829e981fdb1339",
+      "pcm_fallbacks": 1,
+      "expected_matrix": "5.1 into 7.1",
+      "matrix_match": true,
+      "alternate_sink_bytes": 0
+    },
+    {
+      "case": "ordinary 7.1 PCM with selected-sink policy",
+      "pcm_fallbacks": 0,
+      "expected_matrix": "7.1 identity",
+      "matrix_match": true
+    }
+  ],
+  "open": [
+    "project binary package build",
+    "PCM reopen on a mid-playback route switch",
+    "receiver and Cinema testing"
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "date": "2026-11-28",
+  "effort": "E-AA7E9A5CE9",
+  "scope": "Private amd64 Debian runtime and actual Cinema PipeWire route monitor, with the reviewed DTS-HD MA muxed HLS fixture replayed through virtual sinks.",
+  "launch_code_review_head": "bf44422b1ce09adfd303efd4d3c18db677d4bd87",
+  "launch_candidate_head": "e0cacc37a33ef8ce306f30fdfe5ee6e93f6dc4ae",
+  "server_fixture_source": "2ebd88124a85f7ebd4dd52420eddefb2ebefc65c",
+  "mpv_source_commit": "0beefd172cfecc422bdfab89b35f17fbda5f3699",
+  "mpv_source_tree": "e3db6f3598754b3edb92cc11ad89d4df539a3ae2",
+  "mpv_version": "0.42.0-0ubuntu0+rogdv5.9+matbench3",
+  "ffmpeg_version": "7:8.1.2-2ubuntu2+rogdv4.2+matbench1",
+  "mpv_deb_sha256": "e0ec10c8ad3fa949be8165906ea2f66f92b216a98ec78a59a3d845ae238e764f",
+  "installed_mpv_sha256": "219f2e942a8bc537d7dc39deab2969e7e756904a856019bf3854d3436f0ea9da",
+  "unit_tests": {
+    "cinema": 160,
+    "cinema_and_s7_combined_preview_route_and_soundtrack": 18
+  },
+  "runs": {
+    "pcm_only": {
+      "same_player_title_track": true,
+      "fallback_sink_policy": "",
+      "encoded_prefix_match": true,
+      "captured_encoded_prefix_bytes": 124252,
+      "encoded_restored": true,
+      "bit_exact_dts_hd_bytes_after_return": 201460,
+      "pcm_channels": 8,
+      "last_interval_exact_pcm_frames": 133120,
+      "captured_pcm_frames_before_option_update": 78848,
+      "first_mismatch_frames_after_option_update": null,
+      "pcm_reference_offset_before_update_frames": 51200,
+      "pcm_reference_offset_after_update_frames": 51200,
+      "mismatched_frames_without_realignment": 0,
+      "refresh_seeks_during_pcm": 0,
+      "pcm_decoder_opens": 1,
+      "pcm_output_opens": 1,
+      "old_sink_bytes_after_pcm": 0,
+      "playback_advanced": true,
+      "controller_errors": []
+    },
+    "ac3_but_no_dts": {
+      "same_player_title_track": true,
+      "fallback_sink_policy": "ac3",
+      "encoded_prefix_match": true,
+      "captured_encoded_prefix_bytes": 154076,
+      "encoded_restored": true,
+      "bit_exact_dts_hd_bytes_after_return": 147404,
+      "pcm_channels": 8,
+      "last_interval_exact_pcm_frames": 133120,
+      "captured_pcm_frames_before_option_update": 71680,
+      "first_mismatch_frames_after_option_update": null,
+      "pcm_reference_offset_before_update_frames": 57344,
+      "pcm_reference_offset_after_update_frames": 57344,
+      "mismatched_frames_without_realignment": 0,
+      "refresh_seeks_during_pcm": 0,
+      "pcm_decoder_opens": 1,
+      "pcm_output_opens": 1,
+      "old_sink_bytes_after_pcm": 0,
+      "playback_advanced": true,
+      "controller_errors": []
+    }
+  },
+  "limits": [
+    "Both captures assess continuity through the codec-policy update once PCM is playing.",
+    "The first AC-3 fixture attempt used the default PCM-only config. The corrected config exposed exactly AC-3, and only that case was repeated.",
+    "The private build was installed only in a network-disabled device-free container. The installed ROG version, APT state and attended HDMI acceptance are separate."
+  ]
+}

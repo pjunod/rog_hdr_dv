@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Consumer pin re-releases: control rewriting, record validation and repacks."""
+import errno
 import hashlib
 import importlib.util
 import json
@@ -85,10 +86,24 @@ class ReleaseControl(unittest.TestCase):
 class RecordedReleases(unittest.TestCase):
     def test_real_file_is_accepted(self):
         releases = repack.consumer_releases()
-        self.assertEqual(releases['showtime']['release']['version'], '50.0-2+rogdv5.15+depfix3')
+        self.assertEqual(releases['showtime']['release']['version'], '50.0-2+rogdv5.18+depfix1')
+        sink = releases['rust-gst-plugin-gtk4']
+        self.assertEqual(sink['release']['input']['version'], '0.15.2-1ubuntu2+rogdv5.8+depfix2')
         pins = repack.current_pins()
         self.assertEqual(pins['libgstgtk-dovi-core0'], repack.recipe.CORE_VERSION)
-        self.assertEqual(pins['gstreamer1.0-gtk4'], '0.15.2-1ubuntu2+rogdv5.8+depfix2')
+        self.assertEqual(pins['gstreamer1.0-gtk4'], '0.15.2-1ubuntu2+rogdv5.8+depfix4')
+        self.assertEqual(pins['libgtk-4-1'], '4.24.1+ds-1+rogdv7')
+
+    def test_historical_release_retains_its_original_pins(self):
+        rollback = repack._recorded('showtime', '50.0-2+rogdv5.16+depfix1')
+        self.assertEqual(rollback['release']['deb_sha256'],
+                         'efde9bb2edb0b18ad7dfa8f38aeae4347f22f004379b2d8801cb438f7b00a700')
+        entry = repack._recorded('showtime', '50.0-2+rogdv5.15+depfix3')
+        self.assertEqual(entry['base']['version'], '50.0-2+rogdv5.15')
+        self.assertEqual(entry['release']['pins']['libgtk-4-1'], '4.24.1+ds-1+rogdv6')
+        self.assertEqual(entry['release']['pins']['gstreamer1.0-gtk4'], PINS['gstreamer1.0-gtk4'])
+        with self.assertRaises(repack.PreparationError):
+            repack._recorded('showtime', '50.0-2+rogdv5.16+depfix2')
 
     def mutated(self, change):
         data = json.loads((FOLDER / 'package-inputs/consumer-releases.json').read_text())
@@ -109,14 +124,46 @@ class RecordedReleases(unittest.TestCase):
         def receipt(r): r['showtime']['release']['receipt'] = '../evidence/x.json'
         def missing(r): r['showtime']['release']['receipt'] = 'evidence/does-not-exist.json'
         def name(r): r['showtime']['package'] = 'other'
-        for change in (version, zero, sha, receipt, missing, name):
+        def predecessor(r): r['rust-gst-plugin-gtk4']['release']['input']['deb_sha256'] = '9' * 64
+        for change in (version, zero, sha, receipt, missing, name, predecessor):
             with self.subTest(change=change.__name__), self.assertRaises(repack.PreparationError):
                 self.mutated(change)
 
     def test_publisher_uses_recorded_release_versions(self):
         self.assertEqual(managed.expected_version('rust-gst-plugin-gtk4', {}),
-                         '0.15.2-1ubuntu2+rogdv5.8+depfix2')
-        self.assertEqual(managed.expected_version('showtime', {}), '50.0-2+rogdv5.15+depfix3')
+                         '0.15.2-1ubuntu2+rogdv5.8+depfix4')
+        self.assertEqual(managed.expected_version('showtime', {}), '50.0-2+rogdv5.18+depfix1')
+
+
+class AtomicArchivePublication(unittest.TestCase):
+    def test_failed_flush_leaves_no_partial_archive_or_staging_file(self):
+        archive = b'pinned archive bytes'
+        digest = hashlib.sha256(archive).hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / 'candidate.deb'
+            with unittest.mock.patch.object(repack.os, 'fsync', side_effect=OSError(errno.ENOSPC, 'disk full')):
+                with self.assertRaises(OSError) as error:
+                    repack._publish_archive(destination, archive, digest)
+            self.assertEqual(error.exception.errno, errno.ENOSPC)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+            repack._publish_archive(destination, archive, digest)
+            self.assertEqual(destination.read_bytes(), archive)
+
+    def test_matching_concurrent_publish_reuses_the_winner(self):
+        archive = b'pinned archive bytes'
+        digest = hashlib.sha256(archive).hexdigest()
+        link = repack.os.link
+
+        def concurrent_link(staged, output):
+            link(staged, output)
+            raise FileExistsError(output)
+
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / 'candidate.deb'
+            with unittest.mock.patch.object(repack.os, 'link', side_effect=concurrent_link):
+                repack._publish_archive(destination, archive, digest)
+            self.assertEqual(destination.read_bytes(), archive)
+            self.assertEqual(list(Path(directory).iterdir()), [destination])
 
 
 @unittest.skipUnless(shutil.which('dpkg-deb'), 'dpkg-deb is required')
@@ -124,12 +171,16 @@ class RepackRoundTrip(unittest.TestCase):
     def build(self, root, name, control, payload):
         tree = root / name
         (tree / 'DEBIAN').mkdir(parents=True)
+        (tree / 'DEBIAN').chmod(0o755)
         (tree / 'DEBIAN/control').write_text(control)
+        script = tree / 'DEBIAN/postinst'
+        script.write_text('#!/bin/sh\nexit 0\n')
+        script.chmod(0o755)
         (tree / 'usr/share/demo').mkdir(parents=True)
         (tree / 'usr/share/demo/file').write_text(payload)
         output = root / f'{name}.deb'
         subprocess.run(['dpkg-deb', '--root-owner-group', '--build', str(tree), str(output)],
-                       check=True, capture_output=True)
+                       check=True, stdout=subprocess.DEVNULL)
         return output
 
     def setUp(self):
@@ -140,34 +191,67 @@ class RepackRoundTrip(unittest.TestCase):
         self.base = self.build(self.root, 'base', control, 'payload\n')
         base_sha = hashlib.sha256(self.base.read_bytes()).hexdigest()
         releases = repack.consumer_releases()
-        entry = dict(releases['showtime'])
-        entry['base'] = dict(entry['base'], deb_sha256=base_sha)
+        current = dict(releases['showtime'])
+        current['history'] = [
+            {**item, 'base': {**item['base'], 'deb_sha256': base_sha}}
+            if item['release']['version'] == '50.0-2+rogdv5.15+depfix3' else item
+            for item in current['history']
+        ]
         self.patcher = unittest.mock.patch.object(
-            repack, 'consumer_releases', lambda: dict(releases, showtime=entry))
+            repack, 'consumer_releases', lambda: dict(releases, showtime=current))
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
+        self.legacy = '50.0-2+rogdv5.15+depfix3'
 
     def test_repack_then_verify(self):
-        output = repack.repack('showtime', self.base, self.root / 'out')
+        output = repack.repack('showtime', self.base, self.root / 'out', self.legacy)
         self.assertEqual(output.name, 'showtime_50.0-2+rogdv5.15+depfix3_all.deb')
         fields = repack.parse_control(repack._dpkg_field_text(output))
         self.assertEqual(fields['Version'], '50.0-2+rogdv5.15+depfix3')
-        repack.verify('showtime', self.base, output)
+        repack.verify('showtime', self.base, output, version=self.legacy)
         with self.assertRaises(repack.PreparationError):
-            repack.verify('showtime', self.base, output, recorded=True)
+            repack.verify('showtime', self.base, output, recorded=True, version=self.legacy)
 
     def test_verify_refuses_different_payload_or_base(self):
-        output = repack.repack('showtime', self.base, self.root / 'out')
+        output = repack.repack('showtime', self.base, self.root / 'out', self.legacy)
         other = self.build(self.root, 'other', SHOWTIME, 'changed\n')
         with self.assertRaises(repack.PreparationError):
-            repack.verify('showtime', other, output)
+            repack.verify('showtime', other, output, version=self.legacy)
         tampered = self.build(self.root, 'tampered', repack.release_control(
             SHOWTIME, '50.0-2+rogdv5.15+depfix3', repack.current_pins()), 'changed\n')
         with self.assertRaises(repack.PreparationError):
-            repack.verify('showtime', self.base, tampered)
+            repack.verify('showtime', self.base, tampered, version=self.legacy)
         wrong_control = self.build(self.root, 'wrong', SHOWTIME, 'payload\n')
         with self.assertRaises(repack.PreparationError):
-            repack.verify('showtime', self.base, wrong_control)
+            repack.verify('showtime', self.base, wrong_control, version=self.legacy)
+
+    def test_control_member_repack_preserves_scripts_and_compressed_payload(self):
+        releases = repack.consumer_releases()
+        entry = releases['showtime']
+        entry['base'] = dict(entry['base'], deb_sha256=repack._sha256_file(self.base))
+        release = entry['release']
+        expected = repack._control_member_repack(self.base, release)
+        release['deb_sha256'] = hashlib.sha256(expected).hexdigest()
+        with unittest.mock.patch.object(repack, 'consumer_releases', return_value=releases):
+            output = repack.repack('showtime', self.base, self.root / 'raw')
+            inode = output.stat().st_ino
+            self.assertEqual(repack.repack('showtime', self.base, output.parent), output)
+            self.assertEqual(output.stat().st_ino, inode)
+            repeat = repack.repack('showtime', self.base, self.root / 'repeat')
+            self.assertEqual(output.read_bytes(), repeat.read_bytes())
+            repack.verify('showtime', self.base, output, recorded=True)
+            before = repack._ar_records(self.base.read_bytes())
+            after = repack._ar_records(output.read_bytes())
+            self.assertEqual((after[0], after[2]), (before[0], before[2]))
+            candidate = bytearray(output.read_bytes())
+            candidate[-1] ^= 1
+            output.write_bytes(candidate)
+            with self.assertRaises(repack.PreparationError):
+                repack.verify('showtime', self.base, output)
+            with self.assertRaises(repack.PreparationError):
+                repack.repack('showtime', self.base, output.parent)
+            self.assertEqual(output.read_bytes(), candidate)
+            self.assertEqual(list(output.parent.iterdir()), [output])
 
 
 if __name__ == '__main__':

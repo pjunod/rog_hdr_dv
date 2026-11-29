@@ -1,0 +1,46 @@
+{
+  "date": "2026-11-28",
+  "effort": "E-AA7E9A5CE9",
+  "scope": "Unsigned private amd64 packages installed and exercised in a device-free Linux image",
+  "source_integration": "850d637dc30a6470500c05f9f5629fef6ae10f55",
+  "runtime_image": "sha256:419dc8674db4feaa61dff42e743514f5c545cb72888d03dfb6199909cf963514",
+  "packages": {
+    "mpv": {
+      "version": "0.42.0-0ubuntu0+rogdv5.9+matbench1",
+      "sha256": "0934bc8289537de0af0c76edb821826e3d158c815c83e269baf90f4c1eed3282",
+      "installed_elf_sha256": "aea8c8e10049906b631b0c8866ea5f251a43812928544700d2508405ee36899c"
+    },
+    "ffmpeg": {
+      "version": "7:8.1.2-2ubuntu2+rogdv4.2+matbench1",
+      "sha256": "3644c967f9224b475556521fd95266039f8ab5e686d2bea21e70a80f50f1cf69",
+      "standard_only_profile": "pkg.ffmpeg.noextra"
+    },
+    "libavformat62": {
+      "version": "7:8.1.2-2ubuntu2+rogdv4.2+matbench1",
+      "sha256": "501ef2fd75adddab23dfbfaa528053bffeaa8aeabea5fa97f8e24246714a3498",
+      "installed_elf_sha256": "5ec453fe4ad87055b8b4839f3386a4dc89482e86ca172bf9f40b25967c7684c0"
+    },
+    "unmodified_stock_siblings": {
+      "version": "7:8.1.2-2ubuntu2",
+      "packages": ["libavutil60", "libswresample6", "libswscale9"]
+    }
+  },
+  "package_checks": {
+    "mpv_libmpv2_libmpv_dev_file_lists_and_relations_match_5_9_after_version_normalization": true,
+    "mpv_install_payload_verification_passed_with_distro_doc_paths_included": true,
+    "paired_dpkg_audit_clean": true
+  },
+  "loopback_results": [
+    {"source": "TrueHD Atmos FATE vector", "bytes": 58738, "bit_exact": true},
+    {"source": "Synthetic TrueHD channel-identification vector", "bytes": 1869792, "bit_exact": true},
+    {"source": "DTS-HD MA FATE vector", "bytes": 6598176, "bit_exact": true,
+     "fallback_pcm_channels": 8, "sample_exact_frames_per_channel": 600064},
+    {"source": "Synthetic AC-3 channel-identification vector", "active_pcm_reopens": 1,
+     "same_process_to_eof": true, "pcm_matrix_match": true}
+  ],
+  "limits": [
+    "Prebuilt loopback playlists and a digital ALSA file sink. No physical receiver, actual Plurx server selection, or display regression claim.",
+    "The first full FFmpeg build was stopped to preserve independently reserved release storage. The standard amd64 profile then built on a separate host.",
+    "The version suffix is private to this build. No published package, i386 build, or live install."
+  ]
+}

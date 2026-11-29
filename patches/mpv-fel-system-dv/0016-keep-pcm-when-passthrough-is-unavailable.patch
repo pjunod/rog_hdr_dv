@@ -1,0 +1,68 @@
+From 0beefd172cfecc422bdfab89b35f17fbda5f3699 Mon Sep 17 00:00:00 2001
+From: Codex Agent <codex-agent@invalid>
+Date: Sat, 28 Nov 2026 16:25:10 -0500
+Subject: [PATCH] player: retain PCM after unusable passthrough policy changes
+
+Output negotiation can already have selected PCM by the time a route
+controller sets audio-spdif. If the revised codec policy still cannot
+select an encoded decoder for this track, keep its current decoder and
+queued samples. Cancel the automatic passthrough retry for this track.
+Leave encoded reopening available when the policy allows it again.
+---
+ player/command.c | 33 ++++++++++++++++++++++++++++++++-
+ 1 file changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/player/command.c b/player/command.c
+index 704a568a0942ce3703c0a8f732cea9cfbbdd159b..22c8c51811f01618788221f7f2fd617de9bdff92 100644
+--- a/player/command.c
++++ b/player/command.c
+@@ -8464,6 +8464,35 @@ void mp_option_change_callback(void *ctx, struct m_config_option *co, uint64_t f
+     }
+ }
+ 
++static bool keep_pcm_when_passthrough_is_unavailable(struct ao_chain *ao_c,
++                                                     struct m_config_option *co)
++{
++    if (ao_c->spdif_passthrough || !co || strcmp(co->name, "audio-spdif") != 0)
++        return false;
++
++    struct track *track = ao_c->track;
++    if (!track || !track->stream || !track->stream->codec ||
++        !track->stream->codec->codec)
++        return false;
++
++    const char *codec = track->stream->codec->codec;
++    const char *pref = *(char **)co->data;
++    struct mp_decoder_list *decoders = select_spdif_codec(codec, pref);
++    if (!decoders->num_entries) {
++        talloc_free(decoders);
++        decoders = select_dsd_codec(codec, pref);
++    }
++    bool encoded = decoders->num_entries > 0;
++    talloc_free(decoders);
++    if (encoded)
++        return false;
++
++    // The live decoder is already PCM. Keep its queued samples and cancel
++    // the passthrough retry while the policy excludes this track.
++    ao_c->spdif_failed = false;
++    return true;
++}
++
+ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *callback)
+ {
+     struct MPOpts *opts = mpctx->opts;
+@@ -8578,7 +8607,9 @@ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *
+     if (flags & UPDATE_DEMUXER)
+         mpctx->demuxer_changed = true;
+ 
+-    if (flags & UPDATE_AD && mpctx->ao_chain) {
++    if ((flags & UPDATE_AD) && mpctx->ao_chain &&
++        !keep_pcm_when_passthrough_is_unavailable(mpctx->ao_chain, co))
++    {
+         uninit_audio_chain(mpctx);
+         reinit_audio_chain(mpctx);
+     }
+-- 
+2.54.0 (Apple Git-157)
+

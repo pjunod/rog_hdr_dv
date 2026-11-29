@@ -77,6 +77,28 @@ class ManagedPolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'hash differs'):
             managed.verify_index(rows, corrupt)
 
+    def test_recorded_consumer_archive_hash_gates_publication_and_apt(self):
+        data = managed.families()
+        for source in ('rust-gst-plugin-gtk4', 'showtime'):
+            with self.subTest(source=source):
+                name, arch = next(iter(managed.expected(data[source])))
+                release = managed.consumer_release(source)
+                row = {'Package': name, 'Architecture': arch, 'Source': source,
+                       'Version': release['version'], 'SHA256': release['deb_sha256']}
+                installed = [{'Package': name, 'Architecture': arch}]
+                planned = f"Inst {name} ({release['version']} project [{arch}])"
+                managed.validate_bundle([row], data)
+                self.assertEqual(managed.preflight(installed, [row], data),
+                                 [f"{name}:{arch}={release['version']}"])
+                managed.validate_simulation(planned, [row], data)
+                wrong = dict(row, SHA256='0' * 64)
+                with self.assertRaisesRegex(ValueError, 'reviewed release SHA256'):
+                    managed.validate_bundle([wrong], data)
+                with self.assertRaisesRegex(ValueError, 'no complete family'):
+                    managed.preflight(installed, [wrong], data)
+                with self.assertRaisesRegex(ValueError, 'lacks exact intended'):
+                    managed.validate_simulation(planned, [wrong], data)
+
     def test_missing_mixed_duplicate_and_foreign_refused(self):
         data, rows = fixture()
         for bad in (rows[:1], rows + [rows[0]], [dict(rows[0], Version='stock'), rows[1]],
@@ -372,6 +394,10 @@ if name == 'id':
 elif name == 'dpkg-query':
     if os.environ.get('POLICY_ONLY') == 'yes':
         print('mpv amd64 0.42.0-0ubuntu0+rogdv5.5 ii ')
+    status = int(os.environ.get('INVENTORY_STATUS', '0'))
+    if status:
+        print('fixture dpkg-query diagnostic', file=sys.stderr)
+        sys.exit(status)
 elif name == 'curl':
     Path(args[args.index('-o') + 1]).write_text('new fixture key')
 elif name == 'apt-get' and args[0] == 'update' and os.environ.get('FAIL_UPDATE') == 'yes':
@@ -400,6 +426,23 @@ elif name == 'apt-get' and args[0] == 'update' and os.environ.get('FAIL_UPDATE')
                 self.assertNotIn('apt-get install', calls)
                 self.assertNotIn('apt-get -s', calls)
                 self.assertNotIn('apt-mark unhold', calls)
+
+    def test_fatal_inventory_error_preserves_existing_configuration(self):
+        source = self.etc / 'apt/sources.list.d/rog-hdr-dv.sources'
+        source.write_bytes(b'existing source\n')
+        result = self.setup(INVENTORY_STATUS='2')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('fixture dpkg-query diagnostic', result.stderr)
+        self.assertEqual(source.read_bytes(), b'existing source\n')
+        self.assertFalse((self.etc / 'apt/keyrings/rog-hdr-dv.asc').exists())
+        calls = (self.root / 'calls').read_text()
+        self.assertNotIn('curl ', calls)
+        self.assertNotIn('apt-get ', calls)
+
+    def test_absent_inventory_entries_allow_noop_setup(self):
+        result = self.setup(INVENTORY_STATUS='1')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('configured intentionally', result.stdout)
 
     def test_existing_admin_directory_modes_survive_success_and_failure(self):
         directories = [self.etc / path for path in ('apt/keyrings', 'apt/sources.list.d', 'apt/preferences.d')]

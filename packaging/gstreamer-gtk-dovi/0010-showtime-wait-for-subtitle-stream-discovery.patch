@@ -1,0 +1,132 @@
+From: Codex contributors <codex@invalid>
+Subject: [PATCH] showtime: wait for media info before selecting default subtitles
+
+Opening a file activates subtitle index zero before GstPlay has even
+loaded the new URI. GstPlay rejects the index when media info is absent,
+and selecting against the previous file is also possible.
+
+Wait for every requested URI load and matching live media info, including
+when the same URI is opened again before earlier notifications arrive.
+Apply the initial index once and let explicit subtitle actions supersede
+it. Keep delayed menu rebuilds from sending playback actions.
+
+--- a/showtime/play.py
++++ b/showtime/play.py
+@@ -305,6 +305,7 @@
+     duration_changed = GObject.Signal(name="duration-changed", arg_types=(object,))
+     position_updated = GObject.Signal(name="position-updated", arg_types=(object,))
+     seek_done = GObject.Signal(name="seek-done")
++    uri_loaded = GObject.Signal(name="uri-loaded", arg_types=(object,))
+     media_info_updated = GObject.Signal(name="media-info-updated", arg_types=(object,))
+     volume_changed = GObject.Signal(name="volume-changed")
+     end_of_stream = GObject.Signal(name="end-of-stream")
+@@ -356,6 +357,9 @@
+             case GstPlay.PlayMessage.SEEK_DONE:
+                 self.emit("seek-done")
+ 
++            case GstPlay.PlayMessage.URI_LOADED:
++                self.emit("uri-loaded", GstPlay.PlayMessage.parse_uri_loaded(msg))
++
+             case GstPlay.PlayMessage.MEDIA_INFO_UPDATED:
+                 self.emit(
+                     "media-info-updated",
+--- a/showtime/widgets/options.py
++++ b/showtime/widgets/options.py
+@@ -15,7 +15,6 @@
+ )
+ 
+ from showtime import PREFIX, state_settings
+-from showtime.utils import lookup_action
+ 
+ 
+ @Gtk.Template.from_resource(f"{PREFIX}/gtk/options.ui")
+@@ -116,7 +115,6 @@
+             _("None"), f"win.select-subtitles(uint16 {GLib.MAXUINT16})"
+         )
+ 
+-        subs = 0
+         for index, stream in enumerate(media_info.get_subtitle_streams()):
+             has_title, title = stream.get_tags().get_string("title")
+             language = stream.get_language() or _("Undetermined Language")
+@@ -125,10 +123,6 @@
+                 f"{language}{(' - ' + title) if (has_title and title) else ''}",
+                 f"win.select-subtitles(uint16 {index})",
+             )
+-            subs += 1
+-
+-        if not subs and (action := lookup_action(self.props.root, "select-subtitles")):
+-            action.activate(GLib.Variant.new_uint16(GLib.MAXUINT16))
+ 
+         self.subtitles_menu.append(_("Add Subtitle File…"), "win.choose-subtitles")
+ 
+--- a/showtime/widgets/window.py
++++ b/showtime/widgets/window.py
+@@ -131,6 +131,8 @@
+     _hide_animations: dict[Gtk.Widget, Adw.Animation]
+ 
+     _playing_gfile: Gio.File | None = None
++    _startup_subtitle_uri: str | None = None
++    _uri_loads_pending: int = 0
+ 
+     _last_reveal: float = 0.0
+     _last_seek: float = 0.0
+@@ -217,6 +219,7 @@
+         messenger.connect("duration-changed", self._on_duration_changed)
+         messenger.connect("position-updated", self._on_position_updated)
+         messenger.connect("seek-done", self._on_seek_done)
++        messenger.connect("uri-loaded", self._on_uri_loaded)
+         messenger.connect("media-info-updated", self._on_media_info_updated)
+         messenger.connect("volume-changed", self._on_volume_changed)
+         messenger.connect("end-of-stream", self._on_end_of_stream)
+@@ -334,9 +337,10 @@
+         self.media_info_updated = False
+         self.stack.props.visible_child = self.video_page
+         self.placeholder_stack.props.visible_child = self.error_status_page
+-        self.select_subtitles(0)
++        self._startup_subtitle_uri = uri
+         self.rate = "1.0"
+ 
++        self._uri_loads_pending += 1
+         self.play.props.uri = uri
+         self.pause()
+         self._on_motion()
+@@ -706,7 +710,31 @@
+         self._set_end_timestamp_label(pos, dur)
+         logger.debug("Seeked to %i", pos)
+ 
++    def _on_uri_loaded(self, _obj, uri: str) -> None:
++        if self._uri_loads_pending:
++            self._uri_loads_pending -= 1
++        if not self._uri_loads_pending and uri != self._startup_subtitle_uri:
++            self._startup_subtitle_uri = None
++
+     def _on_media_info_updated(self, _obj, media_info: GstPlay.PlayMediaInfo) -> None:
++        # A queued update can still describe the previous playback, even when
++        # the same URI is reopened. Wait for every outstanding URI-loaded
++        # notification, including those for superseded requests.
++        uri = self._startup_subtitle_uri
++        if (
++            uri is not None
++            and not self._uri_loads_pending
++            and media_info.get_uri() == uri
++            and self.play.props.uri == uri
++            and (current_info := self.play.get_media_info())
++            and current_info.get_uri() == uri
++        ):
++            streams = current_info.get_subtitle_streams()
++            if any(stream.get_index() == 0 for stream in streams):
++                self.select_subtitles(0)
++            elif not streams and (action := lookup_action(self, "select-subtitles")):
++                action.set_state(GLib.Variant.new_uint16(GLib.MAXUINT16))
++
+         self.title_label.props.label = get_title(media_info) or ""
+ 
+         # Add a timeout to reduce things happening at once while the video is loading
+@@ -1135,6 +1163,7 @@
+         action: Gio.SimpleAction,
+         state: GLib.Variant,
+     ) -> None:
++        self._startup_subtitle_uri = None
+         action.props.state = state
+ 
+         if (index := state.get_uint16()) == GLib.MAXUINT16:
