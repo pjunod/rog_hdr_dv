@@ -29,7 +29,7 @@ An independent adversarial review found these, and the patches here contain the 
   - A missing deadline timer is now logged.
   - A repeat now carries a 1×1 damage clip.
 
-The atomic-subclass check in the generic impl-device remains a layering note for upstream review. The review found the buffer references, the feedback attribution, the cancellation paths and the arithmetic sound, and found fixed-refresh and windowed paths unchanged. The status below is for the pre-review series. The revised series has not been compiled yet.
+The atomic-subclass check in the generic impl-device remains a layering note for upstream review. The review found the buffer references, the feedback attribution, the cancellation paths and the arithmetic sound, and found fixed-refresh and windowed paths unchanged. **[measured, compiler]** The revised series (Mutter commits ending `0d30b12` in that run) built in the same loop with `-Dwerror=true` and no warnings. It passed `kms-utils` and the three frame-clock tests 4/4, including the new `vrr-content-interval` case (private logs sha256 `e8b21146…`, 2026-11-29). The status below is for the pre-review series.
 
 ## Status (2026-11-29, before review fixes)
 
