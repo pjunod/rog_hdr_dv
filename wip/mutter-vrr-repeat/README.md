@@ -1,6 +1,6 @@
 # Work in progress: even VRR repeats for film (frame-rate matching H2)
 
-These five patches present each VRR content frame as n evenly spaced flips. The panel then never repeats a frame on its own schedule, which otherwise collides with 23.976 and 24 fps frames. The design, the hypothesis and the evidence are in [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md), section 5 (H2) and section 12.
+These patches present each VRR content frame as n evenly spaced flips. The panel then never repeats a frame on its own schedule, which otherwise collides with 23.976 and 24 fps frames. The design, the hypothesis and the evidence are in [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md), section 5 (H2) and section 12.
 
 ## Base
 
@@ -16,6 +16,8 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
    - The content interval comes from commit-timing spacing, or otherwise from the measured content period. Repeats and cursor-only flips are excluded from it.
    - Repeats send no frame feedback.
    - New content without a target, a mode set, VRR off and CRTC teardown all cancel pending repeats.
+
+6. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat1`, which sorts above the installed `+nativehdr17` and below the next registry revision. It also declares the four new test exports, because `debian/rules` runs `dpkg-gensymbols` at check level 4 and would otherwise fail, as Ubuntu108 did. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
 
 ## Review (2026-11-29)
 

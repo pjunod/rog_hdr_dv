@@ -11,7 +11,10 @@
 #                    series, in name order (the change under development)
 # Environment: IMAGE (default ubuntu:stonking, the ROG's release),
 #   RUNTIME (podman or docker; default whichever exists), JOBS (container CPU
-#   limit, default 6), NETWORK (container network, default bridge). The
+#   limit, default 6), NETWORK (container network, default bridge),
+#   PACKAGE (1: after the tests pass, also build the Mutter binary packages
+#   with dpkg-buildpackage -b, nocheck, into WORK/debs with SHA256SUMS and
+#   their control fields; default 0). The
 #   container gets 8 GiB of memory and no swap, and is not privileged; it
 #   needs no daemon socket and runs no nested builder.
 #
@@ -22,7 +25,10 @@
 # build libdisplay-info and Mutter with -Dwerror=true (tools/build-upstream.sh),
 # then run the kms-utils and frame-clock tests (kms-update is a vkms test
 # and is not built in this configuration).
-# WORK/logs/result.json records each step's outcome.
+# WORK/logs/result.json records each step's outcome. The packaging step
+# also runs dpkg-gensymbols (check level 4), which the meson build does not.
+# The libdisplay-info packages it builds against stay in WORK/src and are
+# not for installation: the target keeps its own matched amd64/i386 pair.
 set -eu
 [ $# -ge 2 ] || { sed -n '2,20p' "$0"; exit 2; }
 repo=$(cd "$1" && pwd); work=$2; extra=${3:-}
@@ -72,7 +78,20 @@ cp build/*.log logs/ 2>/dev/null
 step test-list meson test -C build/mutter --list
 apt-get install -y --no-install-recommends dbus xauth xvfb > logs/apt-test.log 2>&1
 step tests sh -c 'cd build/mutter && dbus-run-session -- meson test --no-rebuild --print-errorlogs --num-processes 4 kms-utils frame-clock frame-clock-passive frame-clock-timeline'
-finish $?
+rc=$?
+if [ "${PACKAGE:-0}" = 1 ] && [ "$rc" = 0 ]; then
+  # The tree is dpkg-source's extraction, so its real .pc state and
+  # subprojects/gvdb are already present; nothing is fabricated here.
+  step package sh -c 'cd /work/src/ubuntu-mutter && DEB_BUILD_OPTIONS="nocheck parallel=$JOBS" dpkg-buildpackage -b -uc -us' || finish 1
+  step collect sh -c 'set -e
+    v=$(dpkg-parsechangelog -l /work/src/ubuntu-mutter/debian/changelog -S Version); v=${v#*:}
+    mkdir /work/debs; cd /work/src
+    cp -- *_"$v"_*.deb *_"$v"_*.buildinfo *_"$v"_*.changes /work/debs/
+    cd /work/debs; sha256sum -- *.deb > SHA256SUMS
+    for d in *.deb; do dpkg-deb -f "$d" Package Version Architecture Depends Provides; echo; done > control.txt
+    cp SHA256SUMS /work/logs/mutter-debs.sha256; cat SHA256SUMS' || finish 1
+fi
+finish $rc
 INNER
 chmod +x "$work/inner.sh"
 
@@ -81,7 +100,7 @@ mount_extra=""
 rc=0
 # shellcheck disable=SC2086
 $RUNTIME run --rm --network="${NETWORK:-bridge}" --cpus="$JOBS" --memory=8g --memory-swap=8g \
-  -e JOBS="$JOBS" -v "$repo:/repo:ro" -v "$work:/work" $mount_extra \
+  -e JOBS="$JOBS" -e PACKAGE="${PACKAGE:-0}" -v "$repo:/repo:ro" -v "$work:/work" $mount_extra \
   "$IMAGE" sh /work/inner.sh || rc=$?
 cat "$work/logs/result.json" 2>/dev/null
 echo "build-ubuntu-mutter-loop: exit $rc, logs in $work/logs"
