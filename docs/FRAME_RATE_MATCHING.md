@@ -326,3 +326,28 @@ clients to target presentation times.
 - **H5: indicated, but the WebKit runs did not confirm playback.**
 - **H3: one run toggled VRR three times.**
 - **Fixed refresh, windowed mpv at 23.976.** About 20% of intervals are one refresh off, against one in 100 for the best rounding. It is not yet attributed between mpv and Mutter.
+
+### Discriminating flip pass 2026-11-30 (partial)
+
+- **What ran.** window-1b from commit `b777fbf8`, flip source `delivered`, unattended with the session unlocked and a pass-scoped idle inhibitor. The heavy and Android CI runners were stopped; general CI ran, and each run recorded its host load (CPU pressure `some` avg10 at most 12).
+  - It stopped after 11 runs, at 01:31 UTC, on its own 2 GiB memory limit, during `gtkvideo-fs-24000-1001`. That run is invalid.
+  - The ten completed runs are valid: VRR engaged, no page-flip errors, lifecycle unchanged. They are `h3-osd-fs-24`, the eight mpv `wlshm` and `dmabuf-wayland` discriminators at 23.976, 24, 25 and 30 fps, and `plurxargs-fs-24000-1001`.
+  - The pointer case was skipped (unattended). GtkVideo, Showtime, WebKit and all windowed cases are still to run, with a larger memory limit.
+- **[measured] H2 confirmed and dominant at 23.976 and 24 fps.** Presented holds, middle 80% of each run (about 900 frames):
+  - **23.976 and 24 fps, in every path** (mpv with Plurx Player's arguments, `dmabuf-wayland`, and `wlshm`, which has no client GPU render):
+    - about 38% of holds are 35.5–39.5 ms (≈37.6);
+    - about 38% are 43.5–47 ms (≈45.8);
+    - only 21–25% are within 2 ms of 41.7.
+  - **25 fps:** 82% within 39.5–43.5 ms and 18% at 35.5–39.5 ms (dmabuf).
+  - **30 fps:** 96% within 32.5–35.5 ms.
+- **[measured] H7 attributed to Mutter, at 0.5–1.1 ms sd (smaller than the batch-2 estimate).**
+  - Client `wl_surface.commit` intervals: sd 0.03–0.09 ms.
+  - Mutter's atomic-ioctl intervals (all from its `KMS thread`): sd 0.46–1.09 ms.
+  - Primary-plane arm intervals: sd 0.57–1.20 ms.
+  - Ioctl-to-arm latency: p95 1.5–1.85 ms, steady.
+  - i915 vblank-evasion wait: at most 16 µs.
+  - The jitter is therefore added between the client's commit and Mutter's KMS commit. It is not the client GPU, because `wlshm`, with no client render, shows the same, and it is not i915.
+  - The composited `wlshm` path jitters more (arm sd 0.8–1.2 ms) than `dmabuf-wayland` (0.57–0.69 ms).
+  - Batch 2's 1.7–2.7 ms arm sd was recorded with unknown CI load. It is superseded for magnitude, not for direction.
+- **Consequence.** H2 is the main error at film rates. The H2 series anchors its repeats to hardware presentation times, so H7 does not change it. H7 is a separate, smaller fix in Mutter's commit dispatch.
+- **Instrument note.** `flip_done` is never emitted on this kernel. `delivered` is the flip source.
