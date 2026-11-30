@@ -76,6 +76,15 @@ class ReleaseControl(unittest.TestCase):
         for line in before:
             self.assertIn(line, text.splitlines())
 
+    def test_minimum_operator_changes_only_named_exact_relations(self):
+        fields = repack.parse_control(repack.release_control(
+            SHOWTIME, '50.0-2+rogdv5.15+depfix3', PINS, ['gstreamer1.0-plugins-bad']))
+        self.assertEqual(fields['Depends'], (
+            'gstreamer1.0-gtk4 (= 0.15.2-1ubuntu2+rogdv5.8+depfix2), '
+            'gstreamer1.0-gtk-dovi (= 0.1.0+rogdv11), '
+            'gstreamer1.0-plugins-bad (>= 1.28.6-1ubuntu1+rogdv11), python3'))
+        self.assertEqual(fields['Pre-Depends'], 'libgstgtk-dovi-core0 (= 0.1.0+rogdv11)')
+
     def test_missing_fields_are_refused(self):
         for field in ('Depends', 'Version', 'Package'):
             stanza = '\n'.join(l for l in SINK.splitlines() if not l.startswith(field + ':'))
@@ -86,13 +95,14 @@ class ReleaseControl(unittest.TestCase):
 class RecordedReleases(unittest.TestCase):
     def test_real_file_is_accepted(self):
         releases = repack.consumer_releases()
-        self.assertEqual(releases['showtime']['release']['version'], '50.0-2+rogdv5.18+depfix1')
+        self.assertEqual(releases['showtime']['release']['version'], '50.0-2+rogdv5.18+depfix2')
         sink = releases['rust-gst-plugin-gtk4']
         self.assertEqual(sink['release']['input']['version'], '0.15.2-1ubuntu2+rogdv5.8+depfix2')
         pins = repack.current_pins()
         self.assertEqual(pins['libgstgtk-dovi-core0'], repack.recipe.CORE_VERSION)
         self.assertEqual(pins['gstreamer1.0-gtk4'], '0.15.2-1ubuntu2+rogdv5.8+depfix4')
         self.assertEqual(pins['libgtk-4-1'], '4.24.1+ds-1+rogdv7')
+        self.assertEqual(pins['gstreamer1.0-plugins-bad'], '1.28.6-1ubuntu1+rogdv12')
 
     def test_historical_release_retains_its_original_pins(self):
         rollback = repack._recorded('showtime', '50.0-2+rogdv5.16+depfix1')
@@ -132,7 +142,7 @@ class RecordedReleases(unittest.TestCase):
     def test_publisher_uses_recorded_release_versions(self):
         self.assertEqual(managed.expected_version('rust-gst-plugin-gtk4', {}),
                          '0.15.2-1ubuntu2+rogdv5.8+depfix4')
-        self.assertEqual(managed.expected_version('showtime', {}), '50.0-2+rogdv5.18+depfix1')
+        self.assertEqual(managed.expected_version('showtime', {}), '50.0-2+rogdv5.18+depfix2')
 
 
 class AtomicArchivePublication(unittest.TestCase):
@@ -228,7 +238,7 @@ class RepackRoundTrip(unittest.TestCase):
     def test_control_member_repack_preserves_scripts_and_compressed_payload(self):
         releases = repack.consumer_releases()
         entry = releases['showtime']
-        entry['base'] = dict(entry['base'], deb_sha256=repack._sha256_file(self.base))
+        entry['release']['input']['deb_sha256'] = repack._sha256_file(self.base)
         release = entry['release']
         expected = repack._control_member_repack(self.base, release)
         release['deb_sha256'] = hashlib.sha256(expected).hexdigest()

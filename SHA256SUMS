@@ -393,3 +393,4 @@ c58a2402ca732269cb06bbcded5ac2a21cb961ebda9867da27c4e6183c380a05  patches/ubuntu
 5f5d814106f9de28adcc021cb1ed59cf8f8dd2227532e87f98099ac081adcd1b  patches/ubuntu-gst-plugins-bad-rpu/0020-debian-version-the-paused-subtitle-refresh.patch
 91a3ba02059ff21d4759cc66b57305ad1aa6b4bf9f6370570801e4f7f3f3c512  patches/ubuntu-gst-plugins-bad-rpu/0021-subtitle-renderers-ask-downstream-with-the-overlay-c.patch
 f36eaeae1b95e3f959f56439be8348dcbd496175264d80d9cd302f7887ef2c8e  patches/ubuntu-gst-plugins-bad-rpu/0022-Version-the-filtered-subtitle-renderer-overlay-query.patch
+8021816cbf55c2786adb1bfccf90d70d3cab35eb234f6f536670a6f70094bf4c  patches/ubuntu-gst-plugins-bad-rpu/0023-correct-DTS-core-surround-labels-in-dtsdec.patch

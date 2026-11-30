@@ -20,3 +20,4 @@
 0020-debian-version-the-paused-subtitle-refresh.patch
 0021-subtitle-renderers-ask-downstream-with-the-overlay-c.patch
 0022-Version-the-filtered-subtitle-renderer-overlay-query.patch
+0023-correct-DTS-core-surround-labels-in-dtsdec.patch

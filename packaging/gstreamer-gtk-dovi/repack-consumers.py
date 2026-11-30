@@ -63,6 +63,11 @@ def _validate_release(source, record):
         for name, version in pins.items()
     ):
         raise PreparationError(f"{source}: missing or invalid release dependency pins")
+    minimum_pins = release.get("minimum_pins", [])
+    if not isinstance(minimum_pins, list) or any(
+        not isinstance(name, str) or name not in pins for name in minimum_pins
+    ) or len(minimum_pins) != len(set(minimum_pins)):
+        raise PreparationError(f"{source}: minimum_pins must identify distinct release dependency pins")
     if release.get("archive_method", "legacy") not in ("legacy", "control-member-xz"):
         raise PreparationError(f"{source}: unsupported repack archive method")
     if "input" in release:
@@ -103,23 +108,29 @@ def current_pins():
     pins = dict(recipe.qualified_pipeline())
     pins["libgstgtk-dovi-core0"] = recipe.CORE_VERSION
     pins["gstreamer1.0-gtk-dovi"] = recipe.CORE_VERSION
-    for entry in consumer_releases().values():
-        pins.update(entry["release"]["pins"])
+    releases = consumer_releases()
+    pins["gstreamer1.0-gtk4"] = releases["rust-gst-plugin-gtk4"]["release"]["version"]
+    for entry in releases.values():
+        release = entry["release"]
+        minimum_pins = release.get("minimum_pins", ())
+        pins.update((name, version) for name, version in release["pins"].items()
+                    if name not in minimum_pins)
     return pins
 
 
-def _rewrite_relations(value, pins):
+def _rewrite_relations(value, pins, minimum_pins):
     def one(match):
         relation = match.group(0)
         exact = re.fullmatch(r"(\s*)([A-Za-z0-9][A-Za-z0-9.+-]*) \(= ([^)\s]+)\)(\s*)", relation)
         if not exact or exact.group(2) not in pins:
             return relation
         lead, name, _, trail = exact.groups()
-        return f"{lead}{name} (= {pins[name]}){trail}"
+        operator = ">=" if name in minimum_pins else "="
+        return f"{lead}{name} ({operator} {pins[name]}){trail}"
     return re.sub(r"[^,]+", one, value)
 
 
-def release_control(base_control_text, release_version, pins):
+def release_control(base_control_text, release_version, pins, minimum_pins=()):
     """Return the binary control stanza for the re-release."""
     text = base_control_text.rstrip("\n")
     for field in ("Package", "Version", "Depends"):
@@ -128,7 +139,7 @@ def release_control(base_control_text, release_version, pins):
     text = re.sub(r"^Version:.*$", lambda _: f"Version: {release_version}", text, count=1, flags=re.M)
     text = re.sub(
         r"^((?:Pre-)?Depends:)(.*(?:\n[ \t].*)*)",
-        lambda m: m.group(1) + _rewrite_relations(m.group(2), pins), text, flags=re.M)
+        lambda m: m.group(1) + _rewrite_relations(m.group(2), pins, minimum_pins), text, flags=re.M)
     return text + "\n"
 
 
@@ -173,7 +184,8 @@ def _dpkg_field_text(deb):
 
 def _expected_control(entry, base_deb):
     release = entry["release"]
-    return release_control(_dpkg_field_text(base_deb), release["version"], release["pins"])
+    return release_control(_dpkg_field_text(base_deb), release["version"], release["pins"],
+                           release.get("minimum_pins", ()))
 
 
 def _ar_records(archive):
@@ -210,7 +222,8 @@ def _replace_tar_control(tar, release):
         if not member.isfile() or member.pax_headers or member.offset_data != member.offset + 512:
             raise PreparationError("unexpected control tar header")
         original = archive.extractfile(member).read().decode("utf-8")
-    content = release_control(original, release["version"], release["pins"]).encode("utf-8")
+    content = release_control(original, release["version"], release["pins"],
+                              release.get("minimum_pins", ())).encode("utf-8")
     start, data = member.offset, member.offset_data
     end = data + ((member.size + 511) // 512) * 512
     header = bytearray(tar[start:data])

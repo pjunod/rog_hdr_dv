@@ -54,7 +54,7 @@ def apply_series(component, tree_dir):
     for name in names:
         patch = pdir / name
         with patch.open("rb") as source:
-            plain_diff = source.readline().startswith(b"diff --git ")
+            plain_diff = source.readline().startswith((b"diff --git ", b"--- "))
         if plain_diff:
             run(["git", "apply", "--index", str(patch)], cwd=tree_dir)
             run(["git", "commit", "--quiet", "-m", name], cwd=tree_dir)

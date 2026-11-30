@@ -195,7 +195,6 @@ def gtk_control(original):
 
 
 def showtime_control(original):
-    qualified = qualified_pipeline()
     base = json.loads((INPUT_DIR / "consumer-releases.json").read_text())["releases"]["showtime"]["base"]
     build_pins = base["build_pins"]
     if (base["version"] != SHOWTIME_VERSION or build_pins["libgtk-4-1"] != FIXED_GTK
@@ -217,14 +216,14 @@ def showtime_control(original):
     )
     for name in ("gstreamer1.0-gl", "gstreamer1.0-plugins-good"):
         depends = replace_once(
-            depends, f" {name},", f" {name} (= {qualified[name]}),",
+            depends, f" {name},", f" {name} (= {build_pins[name]}),",
             f"qualified {name}",
         )
     producer_lines = []
     for name in ("gstreamer1.0-plugins-base", "gstreamer1.0-plugins-bad", "gstreamer1.0-plugins-extra", "gstreamer1.0-libav"):
         if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", depends):
             raise PreparationError(f"unexpected existing producer dependency: {name}")
-        producer_lines.append(f" {name} (= {qualified[name]}),\n")
+        producer_lines.append(f" {name} (= {build_pins[name]}),\n")
     depends = replace_once(
         depends, " ${gst-plugins-extra:Depends},",
         "".join(producer_lines) + " ${gst-plugins-extra:Depends},",
