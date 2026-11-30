@@ -125,9 +125,9 @@
         "all"
       ],
       "shadows_ubuntu": false,
-      "version": null,
+      "version": "1.0",
       "series": "packaging/delivery/rog-apt-config",
-      "note": "This repository's machine configuration package; not installed anywhere yet."
+      "note": "The ROG installs this repository's APT source, signing key, and generated package pins."
     },
     {
       "source": "ffmpeg",
@@ -654,6 +654,21 @@
       "shadows_ubuntu": false,
       "version": "0.5.7-1",
       "note": "Built and released by the plurx repository."
+    },
+    {
+      "source": "plurx-cinema-jellyfin-runtime",
+      "project": "plurx",
+      "class": "imported",
+      "binaries": [
+        "plurx-cinema-jellyfin-runtime"
+      ],
+      "architectures": [
+        "amd64"
+      ],
+      "shadows_ubuntu": false,
+      "version": null,
+      "coherent_release": true,
+      "note": "Plurx builds and releases the Jellyfin shared-library runtime for the Cinema mpv process."
     },
     {
       "source": "rog-audio-easyeffects",

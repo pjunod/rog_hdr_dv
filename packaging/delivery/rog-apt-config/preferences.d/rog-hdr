@@ -7,7 +7,7 @@ Pin: release o=rog-hdr
 Pin-Priority: 1001
 
 Explanation: other listed binaries: normal priority
-Package: gstreamer1.0-gtk-dovi:amd64 libgstdovipicture-1.0-0:amd64 libgstgtk-dovi-core-dev:amd64 libgstgtk-dovi-core0:amd64 libplacebo-rog1-360:amd64 libplacebo-rog387:amd64 librog-dv-provider1:amd64 librog-dv-provider387-1:amd64 linux-headers-7.3.0-nativehdr3:amd64 linux-headers-7.3.0-rc5-nativehdr1:amd64 linux-image-7.3.0-nativehdr3:amd64 linux-image-7.3.0-rc5-nativehdr1:amd64 plurx-player:amd64 rog-apt-config:any rog-audio-easyeffects:amd64
+Package: gstreamer1.0-gtk-dovi:amd64 libgstdovipicture-1.0-0:amd64 libgstgtk-dovi-core-dev:amd64 libgstgtk-dovi-core0:amd64 libplacebo-rog1-360:amd64 libplacebo-rog387:amd64 librog-dv-provider1:amd64 librog-dv-provider387-1:amd64 linux-headers-7.3.0-nativehdr3:amd64 linux-headers-7.3.0-rc5-nativehdr1:amd64 linux-image-7.3.0-nativehdr3:amd64 linux-image-7.3.0-rc5-nativehdr1:amd64 plurx-cinema-jellyfin-runtime:amd64 plurx-player:amd64 rog-apt-config:any rog-audio-easyeffects:amd64
 Pin: release o=rog-hdr
 Pin-Priority: 500
 
