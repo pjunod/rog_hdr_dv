@@ -1,5 +1,16 @@
 # Status — what is working and what remains
 
+**November 29, 2026 — packaged WebKitGTK DTS channel labels verified.**
+GStreamer bad12 maps the DTS core three-front, two-surround layout to
+side surrounds. The exact decoder passed WebKitGTK 5.1 and stereo checks.
+The paired Showtime repack preserves application data and replaces exact
+cross-source dependencies with compatible minimum versions. APT simulated
+six upgrades with no additions or removals. The installed candidate pair
+passed a private GstPlay pause, subtitle switch, and subsequent seek test.
+The signed Aptly snapshot and the ROG's ordinary upgrade changed exactly
+those six packages. The existing APT marks and holds were preserved.
+[Candidate hashes and test results](../evidence/gstreamer-dts-showtime-candidate-20261129.json).
+
 **November 28, 2026 — the ROG switched to the authenticated Aptly HTTPS feed.**
 The signed baseline contains 78 verified archives. APT kept the existing
 version for all 61 covered installed packages and proposed zero runtime

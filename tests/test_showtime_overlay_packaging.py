@@ -94,10 +94,13 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
             qualified = packages.qualified_pipeline()
             showtime_control = (root / 'showtime-50.0/debian/control').read_text()
             gtk_control = (root / 'source/debian/control').read_text()
+            baseline = json.loads((FOLDER / 'package-inputs/consumer-releases.json').read_text())
+            build_pins = baseline['releases']['showtime']['base']['build_pins']
             for name in ('gstreamer1.0-gl', 'gstreamer1.0-plugins-good',
                          'gstreamer1.0-plugins-base', 'gstreamer1.0-plugins-bad',
                          'gstreamer1.0-plugins-extra', 'gstreamer1.0-libav'):
-                self.assertIn(f'{name} (= {qualified[name]})', showtime_control)
+                self.assertIn(f'{name} (= {build_pins[name]})', showtime_control)
+            self.assertEqual(build_pins['gstreamer1.0-plugins-bad'], '1.28.6-1ubuntu1+rogdv11')
             for name in ('gstreamer1.0-gl', 'libgstreamer-gl1.0-0',
                          'libgstreamer-plugins-base1.0-0'):
                 self.assertIn(f'{name} (= {qualified[name]})', gtk_control)

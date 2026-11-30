@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ROG HDR contributors <rog-hdr@invalid>
+Date: Sun, 29 Nov 2026 23:30:00 +0000
+Subject: [PATCH] Correct DTS core surround labels in dtsdec
+
+ETSI TS 102 114 table 5-4 distinguishes the surround pair of the three-front arrangement from the separate rear positions. Keep the decoder sample order and publish side positions to the downstream PCM graph.
+---
+ debian/changelog    | 6 ++++++
+ ext/dts/gstdtsdec.c | 4 ++--
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/debian/changelog b/debian/changelog
+index 33731f7..3d56eab 100644
+--- a/debian/changelog
++++ b/debian/changelog
+@@ -1,3 +1,9 @@
++gst-plugins-bad1.0 (1.28.6-1ubuntu1+rogdv12) stonking; urgency=medium
++
++  * dtsdec: label the DTS core 3-front/2-surround pair as side surrounds.
++
++ -- ROG HDR contributors <rog-hdr@invalid>  Sun, 29 Nov 2026 23:30:00 +0000
++
+ gst-plugins-bad1.0 (1.28.6-1ubuntu1+rogdv11) UNRELEASED; urgency=medium
+ 
+   * dvdspu, assrender, dvbsuboverlay: ask downstream about the overlay caps
+diff --git a/ext/dts/gstdtsdec.c b/ext/dts/gstdtsdec.c
+index 6cd1807..681fe78 100644
+--- a/ext/dts/gstdtsdec.c
++++ b/ext/dts/gstdtsdec.c
+@@ -369,8 +369,8 @@ gst_dtsdec_channels (uint32_t flags, GstAudioChannelPosition * pos)
+         pos[0] = GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER;
+         pos[1] = GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT;
+         pos[2] = GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT;
+-        pos[3] = GST_AUDIO_CHANNEL_POSITION_REAR_LEFT;
+-        pos[4] = GST_AUDIO_CHANNEL_POSITION_REAR_RIGHT;
++        pos[3] = GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT;
++        pos[4] = GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT;
+       }
+       break;
+     case DCA_4F2R:

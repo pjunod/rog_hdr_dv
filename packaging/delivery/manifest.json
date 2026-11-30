@@ -206,9 +206,9 @@
         "amd64"
       ],
       "shadows_ubuntu": true,
-      "version": "1.28.6-1ubuntu1+rogdv11",
+      "version": "1.28.6-1ubuntu1+rogdv12",
       "reconcile_with": "patches/ubuntu-gst-plugins-bad-rpu",
-      "note": "The installed rogdv10 and rogdv11 carry the paused-subtitle change, which the series does not yet have.",
+      "note": "The published rogdv12 preserves the paused-subtitle change and corrects the DTS core side-surround labels.",
       "forgejo": {
         "component": "ubuntu-gst-plugins-bad-rpu",
         "derivative": "+rogdv",
@@ -508,7 +508,7 @@
         "all"
       ],
       "shadows_ubuntu": true,
-      "version": "50.0-2+rogdv5.18+depfix1",
+      "version": "50.0-2+rogdv5.18+depfix2",
       "reconcile_with": "packaging/gstreamer-gtk-dovi",
       "forgejo": {
         "provenance": "showtime",

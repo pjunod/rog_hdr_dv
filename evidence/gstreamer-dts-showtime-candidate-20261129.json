@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "gstreamer": {
+    "source_version": "1.28.6-1ubuntu1+rogdv12",
+    "binary_packages": {
+      "gstreamer1.0-plugins-bad": {
+        "version": "1.28.6-1ubuntu1+rogdv12",
+        "deb_sha256": "20df97adafde760bf39465f119fa20d03a4f653ad644e79c99f8ee3bae648196",
+        "filename": "gstreamer1.0-plugins-bad_1.28.6-1ubuntu1+rogdv12_amd64.deb"
+      },
+      "gstreamer1.0-plugins-extra": {
+        "version": "1.28.6-1ubuntu1+rogdv12",
+        "deb_sha256": "067c977355c82ac186f33b09a4083ad5b2b9c719d089c42f0595b069cf304b51",
+        "filename": "gstreamer1.0-plugins-extra_1.28.6-1ubuntu1+rogdv12_amd64.deb"
+      }
+    }
+  },
+  "showtime": {
+    "input": {
+      "version": "50.0-2+rogdv5.18+depfix1",
+      "deb_sha256": "b715ab3c935f74c7645bb1c21ae5058d699b83676dc57ce86865f0cdd98b07dd"
+    },
+    "version": "50.0-2+rogdv5.18+depfix2",
+    "deb_sha256": "b9c7c1ca546f8a365d12680cc64c6bca7917717c6ce3b477ed62f77ca7bbe131",
+    "unchanged_compressed_data_member_sha256": "a0cb777f91a8eb382af8c83a3af27f168a2070b6fb0c9e8f35976b7cb867f6d1",
+    "changed_control_fields": [
+      "Depends",
+      "Version"
+    ],
+    "minimum_runtime_versions": {
+      "gstreamer1.0-gl": "1.28.7-1+rogdv4.ubuntu0.2",
+      "gstreamer1.0-gtk-dovi": "0.1.0+rogdv11",
+      "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix4",
+      "gstreamer1.0-libav": "1.28.7-1+rogdv1",
+      "gstreamer1.0-plugins-bad": "1.28.6-1ubuntu1+rogdv11",
+      "gstreamer1.0-plugins-base": "1.28.7-1+rogdv4.ubuntu0.2",
+      "gstreamer1.0-plugins-extra": "1.28.6-1ubuntu1+rogdv11",
+      "gstreamer1.0-plugins-good": "1.28.7-1ubuntu0.1+rogdv4",
+      "libgtk-4-1": "4.24.1+ds-1+rogdv7"
+    }
+  },
+  "webkitgtk": {
+    "exact_decoder_package": "1.28.6-1ubuntu1+rogdv12",
+    "dts_5_1_side_labels_and_gain_match": true,
+    "dts_stereo_gain_match": true
+  },
+  "apt_simulation": {
+    "upgraded": 6,
+    "newly_installed": 0,
+    "removed": 0,
+    "scope": "signed installed baseline plus exact local candidates",
+    "gstreamer_additional_binary_sha256": {
+      "libgstreamer-plugins-bad1.0-0": "897fd64306c357e57029d3377a11b5d2360ab8bd3940af790ca8fddfaa65c651",
+      "libgstreamer-plugins-extra1.0-0": "8336bbbaece18f74ace9e35b227554a75aa1653d5c984d2167b3d3bb906ed7e8",
+      "gir1.2-gst-plugins-extra-1.0": "48e2ddd51537eaafc84204aea2a96e7d8cef771ddcedd5a21b491bb1d413d2f5"
+    }
+  },
+  "paused_subtitles": {
+    "scope": "GstPlay API with both exact candidate packages installed in a disposable graph",
+    "result": "passed",
+    "pause_timestamp_ns": 1000000000,
+    "baseline_bright_pixels": 126,
+    "disabled_nonblack_pixels": 0,
+    "other_track_bright_pixels": 168,
+    "subsequent_explicit_seek_ns": 2000000000
+  }
+}
