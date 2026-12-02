@@ -351,3 +351,21 @@ clients to target presentation times.
   - Batch 2's 1.7–2.7 ms arm sd was recorded with unknown CI load. It is superseded for magnitude, not for direction.
 - **Consequence.** H2 is the main error at film rates. The H2 series anchors its repeats to hardware presentation times, so H7 does not change it. H7 is a separate, smaller fix in Mutter's commit dispatch.
 - **Instrument note.** `flip_done` is never emitted on this kernel. `delivered` is the flip source.
+
+### December 2 — attended vrrrepeat1 window
+
+**Install.** The H2 series was installed as `+vrrrepeat1` with the owner present, then rolled back to nativehdr17. The owner reported the desktop normal both times. The lifecycle compares passed (mode, refresh, VRR, monitors.xml), and no compositor crash was found.
+
+**Measured.** Per-source-frame holds, fullscreen mpv dmabuf, before → after:
+
+| Rate | Held at 37.6/45.8 ms | Within 1 ms of the period |
+|---|---|---|
+| 24 fps | 73% → 12% | 23% → 43% |
+| 23.976 fps | 76% → 14% | 21% → 35% |
+| 25 fps | — | 92% → 49% |
+| 30 fps | — | 97% → 14% |
+
+**Corrected rule.** The repeat rule in section 5 (H2, correction C) was wrong for 25–30 fps. Repeats there create the collision that the content alone avoids. Repeats are needed only when content becomes due within one minimum refresh plus a margin after one of the panel's own repeats begins, or within the margin before one. On this panel that is 23.976 and 24 fps; every other rate gets one flip. Revision 2 of the series implements this, and is unbuilt.
+
+**CRC.** Per-refresh CRC is unavailable on this laptop. The tool's path used the CRTC object ID instead of the index, and, independently, Secure Boot lockdown denies the CRC node to root ("debugfs access is restricted"). Content identity needs another method.
+

@@ -1,4 +1,4 @@
-From 918eacdb693d5a4cc4239178f09d27423391849a Mon Sep 17 00:00:00 2001
+From ad68655bc8d717d4ea7093db7c9929b0f3763182 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:16:19 -0500
 Subject: [PATCH 5/5] kms/impl-device: Present VRR content frames as evenly

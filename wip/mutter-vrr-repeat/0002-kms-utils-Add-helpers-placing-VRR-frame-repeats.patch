@@ -1,4 +1,4 @@
-From aa1649805385f4a2b2dcea60184c39839a054c7f Mon Sep 17 00:00:00 2001
+From 5f4710f4bf2f6ab2e46f90a63a176982a1c8460b Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:09:33 -0500
 Subject: [PATCH 2/5] kms/utils: Add helpers placing VRR frame repeats
@@ -38,10 +38,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  3 files changed, 435 insertions(+)
 
 diff --git a/src/backends/native/meta-kms-utils.c b/src/backends/native/meta-kms-utils.c
-index 5213002..01c6a42 100644
+index e556ded..6ccc922 100644
 --- a/src/backends/native/meta-kms-utils.c
 +++ b/src/backends/native/meta-kms-utils.c
-@@ -130,4 +130,198 @@ meta_calculate_vrr_frame_repeat (int64_t  content_interval_us,
+@@ -144,4 +144,198 @@ meta_calculate_vrr_frame_repeat (int64_t  content_interval_us,
    return (int) n_flips;
  }
  
@@ -280,10 +280,10 @@ index b354590..8993d91 100644
 +                                            int            n_intervals,
 +                                            int64_t        max_refresh_interval_us);
 diff --git a/src/tests/kms-utils-unit-tests.c b/src/tests/kms-utils-unit-tests.c
-index f275c96..dc3edbf 100644
+index 90e6102..e835244 100644
 --- a/src/tests/kms-utils-unit-tests.c
 +++ b/src/tests/kms-utils-unit-tests.c
-@@ -380,6 +380,215 @@ meta_test_kms_vrr_frame_repeat_limits (void)
+@@ -390,6 +390,215 @@ meta_test_kms_vrr_frame_repeat_limits (void)
      }
  }
  
@@ -499,7 +499,7 @@ index f275c96..dc3edbf 100644
  static void
  init_kms_utils_tests (void)
  {
-@@ -393,6 +602,14 @@ init_kms_utils_tests (void)
+@@ -403,6 +612,14 @@ init_kms_utils_tests (void)
                     meta_test_kms_vrr_frame_repeat_rates);
    g_test_add_func ("/backends/native/kms/vrr-frame-repeat/limits",
                     meta_test_kms_vrr_frame_repeat_limits);

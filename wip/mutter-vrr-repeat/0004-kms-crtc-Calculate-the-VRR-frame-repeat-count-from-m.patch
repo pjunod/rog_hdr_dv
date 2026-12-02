@@ -1,4 +1,4 @@
-From fc17e3a1742e617f37426f0e473439a0f1d398de Mon Sep 17 00:00:00 2001
+From 5f0e2948e1f75e40bbdca11afd407acae2dbe832 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:10:47 -0500
 Subject: [PATCH 4/5] kms/crtc: Calculate the VRR frame repeat count from

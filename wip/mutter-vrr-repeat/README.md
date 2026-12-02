@@ -19,6 +19,21 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
 
 6. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat1`, which sorts above the installed `+nativehdr17` and below the next registry revision. It also declares the four new test exports, because `debian/rules` runs `dpkg-gensymbols` at check level 4 and would otherwise fail, as Ubuntu108 did. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
 
+## Revision 2 (2026-12-02): repeat only colliding content
+
+**[measured]** The vrrrepeat1 build was installed in an owner-attended window on 2026-12-02 and then rolled back. Receipts are in `handoffs/E-9B301F9CFD-lab5/vrrrepeat1-window-20261202/`; the analysis is in `claude/frame-rate-matching/vrrrepeat1-20261202/RESULT.md`. Per-source-frame holds from presentation feedback, fullscreen mpv dmabuf:
+
+- **23.976 and 24 fps:** frames held at the collision values 37.6/45.8 ms fell from about 75% to about 13%. Holds within 1 ms of the period rose from about 22% to 35–43%.
+- **25 and 30 fps:** within 1 ms fell from 92% to 49% (25) and from 97% to 14% (30).
+
+**Cause of the regression.** The old rule repeated any content longer than the panel's maximum refresh interval less the margin. At 30 fps the flip trace shows a repeat at about 14.5 ms, then the panel's own repeat at 20.8 ms, then the content 4.2 ms late. The added repeat created the collision that the content alone avoided.
+
+**Fix (patch 0001).** `meta_calculate_vrr_frame_repeat` now returns 1 unless the content becomes due in the collision band: less than `min_refresh_interval + margin` after one of the panel's own repeats begins, or less than `margin` before one. On a 48–240 Hz panel that is 23.976 and 24 Hz (three flips); 25, 29.97, 30 and above get one flip. Patches 0002–0005 are unchanged (same patch-ids). 0006 bumps the test version to `+vrrrepeat2`.
+
+**Still open.** Even with three flips at 24 fps, the per-frame flip intervals run about 12.3, 14.0 and 15–17 ms. The content flip lands up to 3 ms late against the repeat grid, so holds are not yet within 1 ms. The cause is not yet attributed. Candidates are the repeat anchor and evasion offset in 0002/0005, and KMS-thread deadline handling of a content update that follows a repeat. vrrrepeat2 is expected to keep the film improvement and restore 25/30. It needs an attended measurement before anything moves out of `wip/`.
+
+**Not established.** Revision 2 has not been compiled or tested. It needs the controller's brix2 loop (`PACKAGE=1 tools/build-ubuntu-mutter-loop.sh`).
+
 ## Target and rollback (read-only inventory, 2026-11-29)
 
 - **Installed on the laptop** (fleet operator, read-only):

@@ -1,4 +1,4 @@
-From 2581062fd998a38fca37c33e9d436171fdf3ca25 Mon Sep 17 00:00:00 2001
+From 214954eda913bca83ba9ff259d91fc0ffc30c373 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:10:13 -0500
 Subject: [PATCH 3/5] kms/update: Add a function assigning a plane assignment
