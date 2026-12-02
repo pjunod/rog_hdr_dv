@@ -45,6 +45,9 @@ OPTIONAL_EVENTS = (
     "i915/intel_pipe_update_vblank_evaded",
     "i915/intel_pipe_update_end",
     "syscalls/sys_enter_ioctl",
+    # When a client buffer's render or decode fence signals, so a content
+    # commit's ioctl-to-arm wait can be split into fence wait and the rest
+    "dma_fence/dma_fence_signaled",
 )
 OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": f"cmd == {ATOMIC_IOCTL_CMD}"}
 IOCTL_EVENTS = ("sys_ioctl", "sys_enter_ioctl")
