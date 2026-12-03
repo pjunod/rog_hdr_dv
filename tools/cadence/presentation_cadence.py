@@ -65,7 +65,12 @@ COMMIT_WORK = "intel_atomic_commit_work"
 # The scheduler events fire for every task, so both are limited to the KMS
 # thread. sched_switch keeps both directions: the switch-in ends a sleep or a
 # preemption, so time spent runnable but waiting for a CPU is measured too.
-OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": f"cmd == {ATOMIC_IOCTL_CMD}",
+# Framebuffer create and remove ioctls, to tell a new framebuffer per commit
+# (and so a new display page table to bind each time) from a reused one
+FB_IOCTL_CMDS = {"c06864b8": "addfb2", "c00464af": "rmfb", "c00864d0": "closefb"}
+OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": " || ".join(
+                        f"cmd == 0x{cmd}" for cmd in
+                        [ATOMIC_IOCTL_CMD[2:]] + list(FB_IOCTL_CMDS)),
                     "sched/sched_switch":
                         f'prev_comm == "{KMS_COMM}" || next_comm == "{KMS_COMM}"',
                     "sched/sched_wakeup": f'comm == "{KMS_COMM}"'}
@@ -74,7 +79,8 @@ OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": f"cmd == {ATOMIC_IOCTL_CMD}",
 # shows the function the thread slept in. Removed again when the capture ends.
 OPTIONAL_TRIGGERS = {
     "sched/sched_switch": f'stacktrace if prev_comm == "{KMS_COMM}"'}
-KMS_SCHED_FRAMES = ("__schedule", "schedule", "schedule_timeout", "io_schedule",
+KMS_SCHED_FRAMES = ("trace_event_raw_event_sched_switch", "__traceiter_sched_switch",
+                    "__schedule", "schedule", "schedule_timeout", "io_schedule",
                     "io_schedule_timeout", "schedule_preempt_disabled")
 KMS_STACK_FRAMES = 6
 KMS_STACK_TOP = 5
@@ -274,6 +280,24 @@ def parse_trace_commit_work(lines):
         elif match["event"] == "workqueue_execute_start":
             started.append(float(match["ts"]))
     return sorted(queued), sorted(started)
+
+
+FB_IOCTL = re.compile(r"\bcmd: (?:0x)?(?P<cmd>[0-9a-f]{8})\b", re.I)
+
+
+def parse_trace_fb_ioctls(lines):
+    """Counts of framebuffer create/remove ioctls per calling task."""
+    counts = {}
+    for line in lines:
+        match = LINE.match(line)
+        if not match or match["event"] not in IOCTL_EVENTS:
+            continue
+        found = FB_IOCTL.search(match["body"])
+        name = FB_IOCTL_CMDS.get(found["cmd"].lower()) if found else None
+        if name:
+            per_task = counts.setdefault(match["task"], {})
+            per_task[name] = per_task.get(name, 0) + 1
+    return counts
 
 
 def parse_trace_kms_sleeps(lines):
@@ -747,6 +771,9 @@ def analyze(lines, rate, pipe="A", skip_s=5.0, window_s=None,
     report.update(kms_statistics(*parse_trace_kms(lines_cache, pipe), arms, span,
                                  parse_trace_fences(lines_cache), all_flips,
                                  parse_trace_commit_work(lines_cache)))
+    fb_calls = parse_trace_fb_ioctls(lines_cache)
+    if fb_calls:
+        report["fb_ioctls"] = fb_calls
     sleeps = parse_trace_kms_sleeps(lines_cache)
     if sleeps:
         ioctls = parse_trace_kms(lines_cache, pipe)[0]

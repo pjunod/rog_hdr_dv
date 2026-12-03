@@ -684,6 +684,21 @@ class KmsSleeps(unittest.TestCase):
         self.assertAlmostEqual(report["wake_to_run_ms"]["p50"], 0.5, places=3)
         self.assertAlmostEqual(report["sleep_ms"]["p50"], 1.1, places=3)
 
+    def test_fb_ioctls_counted(self):
+        lines = self.trace()[:8] + [
+            IOCTL.format(comm="KMS thread", pid=1234, t=1000.5, cmd="c06864b8"),
+            IOCTL.format(comm="KMS thread", pid=1234, t=1000.6, cmd="c06864b8"),
+            IOCTL.format(comm="gnome-shell", pid=99, t=1000.7, cmd="c00464af")]
+        self.assertEqual(cadence.parse_trace_fb_ioctls(lines),
+                         {"KMS thread": {"addfb2": 2}, "gnome-shell": {"rmfb": 1}})
+        atomic = cadence.parse_trace_kms(lines)[0]
+        self.assertTrue(all(when < 1000.5 for when, _ in atomic))
+
+    def test_ioctl_filter_covers_fb_calls(self):
+        text = cadence.OPTIONAL_FILTERS["syscalls/sys_enter_ioctl"]
+        for cmd in ("0xc03864bc", "0xc06864b8", "0xc00464af", "0xc00864d0"):
+            self.assertIn(f"cmd == {cmd}", text)
+
     def test_sleep_outside_window_ignored(self):
         report = cadence.analyze(self.trace(outside=True), Fraction(50), skip_s=0)
         self.assertEqual(report["kms_ioctl_sleeps"]["with_sleep"], 0)
@@ -754,7 +769,9 @@ class OptionalEvents(unittest.TestCase):
             enabled, unavailable = cadence.enable_optional_events(root)
             self.assertEqual((enabled, unavailable), (list(cadence.OPTIONAL_EVENTS), []))
             ioctl = root / "events/syscalls/sys_enter_ioctl"
-            self.assertEqual((ioctl / "filter").read_text(), "cmd == 0xc03864bc")
+            self.assertEqual((ioctl / "filter").read_text(),
+                         cadence.OPTIONAL_FILTERS["syscalls/sys_enter_ioctl"])
+        self.assertTrue((ioctl / "filter").read_text().startswith("cmd == 0xc03864bc"))
             self.assertEqual((ioctl / "enable").read_text(), "1")
 
     def test_missing_directory_is_unavailable(self):
