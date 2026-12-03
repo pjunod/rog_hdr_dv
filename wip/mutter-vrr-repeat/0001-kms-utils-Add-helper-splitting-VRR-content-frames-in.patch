@@ -28,8 +28,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/native/meta-kms-utils.c |  84 +++++++++++++++
  src/backends/native/meta-kms-utils.h |   7 ++
- src/tests/kms-utils-unit-tests.c     | 148 +++++++++++++++++++++++++++
- 3 files changed, 239 insertions(+)
+ src/tests/kms-utils-unit-tests.c     | 150 +++++++++++++++++++++++++++
+ 3 files changed, 241 insertions(+)
 
 diff --git a/src/backends/native/meta-kms-utils.c b/src/backends/native/meta-kms-utils.c
 index 42bb27b..e556ded 100644
@@ -143,7 +143,7 @@ diff --git a/src/tests/kms-utils-unit-tests.c b/src/tests/kms-utils-unit-tests.c
 index 34201c7..90e6102 100644
 --- a/src/tests/kms-utils-unit-tests.c
 +++ b/src/tests/kms-utils-unit-tests.c
-@@ -246,6 +246,150 @@ meta_test_kms_update_fixed16 (void)
+@@ -246,6 +246,152 @@ meta_test_kms_update_fixed16 (void)
    g_assert_cmpint (meta_fixed_16_to_int (-809041920), ==, -12345);
  }
  
@@ -253,6 +253,8 @@ index 34201c7..90e6102 100644
 +  { "just after a panel repeat begins", 42000, 20833, 4166, 500, 3, 14000 },
 +  { "just before a panel repeat begins", 41600, 20833, 4166, 500, 3, 13866 },
 +  { "past the collision band", 47000, 20833, 4166, 500, 1, 47000 },
++  { "25 Hz within a 3.1 ms margin", 40000, 20833, 4166, 3100, 3, 13333 },
++  { "50 Hz within a 3.1 ms margin", 20000, 20833, 4166, 3100, 2, 10000 },
 +};
 +
 +static void
@@ -294,7 +296,7 @@ index 34201c7..90e6102 100644
  static void
  init_kms_utils_tests (void)
  {
-@@ -255,6 +399,10 @@ init_kms_utils_tests (void)
+@@ -255,6 +401,10 @@ init_kms_utils_tests (void)
                     meta_test_kms_vblank_duration);
    g_test_add_func ("/backends/native/kms/update/fixed16",
                     meta_test_kms_update_fixed16);

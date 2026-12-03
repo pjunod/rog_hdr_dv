@@ -55,7 +55,32 @@ Scheduler stack traces of the KMS thread located the cause. Every atomic commit 
 - The table does not use gbm_bo user data, which `meta-egl-gbm.c` already uses for EGLImages.
 - The version is `+vrrrepeat5`.
 
-Built on 2026-12-03 (all four suites passed); measurement window pending.
+Built on 2026-12-03 (all four suites passed).
+
+**Measured as vrrrepeat5 (2026-12-03, unattended window; same-boot stock baseline):** all fixed gates passed, and stock was restored.
+
+| Case (fullscreen DMA-BUF) | Stock within 1 ms | v5 within 1 ms | Stock collisions | v5 collisions |
+|---|---|---|---|---|
+| 23.976 | 12.8% | 47.2% | 53.8% | 6.9% |
+| 24 | 16.7% | 50.3% | 55.0% | 6.8% |
+| 25 | 36.1% | 45.7% | 35.7% | 25.4% |
+| 30 | 42.4% | 54.1% | 4.4% | 1.4% |
+
+- ADDFB2 fell from one per commit to one per capture.
+- The atomic ioctl's median sleep fell from 1.1 ms to 0.04 ms.
+- The GuC TLB-invalidation stack is gone.
+
+Two causes remain:
+- At 25 Hz, 13% of frames were held 46 ms. Content due 1.7 ms before the panel's second forced repeat still met it.
+- Client commits were even (±0.3 ms at the 5th/95th percentiles), but presentation spread about ±2 ms and reached +3 ms at the 99th percentile. The KMS commit waits for the composition to render, so render-time variance becomes presentation-time variance under VRR.
+
+**Revision 7:** `VRR_COLLISION_GUARD_US` goes from 800 to 3000 µs, sized from that measured 99th percentile.
+- 23.976, 24 and 25 Hz get three flips; 50 Hz gets two.
+- 29.97, 30, 59.94 and 60 Hz are unchanged.
+- 0001 adds unit cases for 25 and 50 Hz at a 3.1 ms margin.
+- Revision 2 gave 25 Hz three flips and failed. It ran on the degraded boot, where each commit waited about 1.1 ms for a GuC TLB invalidation. In v5, the three-flip 24 Hz path is as even as 30 Hz without repeats.
+- The version is `+vrrrepeat7`. It supersedes v6, which was not measured, and includes v6's gbm_bo lifetime fix.
+- The window adds 50, 59.94 and 60 Hz cases.
 
 **Revision 6:** an entry also goes as soon as its gbm_bo is destroyed.
 - `meta_gbm_bo_set_destroy_notify()` in `meta-egl-gbm.c` shares the gbm_bo user data that keeps its EGLImages.
@@ -63,7 +88,7 @@ Built on 2026-12-03 (all four suites passed); measurement window pending.
 - This closes a review finding: a gbm_bo destroyed while the surface lives could be followed by a new one at the same address and with the same GEM handle, which would present the old framebuffer. The GEM-handle check is gone.
 - The version is `+vrrrepeat6`.
 
-Not yet built or measured.
+Superseded by revision 7 before its window.
 
 ## Revision 3 (2026-12-03): fixed collision margin
 
