@@ -417,3 +417,14 @@ The criterion for 25 and 30 fps failed, so the build was rolled back. Stock was 
 **Revision 3:** the margin is the vblank period plus a fixed 800 µs guard. Only 23.976 and 24 Hz collide on this panel.
 
 **30 fps:** there were no repeats, yet only 37.5% of holds were within 1 ms. There is no same-boot stock 30 fps run, and stock 24 on this boot is itself below its Nov 30 figure. The next window therefore records stock 25 and 30 before installing.
+
+### Coordinated windows for the vrrrepeat series (owner decision, 2026-12-03)
+
+The owner approved standing unattended installs of each vrrrepeat revision on this branch, in chat and recorded as effort ask A-27FE47F4. For this series, this approval defines a coordinated window. Its bounds:
+
+- Agents do the logout and sign-in: a normal logout at the verified greeter, and a one-shot autologin that is removed straight after.
+- Stock is measured on the same boot first, including 25 and 30 fps.
+- The keep criteria are fixed before each window.
+- Any failure triggers an automatic rollback, and the stock packages stay recoverable.
+- No logout happens while the owner is actively using the session.
+- The approval ends when the series merges or is dropped.
