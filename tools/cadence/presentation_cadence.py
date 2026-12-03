@@ -52,12 +52,39 @@ OPTIONAL_EVENTS = (
     # starts it, so worker scheduling is told apart from waits inside it
     "workqueue/workqueue_queue_work",
     "workqueue/workqueue_execute_start",
+    # When the KMS thread leaves the CPU and wakes again, with the kernel stack
+    # of each switch-out (see OPTIONAL_TRIGGERS), to find what it sleeps in
+    "sched/sched_switch",
+    "sched/sched_wakeup",
 )
+KMS_COMM = "KMS thread"
 COMMIT_WORK = "intel_atomic_commit_work"
 # The workqueue events stay unfiltered: xe and i915 both export
 # intel_atomic_commit_work, and a symbol filter resolves to whichever kallsyms
 # lists first (xe on lab5), which matched nothing. analyze matches the name.
-OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": f"cmd == {ATOMIC_IOCTL_CMD}"}
+# The scheduler events fire for every task, so both are limited to the KMS
+# thread. sched_switch keeps both directions: the switch-in ends a sleep or a
+# preemption, so time spent runnable but waiting for a CPU is measured too.
+OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": f"cmd == {ATOMIC_IOCTL_CMD}",
+                    "sched/sched_switch":
+                        f'prev_comm == "{KMS_COMM}" || next_comm == "{KMS_COMM}"',
+                    "sched/sched_wakeup": f'comm == "{KMS_COMM}"'}
+# Event triggers written after the event is enabled. A stacktrace trigger
+# makes the kernel print the call stack right after each matching event, which
+# shows the function the thread slept in. Removed again when the capture ends.
+OPTIONAL_TRIGGERS = {
+    "sched/sched_switch": f'stacktrace if prev_comm == "{KMS_COMM}"'}
+KMS_SCHED_FRAMES = ("__schedule", "schedule", "schedule_timeout", "io_schedule",
+                    "io_schedule_timeout", "schedule_preempt_disabled")
+KMS_STACK_FRAMES = 6
+KMS_STACK_TOP = 5
+SWITCH = re.compile(r"prev_comm=(?P<prev_comm>.+?) prev_pid=(?P<prev_pid>\d+) .*?"
+                    r"prev_state=(?P<state>\S+) ==> next_comm=(?P<next_comm>.+?) "
+                    r"next_pid=(?P<next_pid>\d+)")
+WAKEUP = re.compile(r"comm=(?P<comm>.+?) pid=(?P<pid>\d+) ")
+STACK_HEAD = re.compile(r"^\s*.+?-(?P<pid>\d+)\s+\[\d+\]\s+(?:\S+\s+)?\d+\.\d+:\s+"
+                        r"(?:<stack trace>|kernel_stack:)")
+STACK_FRAME = re.compile(r"^\s*=>\s+(?P<func>[^\s+]+)")
 IOCTL_EVENTS = ("sys_ioctl", "sys_enter_ioctl")
 IOCTL_CMD = re.compile(r"\bcmd: (?:0x)?c03864bc\b", re.I)
 IOCTL_MAX_GAP_MS = 50.0
@@ -247,6 +274,121 @@ def parse_trace_commit_work(lines):
         elif match["event"] == "workqueue_execute_start":
             started.append(float(match["ts"]))
     return sorted(queued), sorted(started)
+
+
+def parse_trace_kms_sleeps(lines):
+    """Sleeps of the KMS thread from sched_switch, sched_wakeup and stack lines.
+
+    Returns dicts in time order with start (switch-out time), state (the
+    prev_state, such as D, S or R+), stack (function names, innermost first,
+    from the " => func" lines the stacktrace trigger prints after the switch),
+    waker (comm of the task that emitted the wakeup), woken (wakeup time) and
+    end: the switch-in time when the trace shows one, else the wakeup time,
+    else None (a preemption, or a trace that ends first).
+    """
+    sleeps, open_by_pid = [], {}
+    last = collecting = None   # the sleep whose stack lines may follow
+    for line in lines:
+        head = STACK_HEAD.match(line)
+        if head:
+            collecting = last if last and last["pid"] == int(head["pid"]) else None
+            continue
+        frame = STACK_FRAME.match(line)
+        if frame:
+            if collecting is not None:
+                collecting["stack"].append(frame["func"])
+            continue
+        last = collecting = None
+        match = LINE.match(line)
+        if not match:
+            continue
+        when = float(match["ts"])
+        if match["event"] == "sched_switch":
+            found = SWITCH.search(match["body"])
+            if not found:
+                continue
+            came = open_by_pid.pop(int(found["next_pid"]), None)
+            if came is not None:
+                came["end"] = when
+            if found["prev_comm"] == KMS_COMM:
+                pid = int(found["prev_pid"])
+                sleep = {"pid": pid, "start": when, "state": found["state"],
+                         "stack": [], "waker": None, "woken": None, "end": None}
+                sleeps.append(sleep)
+                open_by_pid[pid] = last = sleep
+        elif match["event"] == "sched_wakeup":
+            found = WAKEUP.search(match["body"])
+            sleep = open_by_pid.get(int(found["pid"])) if found else None
+            if sleep is not None and found["comm"] == KMS_COMM and sleep["woken"] is None:
+                sleep["woken"], sleep["waker"] = when, match["task"]
+                sleep["end"] = when
+    for sleep in sleeps:
+        del sleep["pid"]
+    return sorted(sleeps, key=lambda sleep: sleep["start"])
+
+
+def kms_stack_signature(stack):
+    """First KMS_STACK_FRAMES frames of STACK without the scheduler's own."""
+    frames = [name for name in stack
+              if name not in KMS_SCHED_FRAMES and not name.startswith("preempt_schedule")]
+    return tuple(frames[:KMS_STACK_FRAMES])
+
+
+def kms_ioctl_sleeps(ioctls, queued, sleeps):
+    """Where the KMS thread sleeps between an atomic ioctl and its commit queue.
+
+    IOCTLS are the atomic-ioctl times of the KMS thread, QUEUED the times the
+    commit work item was queued, SLEEPS from parse_trace_kms_sleeps. Each ioctl
+    owns the window up to the first queue after it, bounded by the next ioctl
+    and IOCTL_MAX_GAP_MS; an ioctl without a queue in its window is skipped. A
+    sleep counts when it starts in the window, clipped at the queue. Returns
+    None without a window. sleep_ms and queue_share_p50 cover the ioctls that
+    slept; top_stacks ranks stack signatures by total sleep time.
+    """
+    if not ioctls or not queued:
+        return None
+    sleeps = [sleep for sleep in sleeps if sleep["end"] is not None]
+    starts = [sleep["start"] for sleep in sleeps]
+    windows, totals, shares, runnable, preempted = 0, [], [], [], 0
+    by_stack = {}
+    for index, ioctl in enumerate(ioctls):
+        found = bisect.bisect_left(queued, ioctl)
+        limit = ioctl + IOCTL_MAX_GAP_MS / 1000
+        if index + 1 < len(ioctls):
+            limit = min(limit, ioctls[index + 1])
+        if found == len(queued) or queued[found] >= limit:
+            continue
+        queue = queued[found]
+        windows += 1
+        total = 0.0
+        inside = sleeps[bisect.bisect_left(starts, ioctl):bisect.bisect_right(starts, queue)]
+        for sleep in inside:
+            spent = 1000 * (min(sleep["end"], queue) - sleep["start"])
+            total += spent
+            if sleep["state"].startswith("R"):
+                preempted += 1
+            elif sleep["woken"] is not None and sleep["end"] > sleep["woken"]:
+                runnable.append(1000 * (sleep["end"] - sleep["woken"]))
+            entry = by_stack.setdefault(kms_stack_signature(sleep["stack"]),
+                                        {"ms": [], "wakers": Counter()})
+            entry["ms"].append(spent)
+            entry["wakers"][sleep["waker"] or "?"] += 1
+        if inside:
+            totals.append(total)
+            shares.append(total / (1000 * (queue - ioctl)) if queue > ioctl else 0.0)
+    if not windows:
+        return None
+    ranked = sorted(by_stack.items(), key=lambda item: -sum(item[1]["ms"]))
+    return {"ioctls": windows, "with_sleep": len(totals),
+            "sleep_ms": stat_block(totals, percentiles=True),
+            "queue_share_p50": round(statistics.median(shares), 4) if shares else None,
+            "preempted": preempted,
+            "wake_to_run_ms": stat_block(runnable, percentiles=True),
+            "top_stacks": [{"stack": list(stack), "count": len(entry["ms"]),
+                            "total_ms": round(sum(entry["ms"]), 4),
+                            "median_ms": round(statistics.median(entry["ms"]), 4),
+                            "waker": entry["wakers"].most_common(1)[0][0]}
+                           for stack, entry in ranked[:KMS_STACK_TOP]]}
 
 
 def commit_work_statistics(main_times, arms, queued, started, starts, fences):
@@ -605,6 +747,15 @@ def analyze(lines, rate, pipe="A", skip_s=5.0, window_s=None,
     report.update(kms_statistics(*parse_trace_kms(lines_cache, pipe), arms, span,
                                  parse_trace_fences(lines_cache), all_flips,
                                  parse_trace_commit_work(lines_cache)))
+    sleeps = parse_trace_kms_sleeps(lines_cache)
+    if sleeps:
+        ioctls = parse_trace_kms(lines_cache, pipe)[0]
+        if ioctls:
+            main = Counter(comm for _, comm in ioctls).most_common(1)[0][0]
+            found = kms_ioctl_sleeps([when for when, comm in ioctls if comm == main],
+                                     parse_trace_commit_work(lines_cache)[0], sleeps)
+            if found:
+                report["kms_ioctl_sleeps"] = found
     report["crc_refreshes"] = len(crcs)
     if crcs:
         report["distinct_crcs"] = len({crc for _, _, crc in crcs})
@@ -906,8 +1057,14 @@ def enable_optional_events(instance, optional=OPTIONAL_EVENTS):
             if event in OPTIONAL_FILTERS:
                 tracefs_write(directory / "filter", OPTIONAL_FILTERS[event])
             tracefs_write(directory / "enable", "1")
+            if event in OPTIONAL_TRIGGERS:
+                tracefs_write(directory / "trigger", OPTIONAL_TRIGGERS[event])
         except OSError:
             unavailable.append(event)
+            try:
+                tracefs_write(directory / "enable", "0")
+            except OSError:
+                pass
             clear_event_filter(instance, event)
             continue
         enabled.append(event)
@@ -921,6 +1078,17 @@ def clear_event_filter(instance, event):
         tracefs_write(Path(instance) / "events" / event / "filter", "0")
     except OSError:
         pass
+
+
+def remove_event_triggers(instance, events):
+    """Remove the OPTIONAL_TRIGGERS of EVENTS, which must go before the instance."""
+    for event in events:
+        if event in OPTIONAL_TRIGGERS:
+            try:
+                tracefs_write(Path(instance) / "events" / event / "trigger",
+                              "!" + OPTIONAL_TRIGGERS[event])
+            except OSError:
+                pass
 
 
 def capture(output, seconds, card=0, crc_crtc=None, buffer_kb=16384):
@@ -998,6 +1166,7 @@ def capture(output, seconds, card=0, crc_crtc=None, buffer_kb=16384):
         stop.set()
     finally:
         stop.set()
+        remove_event_triggers(instance, optional_enabled)
         for event in list(EVENTS) + optional_enabled:
             try:
                 tracefs_write(instance / "events" / event / "enable", "0")

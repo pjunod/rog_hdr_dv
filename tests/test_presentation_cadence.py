@@ -611,6 +611,131 @@ class CommitWork(unittest.TestCase):
             self.assertNotIn(event, cadence.OPTIONAL_FILTERS)
 
 
+SWITCH = ("    KMS thread-1234  [005] d..2. {t:.6f}: sched_switch: prev_comm=KMS thread "
+          "prev_pid=1234 prev_prio=120 prev_state={state} ==> next_comm=swapper/5 "
+          "next_pid=0 next_prio=120")
+STACK = ["    KMS thread-1234  [005] d..2. {t:.6f}: <stack trace>"] + [
+    f" => {name}" for name in ("__schedule+0x3a/0x80", "schedule+0x2c/0xa0",
+                              "schedule_timeout+0x11/0x120", "wait_for_completion+0x8e/0x100",
+                              "intel_atomic_commit+0x5f/0x300")]
+WAKEUP = ("  kworker/u94:1-881 [018] d..3. {t:.6f}: sched_wakeup: comm=KMS thread "
+          "pid=1234 prio=120 target_cpu=005")
+
+
+class KmsSleeps(unittest.TestCase):
+    """Sleeps of the KMS thread inside the ioctl-to-queue window."""
+
+    def trace(self, outside=False):
+        out = []
+        for k in range(40):
+            t = 1000 + k * 0.02
+            out += [IOCTL.format(comm="KMS thread", pid=1234, t=t, cmd="c03864bc"),
+                    SWITCH.format(t=t + (0.010 if outside else 0.0002), state="D")]
+            out += [STACK[0].format(t=t + (0.010 if outside else 0.0002))] + STACK[1:]
+            out += [WAKEUP.format(t=t + (0.0107 if outside else 0.0012)),
+                    QUEUE_WORK.format(t=t + 0.0017, fn="intel_atomic_commit_work")]
+        return out
+
+    def test_parse_sleep(self):
+        sleeps = cadence.parse_trace_kms_sleeps(self.trace())
+        self.assertEqual(len(sleeps), 40)
+        first = sleeps[0]
+        self.assertEqual(first["state"], "D")
+        self.assertEqual(first["waker"], "kworker/u94:1")
+        self.assertAlmostEqual(first["end"] - first["start"], 0.001, places=6)
+        self.assertEqual(first["stack"][:2], ["__schedule", "schedule"])
+        self.assertNotIn("+", "".join(first["stack"]))
+
+    def test_switch_in_ends_the_sleep(self):
+        lines = [SWITCH.format(t=1.0, state="S"), WAKEUP.format(t=1.001),
+                 "  <idle>-0 [005] d..2. 1.002000: sched_switch: prev_comm=swapper/5 "
+                 "prev_pid=0 prev_prio=120 prev_state=R ==> next_comm=KMS thread "
+                 "next_pid=1234 next_prio=120"]
+        sleep = cadence.parse_trace_kms_sleeps(lines)[0]
+        self.assertAlmostEqual(sleep["woken"], 1.001)
+        self.assertAlmostEqual(sleep["end"], 1.002)
+
+    def test_sleep_in_ioctl_window(self):
+        report = cadence.analyze(self.trace(), Fraction(50), skip_s=0)["kms_ioctl_sleeps"]
+        self.assertEqual((report["ioctls"], report["with_sleep"]), (40, 40))
+        self.assertAlmostEqual(report["sleep_ms"]["p50"], 1.0, places=3)
+        self.assertAlmostEqual(report["queue_share_p50"], 1.0 / 1.7, places=3)
+        top = report["top_stacks"][0]
+        self.assertEqual(top["stack"], ["wait_for_completion", "intel_atomic_commit"])
+        self.assertEqual((top["count"], top["waker"]), (40, "kworker/u94:1"))
+        self.assertAlmostEqual(top["total_ms"], 40.0, places=2)
+
+    def test_wake_to_run_and_preemption(self):
+        lines = []
+        for k in range(10):
+            t = 1000 + k * 0.02
+            lines += [IOCTL.format(comm="KMS thread", pid=1234, t=t, cmd="c03864bc"),
+                      SWITCH.format(t=t + 0.0001, state="D"), WAKEUP.format(t=t + 0.0004),
+                      "  <idle>-0 [005] d..2. %.6f: sched_switch: prev_comm=swapper/5 "
+                      "prev_pid=0 prev_prio=120 prev_state=R ==> next_comm=KMS thread "
+                      "next_pid=1234 next_prio=120" % (t + 0.0009),
+                      SWITCH.format(t=t + 0.0010, state="R+"),
+                      "  ffmpeg-77 [005] d..2. %.6f: sched_switch: prev_comm=ffmpeg "
+                      "prev_pid=77 prev_prio=120 prev_state=R ==> next_comm=KMS thread "
+                      "next_pid=1234 next_prio=120" % (t + 0.0013),
+                      QUEUE_WORK.format(t=t + 0.0017, fn="intel_atomic_commit_work")]
+        report = cadence.analyze(lines, Fraction(50), skip_s=0)["kms_ioctl_sleeps"]
+        self.assertEqual(report["preempted"], 10)
+        self.assertAlmostEqual(report["wake_to_run_ms"]["p50"], 0.5, places=3)
+        self.assertAlmostEqual(report["sleep_ms"]["p50"], 1.1, places=3)
+
+    def test_sleep_outside_window_ignored(self):
+        report = cadence.analyze(self.trace(outside=True), Fraction(50), skip_s=0)
+        self.assertEqual(report["kms_ioctl_sleeps"]["with_sleep"], 0)
+        self.assertEqual(report["kms_ioctl_sleeps"]["top_stacks"], [])
+
+    def test_absent_without_sleep_events(self):
+        lines = [line for line in self.trace() if "sched_" not in line
+                 and "stack trace" not in line and not line.startswith(" =>")]
+        self.assertNotIn("kms_ioctl_sleeps", cadence.analyze(lines, Fraction(50), skip_s=0))
+
+    def test_signature_drops_scheduler_frames(self):
+        stack = ["__schedule", "preempt_schedule_common", "schedule", "a", "b", "c", "d", "e", "f", "g"]
+        self.assertEqual(cadence.kms_stack_signature(stack), ("a", "b", "c", "d", "e", "f"))
+
+    def test_events_filters_and_trigger_configured(self):
+        self.assertIn("sched/sched_switch", cadence.OPTIONAL_EVENTS)
+        self.assertIn("sched/sched_wakeup", cadence.OPTIONAL_EVENTS)
+        self.assertEqual(cadence.OPTIONAL_FILTERS["sched/sched_switch"],
+                         'prev_comm == "KMS thread" || next_comm == "KMS thread"')
+        self.assertEqual(cadence.OPTIONAL_FILTERS["sched/sched_wakeup"], 'comm == "KMS thread"')
+        self.assertEqual(cadence.OPTIONAL_TRIGGERS["sched/sched_switch"],
+                         'stacktrace if prev_comm == "KMS thread"')
+
+    def test_trigger_written_and_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = OptionalEvents().instance(tmp, cadence.OPTIONAL_EVENTS)
+            cadence.enable_optional_events(root)
+            trigger = root / "events/sched/sched_switch/trigger"
+            self.assertEqual(trigger.read_text(), cadence.OPTIONAL_TRIGGERS["sched/sched_switch"])
+            cadence.remove_event_triggers(root, ["sched/sched_switch"])
+            self.assertEqual(trigger.read_text(),
+                             "!" + cadence.OPTIONAL_TRIGGERS["sched/sched_switch"])
+
+    def test_failed_trigger_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = OptionalEvents().instance(tmp, cadence.OPTIONAL_EVENTS)
+            real = cadence.tracefs_write
+
+            def flaky(path, value):
+                if Path(path).name == "trigger":
+                    raise OSError("no stacktrace trigger")
+                real(path, value)
+            cadence.tracefs_write = flaky
+            try:
+                enabled, unavailable = cadence.enable_optional_events(root)
+            finally:
+                cadence.tracefs_write = real
+            self.assertEqual(unavailable, ["sched/sched_switch"])
+            self.assertEqual((root / "events/sched/sched_switch/filter").read_text(), "0")
+            self.assertEqual((root / "events/sched/sched_switch/enable").read_text(), "0")
+
+
 class OptionalEvents(unittest.TestCase):
     """capture enables optional events only where the kernel has them."""
 
@@ -620,6 +745,7 @@ class OptionalEvents(unittest.TestCase):
             directory.mkdir(parents=True)
             (directory / "enable").write_text("")
             (directory / "filter").write_text("")
+            (directory / "trigger").write_text("")
         return Path(root)
 
     def test_all_present_enables_and_filters_the_ioctl(self):
