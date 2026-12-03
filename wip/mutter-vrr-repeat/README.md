@@ -34,6 +34,22 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
 
 **Built.** Revision 2 (`2cc0700`) was built on brix2 by the fleet controller on 2026-12-03: 4003/4003 steps, the kms-utils, frame-clock, frame-clock-passive and frame-clock-timeline suites passed, and nine `+vrrrepeat2` packages were produced and checksum-verified. It has not been installed or measured on the laptop.
 
+## Revision 3 (2026-12-03): fixed collision margin
+
+**[measured]** vrrrepeat2 was measured in an unattended window on 2026-12-03 and rolled back.
+- Film-rate collision holds fell from 54% (same-boot stock) to about 12%.
+- 25 fps still got three flips per frame: within 1 ms was 34.8%, against 92% on Nov 30.
+
+**Cause.** Patch 0004 passed the measured flip evasion as the collision margin. Flips are already committed that far ahead, so slow commits counted twice and pulled 25 Hz (phase 19.2 ms) into the repeat band.
+
+**Fix (0004).**
+- The margin is now `get_vrr_collision_margin()`: the vblank duration plus a fixed 800 µs guard.
+- `meta_kms_crtc_get_flip_evasion()` is still used for the repeat deadlines in 0005.
+- 0006 bumps the test version to `+vrrrepeat3`.
+- 0001–0003 and 0005 are unchanged.
+
+Not yet built or measured.
+
 ## Target and rollback (read-only inventory, 2026-11-29)
 
 - **Installed on the laptop** (fleet operator, read-only):

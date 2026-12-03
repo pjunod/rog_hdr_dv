@@ -385,3 +385,35 @@ clients to target presentation times.
 - **[measured] Not a fence wait.** The decoder's i915 fences signal before Mutter's ioctl; a fence signalled between ioctl and arm in 5 of about 915 commits.
 - **Instrument.** The workqueue filter resolved to xe's `intel_atomic_commit_work` and recorded nothing. The events are now unfiltered.
 
+
+### December 3 — vrrrepeat2 window, unattended
+
+**[measured]** At the owner's direction, the fleet controller ran this window without him at the laptop:
+
+1. A normal logout reached the verified greeter.
+2. vrrrepeat2 was installed.
+3. A one-shot GDM autologin signed him back in. The autologin was removed straight after, and the persistent configuration stayed byte-identical.
+4. An automated desktop lifecycle check passed.
+
+Three same-boot stock runs and nine vrrrepeat2 runs were captured. Holds are per source frame, from presentation feedback, with the first 6 s and the last 3 s skipped:
+
+| dmabuf, fullscreen | stock (same boot) | vrrrepeat2 |
+|---|---|---|
+| 24, within 1 ms / collision | 14.7% / 53.9% | 35.3% / 12.6% |
+| 23.976 | 12.2% / 54.1% | 34.5% / 12.3% |
+| 25 | (Nov 30: 91.9% / 1.1%) | 34.8% / 20.1% |
+| 30 | (Nov 30: 97.0% / 0.1%) | 37.5% / 5.4% |
+| windowed 24 | 0.1% / 19.3% | 0.3% / 22.8% |
+
+The criterion for 25 and 30 fps failed, so the build was rolled back. Stock was restored, the session locked, and the pin and autologin removed.
+
+**Cause for 25 fps:**
+- 25 fps still got three flips per content frame.
+- Patch 0004 used the CRTC's measured flip evasion as the collision margin.
+- With commits of about 3 ms on this boot, that margin of about 4 ms narrows the repeat-free band to about 8.2–16.8 ms after a panel repeat.
+- 25 Hz content arrives 19.2 ms after one, outside that band, so it gets repeats.
+- The flips are already committed that far ahead, so the evasion was counted twice.
+
+**Revision 3:** the margin is the vblank period plus a fixed 800 µs guard. Only 23.976 and 24 Hz collide on this panel.
+
+**30 fps:** there were no repeats, yet only 37.5% of holds were within 1 ms. There is no same-boot stock 30 fps run, and stock 24 on this boot is itself below its Nov 30 figure. The next window therefore records stock 25 and 30 before installing.

@@ -10,25 +10,25 @@ panel repeating it by itself.
 
 The longest flip interval is the panel's own maximum refresh interval,
 from the minimum refresh rate the output reports, rather than the 1/30 s
-bound used for flush updates. The safety margin is not a constant: it is
-the flip evasion the CRTC already measures for its own deadlines, i.e. the
-deadline evasion plus the vertical blanking period, exposed as
-meta_kms_crtc_get_flip_evasion(). The shortest flip interval is the
-refresh interval of the mode, exposed as
-meta_kms_crtc_get_min_refresh_interval().
+bound used for flush updates. The shortest flip interval is the refresh
+interval of the mode, exposed as meta_kms_crtc_get_min_refresh_interval().
 
-The flip evasion is conservative: it includes the 800 us evasion
-constant, the measured margin and the vertical blanking period. With a
-48 Hz minimum refresh rate, 25 Hz content therefore gets three flips
-instead of two once the evasion exceeds 833 us, and 50 Hz content two
-flips instead of one once it exceeds 833 us as well. The flips stay
-evenly spaced, so the cadence remains even.
+The margin around the panel's own repeats is the vertical blanking period
+plus a fixed 800 us guard. It is deliberately not the measured flip
+evasion, exposed as meta_kms_crtc_get_flip_evasion() for the repeat
+deadlines: flips are already committed that far ahead of their
+presentation time, so counting the evasion again moved content that
+presents well before a panel repeat into the collision band whenever
+commits were slow. On 2026-12-03 commits took about 3 ms on the test
+laptop, and 25 Hz content (19.2 ms past a panel repeat on a 48 Hz
+minimum) was given three flips and lost its even cadence. With the fixed
+margin only 23.976 and 24 Hz collide on that panel.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/native/meta-kms-crtc-private.h |  7 ++
- src/backends/native/meta-kms-crtc.c         | 72 +++++++++++++++++++++
- 2 files changed, 79 insertions(+)
+ src/backends/native/meta-kms-crtc.c         | 90 +++++++++++++++++++++
+ 2 files changed, 97 insertions(+)
 
 diff --git a/src/backends/native/meta-kms-crtc-private.h b/src/backends/native/meta-kms-crtc-private.h
 index 46bbbaf..6551024 100644
@@ -51,7 +51,7 @@ diff --git a/src/backends/native/meta-kms-crtc.c b/src/backends/native/meta-kms-
 index 29799a8..b8ecf9a 100644
 --- a/src/backends/native/meta-kms-crtc.c
 +++ b/src/backends/native/meta-kms-crtc.c
-@@ -805,6 +805,78 @@ get_max_refresh_interval (MetaKmsCrtc *crtc)
+@@ -805,6 +805,96 @@ get_max_refresh_interval (MetaKmsCrtc *crtc)
                MAXIMUM_REFRESH_INTERVAL_US);
  }
  
@@ -93,6 +93,24 @@ index 29799a8..b8ecf9a 100644
 +}
 +
 +/*
++ * The guard around the panel's own repeats when deciding whether content
++ * collides with them: the vertical blanking period plus a fixed allowance
++ * for presentation jitter. The flip evasion is not part of it, because
++ * flips are already committed that far ahead of their presentation time
++ * (see meta_kms_crtc_determine_deadline()); counting it again would move
++ * content that presents well before a panel repeat, e.g. 25 Hz on a 48 Hz
++ * minimum, into the collision band whenever commits are slow.
++ */
++#define VRR_COLLISION_GUARD_US 800
++
++static int64_t
++get_vrr_collision_margin (MetaKmsCrtc *crtc)
++{
++  return VRR_COLLISION_GUARD_US +
++         meta_calculate_drm_mode_vblank_duration_us (&crtc->current_state.drm_mode);
++}
++
++/*
 + * Returns the number of evenly spaced flips that present one content update
 + * with the given interval without the panel repeating it by itself, or 1 if
 + * no repeat is needed or possible; see meta_calculate_vrr_frame_repeat().
@@ -100,9 +118,9 @@ index 29799a8..b8ecf9a 100644
 + * The longest flip interval is the panel's own maximum refresh interval, from
 + * the minimum refresh rate the output reports, not the shorter interval
 + * get_max_refresh_interval() bounds Mutter's own flush updates with. It is
-+ * reduced by the flip evasion, so that a flip committed at its deadline still
-+ * reaches the panel before it starts a refresh by itself. The shortest flip
-+ * interval is the refresh interval of the mode.
++ * reduced by get_vrr_collision_margin(), not by the flip evasion, which the
++ * repeat deadlines already include. The shortest flip interval is the
++ * refresh interval of the mode.
 + */
 +int
 +meta_kms_crtc_calculate_vrr_frame_repeat (MetaKmsCrtc *crtc,
@@ -123,7 +141,7 @@ index 29799a8..b8ecf9a 100644
 +  return meta_calculate_vrr_frame_repeat (content_interval_us,
 +                                          crtc_state->vrr.max_refresh_interval_us,
 +                                          min_refresh_interval_us,
-+                                          meta_kms_crtc_get_flip_evasion (crtc),
++                                          get_vrr_collision_margin (crtc),
 +                                          NULL);
 +}
 +
