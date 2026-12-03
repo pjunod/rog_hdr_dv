@@ -55,6 +55,14 @@ Scheduler stack traces of the KMS thread located the cause. Every atomic commit 
 - The table does not use gbm_bo user data, which `meta-egl-gbm.c` already uses for EGLImages.
 - The version is `+vrrrepeat5`.
 
+Built on 2026-12-03 (all four suites passed); measurement window pending.
+
+**Revision 6:** an entry also goes as soon as its gbm_bo is destroyed.
+- `meta_gbm_bo_set_destroy_notify()` in `meta-egl-gbm.c` shares the gbm_bo user data that keeps its EGLImages.
+- The onscreen registers it for each cached gbm_bo and clears it before it drops the table and destroys the surface.
+- This closes a review finding: a gbm_bo destroyed while the surface lives could be followed by a new one at the same address and with the same GEM handle, which would present the old framebuffer. The GEM-handle check is gone.
+- The version is `+vrrrepeat6`.
+
 Not yet built or measured.
 
 ## Revision 3 (2026-12-03): fixed collision margin

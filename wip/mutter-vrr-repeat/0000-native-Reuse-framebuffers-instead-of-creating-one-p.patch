@@ -1,4 +1,4 @@
-From 175358a05b94d622594c1e2127176404c15cef29 Mon Sep 17 00:00:00 2001
+From 9c95dbddc0743262b4e85de56c5f248386515b46 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Thu, 3 Dec 2026 15:57:52 -0500
 Subject: [PATCH] native: Reuse framebuffers instead of creating one per frame
@@ -24,8 +24,10 @@ Keep one framebuffer per gbm_bo instead:
   that owns only the framebuffer (meta_drm_buffer_gbm_new_borrow()). Each
   locked front buffer presents it (meta_drm_buffer_gbm_share_fb_from())
   and still releases its gbm_bo to the surface as before. The owners are
-  dropped before the gbm_surface is destroyed. An owner whose GEM handle
-  no longer matches the gbm_bo is replaced.
+  dropped before the gbm_surface is destroyed, and an owner is dropped
+  as soon as its gbm_bo is destroyed (meta_gbm_bo_set_destroy_notify(),
+  which shares the gbm_bo user data that already keeps its EGLImages), so
+  a later gbm_bo at the same address never presents a stale framebuffer.
 - For a DMA-BUF client buffer, the gbm_bo and the framebuffer stay with
   the MetaWaylandDmaBufBuffer, and each scanout gets a MetaDrmBufferGbm
   sharing them (meta_drm_buffer_gbm_new_shared()). The client buffer's
@@ -41,9 +43,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  src/backends/native/meta-drm-buffer-gbm.h     |  9 ++
  src/backends/native/meta-drm-buffer-private.h |  5 +
  src/backends/native/meta-drm-buffer.c         | 33 ++++++-
- src/backends/native/meta-onscreen-native.c    | 64 ++++++++++++-
+ src/backends/native/meta-egl-gbm.c            | 70 +++++++++++---
+ src/backends/native/meta-egl-gbm.h            |  7 ++
+ src/backends/native/meta-onscreen-native.c    | 93 +++++++++++++++++-
  src/wayland/meta-wayland-dma-buf.c            | 68 +++++++++----
- 6 files changed, 242 insertions(+), 33 deletions(-)
+ 8 files changed, 335 insertions(+), 46 deletions(-)
 
 diff --git a/src/backends/native/meta-drm-buffer-gbm.c b/src/backends/native/meta-drm-buffer-gbm.c
 index 9ca63af..8e0546f 100644
@@ -262,8 +266,138 @@ index 1c83984..5b04c48 100644
      meta_drm_buffer_release_fb_id (buffer);
    meta_device_file_release (priv->device_file);
  
+diff --git a/src/backends/native/meta-egl-gbm.c b/src/backends/native/meta-egl-gbm.c
+index 557d9e3..d1c67c8 100644
+--- a/src/backends/native/meta-egl-gbm.c
++++ b/src/backends/native/meta-egl-gbm.c
+@@ -36,6 +36,15 @@ typedef struct _GbmBoUserData
+   CoglRendererEGL *renderer_egl;
+ } GbmBoUserData;
+ 
++/* What Mutter attaches to a gbm_bo: one user data slot holds all of it */
++typedef struct _GbmBoUserDatas
++{
++  GbmBoUserData *egl[_META_EGL_NUM_GPU_SLOTS];
++
++  MetaGbmBoDestroyNotify destroy_notify;
++  gpointer destroy_data;
++} GbmBoUserDatas;
++
+ static EGLImageKHR
+ create_gbm_bo_egl_image (CoglRendererEGL  *renderer_egl,
+                          struct gbm_bo    *shared_bo,
+@@ -120,35 +129,70 @@ static void
+ free_gbm_bo_user_datas (struct gbm_bo *bo,
+                         void          *data)
+ {
+-  GbmBoUserData **user_datas = data;
++  GbmBoUserDatas *user_datas = data;
+   int i;
+ 
++  if (user_datas->destroy_notify)
++    user_datas->destroy_notify (bo, user_datas->destroy_data);
++
+   for (i = 0; i < _META_EGL_NUM_GPU_SLOTS; i++)
+     {
+-      if (user_datas[i])
+-        free_gbm_bo_egl_image (user_datas[i]);
++      if (user_datas->egl[i])
++        free_gbm_bo_egl_image (user_datas->egl[i]);
+     }
+ 
+   g_free (user_datas);
+ }
+ 
++static GbmBoUserDatas *
++ensure_gbm_bo_user_datas (struct gbm_bo *bo)
++{
++  GbmBoUserDatas *user_datas;
++
++  user_datas = gbm_bo_get_user_data (bo);
++  if (!user_datas)
++    {
++      user_datas = g_new0 (GbmBoUserDatas, 1);
++      gbm_bo_set_user_data (bo, user_datas, free_gbm_bo_user_datas);
++    }
++
++  return user_datas;
++}
++
++/**
++ * meta_gbm_bo_set_destroy_notify:
++ * @bo: a gbm_bo
++ * @destroy_notify: (nullable): called with @bo and @destroy_data when
++ *   @bo is destroyed
++ * @destroy_data: data for @destroy_notify
++ *
++ * Replaces the function called when @bo is destroyed; %NULL removes it.
++ * gbm_bo has a single user data slot, which Mutter also uses to keep the
++ * EGLImages of the gbm_bo, so this shares that slot.
++ */
++void
++meta_gbm_bo_set_destroy_notify (struct gbm_bo          *bo,
++                                MetaGbmBoDestroyNotify  destroy_notify,
++                                gpointer                destroy_data)
++{
++  GbmBoUserDatas *user_datas = ensure_gbm_bo_user_datas (bo);
++
++  user_datas->destroy_notify = destroy_notify;
++  user_datas->destroy_data = destroy_data;
++}
++
+ EGLImageKHR
+ meta_egl_ensure_gbm_bo_egl_image (CoglRendererEGL  *renderer_egl,
+                                   struct gbm_bo    *bo,
+                                   MetaEglGpuSlot    gpu_slot,
+                                   GError          **error)
+ {
+-  GbmBoUserData **bo_user_datas, *bo_user_data;
++  GbmBoUserDatas *bo_user_datas;
++  GbmBoUserData *bo_user_data;
+ 
+-  bo_user_datas = gbm_bo_get_user_data (bo);
+-  if (!bo_user_datas)
+-    {
+-      bo_user_datas = g_new0 (GbmBoUserData *, _META_EGL_NUM_GPU_SLOTS);
+-
+-      gbm_bo_set_user_data (bo, bo_user_datas, free_gbm_bo_user_datas);
+-    }
++  bo_user_datas = ensure_gbm_bo_user_datas (bo);
+ 
+-  bo_user_data = bo_user_datas[gpu_slot];
++  bo_user_data = bo_user_datas->egl[gpu_slot];
+   if (!bo_user_data)
+     {
+       EGLImageKHR egl_image = EGL_NO_IMAGE;
+@@ -162,7 +206,7 @@ meta_egl_ensure_gbm_bo_egl_image (CoglRendererEGL  *renderer_egl,
+       bo_user_data->renderer_egl = renderer_egl;
+       bo_user_data->egl_image = egl_image;
+ 
+-      bo_user_datas[gpu_slot] = bo_user_data;
++      bo_user_datas->egl[gpu_slot] = bo_user_data;
+     }
+ 
+   return bo_user_data->egl_image;
+diff --git a/src/backends/native/meta-egl-gbm.h b/src/backends/native/meta-egl-gbm.h
+index b454cb7..83ff49a 100644
+--- a/src/backends/native/meta-egl-gbm.h
++++ b/src/backends/native/meta-egl-gbm.h
+@@ -35,6 +35,13 @@ typedef enum _MetaEglGpuSlot
+   _META_EGL_NUM_GPU_SLOTS
+ } MetaEglGpuSlot;
+ 
++typedef void (* MetaGbmBoDestroyNotify) (struct gbm_bo *bo,
++                                         gpointer       user_data);
++
++void meta_gbm_bo_set_destroy_notify (struct gbm_bo          *bo,
++                                     MetaGbmBoDestroyNotify  destroy_notify,
++                                     gpointer                destroy_data);
++
+ EGLImageKHR meta_egl_ensure_gbm_bo_egl_image (CoglRendererEGL  *renderer_egl,
+                                               struct gbm_bo    *shared_bo,
+                                               MetaEglGpuSlot    gpu_slot,
 diff --git a/src/backends/native/meta-onscreen-native.c b/src/backends/native/meta-onscreen-native.c
-index 1e35a03..b4810e6 100644
+index 1e35a03..f09c488 100644
 --- a/src/backends/native/meta-onscreen-native.c
 +++ b/src/backends/native/meta-onscreen-native.c
 @@ -144,6 +144,10 @@ struct _MetaOnscreenNative
@@ -277,7 +411,7 @@ index 1e35a03..b4810e6 100644
      struct {
        struct gbm_bo *gbm;
        MetaDrmBufferGbm *buffer_gbm;
-@@ -1713,6 +1717,50 @@ swap_buffers_with_damage (CoglOnscreen    *onscreen,
+@@ -1713,6 +1717,79 @@ swap_buffers_with_damage (CoglOnscreen    *onscreen,
      }
  }
  
@@ -287,6 +421,36 @@ index 1e35a03..b4810e6 100644
 + * gbm_bo is used. The gbm_surface keeps its gbm_bos until it is destroyed,
 + * and the owners are dropped before that.
 + */
++/* The gbm_bo of a cached framebuffer was destroyed: drop its owner, so that
++ * a later gbm_bo at the same address never presents the old framebuffer */
++static void
++on_surface_bo_destroyed (struct gbm_bo *bo,
++                         gpointer       user_data)
++{
++  GHashTable *fb_owners = user_data;
++
++  g_hash_table_remove (fb_owners, bo);
++}
++
++static void
++forget_surface_bo (gpointer key,
++                   gpointer value,
++                   gpointer user_data)
++{
++  meta_gbm_bo_set_destroy_notify (key, NULL, NULL);
++}
++
++static void
++clear_surface_fb_owners (MetaOnscreenNative *onscreen_native)
++{
++  if (!onscreen_native->gbm.fb_owners)
++    return;
++
++  g_hash_table_foreach (onscreen_native->gbm.fb_owners,
++                        forget_surface_bo, NULL);
++  g_clear_pointer (&onscreen_native->gbm.fb_owners, g_hash_table_destroy);
++}
++
 +static void
 +share_surface_fb (MetaOnscreenNative *onscreen_native,
 +                  MetaDrmBufferGbm   *buffer_gbm,
@@ -295,7 +459,6 @@ index 1e35a03..b4810e6 100644
 +{
 +  struct gbm_bo *bo = meta_drm_buffer_gbm_get_bo (buffer_gbm);
 +  MetaDrmBufferGbm *owner;
-+  uint32_t handle;
 +
 +  if (!onscreen_native->gbm.fb_owners)
 +    onscreen_native->gbm.fb_owners =
@@ -306,10 +469,8 @@ index 1e35a03..b4810e6 100644
 +    {
 +      MetaDrmBuffer *owner_buffer = META_DRM_BUFFER (owner);
 +
-+      handle = meta_drm_buffer_get_handle (owner_buffer);
 +      if (meta_drm_buffer_get_device_file (owner_buffer) != device_file ||
-+          meta_drm_buffer_get_flags (owner_buffer) != flags ||
-+          (handle && handle != gbm_bo_get_handle (bo).u32))
++          meta_drm_buffer_get_flags (owner_buffer) != flags)
 +        {
 +          g_hash_table_remove (onscreen_native->gbm.fb_owners, bo);
 +          owner = NULL;
@@ -320,6 +481,8 @@ index 1e35a03..b4810e6 100644
 +    {
 +      owner = meta_drm_buffer_gbm_new_borrow (device_file, bo, flags);
 +      g_hash_table_insert (onscreen_native->gbm.fb_owners, bo, owner);
++      meta_gbm_bo_set_destroy_notify (bo, on_surface_bo_destroyed,
++                                      onscreen_native->gbm.fb_owners);
 +    }
 +
 +  meta_drm_buffer_gbm_share_fb_from (buffer_gbm, owner);
@@ -328,7 +491,7 @@ index 1e35a03..b4810e6 100644
  static MetaDrmBufferGbm *
  lock_front_buffer (MetaOnscreenNative  *onscreen_native,
                     GError             **error)
-@@ -1728,16 +1776,23 @@ lock_front_buffer (MetaOnscreenNative  *onscreen_native,
+@@ -1728,16 +1805,23 @@ lock_front_buffer (MetaOnscreenNative  *onscreen_native,
        MetaRendererNative *renderer_native = renderer_gpu_data->renderer_native;
        MetaDrmBufferFlags buffer_flags = META_DRM_BUFFER_FLAG_NONE;
        MetaDeviceFile *render_device_file;
@@ -356,11 +519,11 @@ index 1e35a03..b4810e6 100644
      }
    else
      {
-@@ -3866,6 +3921,7 @@ meta_onscreen_native_dispose (GObject *object)
+@@ -3866,6 +3950,7 @@ meta_onscreen_native_dispose (GObject *object)
  
    G_OBJECT_CLASS (meta_onscreen_native_parent_class)->dispose (object);
  
-+  g_clear_pointer (&onscreen_native->gbm.fb_owners, g_hash_table_destroy);
++  clear_surface_fb_owners (onscreen_native);
    g_clear_pointer (&onscreen_native->gbm.surface, gbm_surface_destroy);
    g_clear_pointer (&onscreen_native->secondary_gpu_state,
                     secondary_gpu_state_free);
@@ -462,6 +625,3 @@ index c0f05a1..454308d 100644
    for (i = 0; i < META_WAYLAND_DMA_BUF_MAX_FDS; i++)
      g_clear_fd (&dma_buf->fds[i], NULL);
  
--- 
-2.54.0 (Apple Git-157)
-
