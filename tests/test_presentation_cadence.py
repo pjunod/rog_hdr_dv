@@ -770,8 +770,8 @@ class OptionalEvents(unittest.TestCase):
             self.assertEqual((enabled, unavailable), (list(cadence.OPTIONAL_EVENTS), []))
             ioctl = root / "events/syscalls/sys_enter_ioctl"
             self.assertEqual((ioctl / "filter").read_text(),
-                         cadence.OPTIONAL_FILTERS["syscalls/sys_enter_ioctl"])
-        self.assertTrue((ioctl / "filter").read_text().startswith("cmd == 0xc03864bc"))
+                             cadence.OPTIONAL_FILTERS["syscalls/sys_enter_ioctl"])
+            self.assertTrue((ioctl / "filter").read_text().startswith("cmd == 0xc03864bc"))
             self.assertEqual((ioctl / "enable").read_text(), "1")
 
     def test_missing_directory_is_unavailable(self):
