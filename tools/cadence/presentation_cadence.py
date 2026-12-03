@@ -54,10 +54,10 @@ OPTIONAL_EVENTS = (
     "workqueue/workqueue_execute_start",
 )
 COMMIT_WORK = "intel_atomic_commit_work"
-# Filtering by symbol name needs Linux 6.5; where it fails the event is unavailable.
-OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": f"cmd == {ATOMIC_IOCTL_CMD}",
-                    "workqueue/workqueue_queue_work": f"function.function == {COMMIT_WORK}",
-                    "workqueue/workqueue_execute_start": f"function.function == {COMMIT_WORK}"}
+# The workqueue events stay unfiltered: xe and i915 both export
+# intel_atomic_commit_work, and a symbol filter resolves to whichever kallsyms
+# lists first (xe on lab5), which matched nothing. analyze matches the name.
+OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": f"cmd == {ATOMIC_IOCTL_CMD}"}
 IOCTL_EVENTS = ("sys_ioctl", "sys_enter_ioctl")
 IOCTL_CMD = re.compile(r"\bcmd: (?:0x)?c03864bc\b", re.I)
 IOCTL_MAX_GAP_MS = 50.0

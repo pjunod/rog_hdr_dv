@@ -604,11 +604,11 @@ class CommitWork(unittest.TestCase):
         report = cadence.analyze(self.trace(fn="other_work"), Fraction(50), skip_s=0)
         self.assertIsNone(report["commit_work"])
 
-    def test_filters_name_the_commit_work(self):
+    def test_workqueue_events_are_unfiltered(self):
+        # A symbol filter is ambiguous when xe and i915 both export the function.
         for event in ("workqueue/workqueue_queue_work", "workqueue/workqueue_execute_start"):
             self.assertIn(event, cadence.OPTIONAL_EVENTS)
-            self.assertEqual(cadence.OPTIONAL_FILTERS[event],
-                             "function.function == intel_atomic_commit_work")
+            self.assertNotIn(event, cadence.OPTIONAL_FILTERS)
 
 
 class OptionalEvents(unittest.TestCase):
