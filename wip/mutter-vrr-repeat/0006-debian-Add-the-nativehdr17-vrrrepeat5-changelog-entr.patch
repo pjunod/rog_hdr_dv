@@ -1,7 +1,7 @@
 From c9dd8aa692fdb83f1e6130d8a5d89343e7c7579f Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 13:00:00 -0500
-Subject: [PATCH 6/6] debian: Add the nativehdr17+vrrrepeat4 changelog entry
+Subject: [PATCH 6/6] debian: Add the nativehdr17+vrrrepeat5 changelog entry
  and test symbols
 
 Give the VRR repeat test build its own version, above the installed
@@ -25,12 +25,12 @@ index 9938c27..896176f 100644
 --- a/debian/changelog
 +++ b/debian/changelog
 @@ -1,3 +1,22 @@
-+mutter (51.0-1ubuntu3+nativehdr17+vrrrepeat4) UNRELEASED; urgency=medium
++mutter (51.0-1ubuntu3+nativehdr17+vrrrepeat5) UNRELEASED; urgency=medium
 +
 +  * Work-in-progress test build for frame-rate matching (H2): the
 +    ubuntu-mutter series at nativehdr17 (109 patches, tree acc1f840) plus
-+    wip/mutter-vrr-repeat 0000-0005. 0000 reuses the scanout framebuffer
-+    of a DMA-BUF client buffer instead of creating one per frame. Under
++    wip/mutter-vrr-repeat 0000-0005. 0000 keeps one framebuffer per gbm_bo
++    (swap chain and DMA-BUF scanout) instead of one per frame. Under
 +    variable refresh, present each
 +    content update whose interval collides with the panel's own repeats
 +    (23.976 and 24 Hz on a 48 Hz minimum) as n evenly spaced flips of the
@@ -42,7 +42,7 @@ index 9938c27..896176f 100644
 +    version sorts above +nativehdr17 and below the next series revision.
 +    No cadence, colour, optical or Dolby Vision acceptance is claimed.
 +
-+ -- claude-agent <claude-agent@users.noreply.invalid>  Thu, 03 Dec 2026 21:30:00 +0000
++ -- claude-agent <claude-agent@users.noreply.invalid>  Thu, 03 Dec 2026 22:30:00 +0000
 +
  mutter (51.0-1ubuntu3+nativehdr10) UNRELEASED; urgency=medium
  
@@ -55,8 +55,8 @@ index d0370f8..e593b05 100644
   meta_button_function_get_type@Base 43.0
   meta_calculate_drm_mode_refresh_rate@Base 43.0
   meta_calculate_drm_mode_vblank_duration_us@Base 43.0
-+ meta_calculate_vrr_frame_repeat@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat4~
-+ meta_calculate_vrr_repeat_deadline@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat4~
++ meta_calculate_vrr_frame_repeat@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat5~
++ meta_calculate_vrr_repeat_deadline@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat5~
   meta_close_dialog_focus@Base 43.0
   meta_close_dialog_get_type@Base 43.0
   meta_close_dialog_hide@Base 43.0
@@ -64,7 +64,7 @@ index d0370f8..e593b05 100644
   meta_edge_type_get_type@Base 43.0
   meta_edid_info_free@Base 47.0
   meta_edid_info_new_parse@Base 43.0
-+ meta_estimate_vrr_content_interval@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat4~
++ meta_estimate_vrr_content_interval@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat5~
   meta_evdev_button_to_clutter@Base 45.1
   meta_evdev_tool_button_to_clutter@Base 47.0
   meta_exit@Base 43.0
@@ -72,7 +72,7 @@ index d0370f8..e593b05 100644
   meta_shaped_texture_paint_to_bitmap@Base 51~beta
   meta_shaped_texture_set_create_mipmaps@Base 43.0
   meta_shaped_texture_set_mask_texture@Base 43.0
-+ meta_should_post_vrr_repeat@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat4~
++ meta_should_post_vrr_repeat@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat5~
   meta_side_get_type@Base 43.0
   meta_size_change_get_type@Base 43.0
   meta_sound_player_get_type@Base 43.0

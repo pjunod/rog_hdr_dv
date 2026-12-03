@@ -34,7 +34,7 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
 
 **Built.** Revision 2 (`2cc0700`) was built on brix2 by the fleet controller on 2026-12-03: 4003/4003 steps, the kms-utils, frame-clock, frame-clock-passive and frame-clock-timeline suites passed, and nine `+vrrrepeat2` packages were produced and checksum-verified. It has not been installed or measured on the laptop.
 
-## Revision 4 (2026-12-03): reuse the scanout framebuffer (0000)
+## Revision 4 and 5 (2026-12-03): reuse framebuffers (0000)
 
 **[measured]** vrrrepeat3 was rolled back: 24 fps collision holds were 17.8%, above the 15% cap. Same-boot stock was degraded as well (25 fps 34% within 1 ms, against 92% on Nov 30).
 
@@ -45,6 +45,15 @@ Scheduler stack traces of the KMS thread located the cause. Every atomic commit 
 - Each scanout gets a `MetaDrmBufferGbm` that shares them (`meta_drm_buffer_gbm_new_shared()`, `meta_drm_buffer_share_fb_id()`).
 - Client-buffer release still follows each scanout buffer object.
 - 0006 bumps the test version to `+vrrrepeat4`.
+
+**Measured as vrrrepeat4 (2026-12-03, interrupted window):** no effect. ADDFB2 still ran once per frame (1,175 for 1,175 frames), on gnome-shell's main thread. The test video (P010) is composited, not scanned out directly. The per-frame framebuffer came from `lock_front_buffer()`: each swap wrapped the gbm_surface's front gbm_bo in a new `MetaDrmBufferGbm` with a new framebuffer. The player reused its 20 wl_buffers.
+
+**Revision 5:** 0000 now also keeps one framebuffer per gbm_bo of the onscreen's gbm_surface.
+- The table is per onscreen and keyed by gbm_bo.
+- An entry is replaced on a device, flag or GEM-handle mismatch.
+- The table is dropped before the surface is destroyed.
+- The table does not use gbm_bo user data, which `meta-egl-gbm.c` already uses for EGLImages.
+- The version is `+vrrrepeat5`.
 
 Not yet built or measured.
 

@@ -1,55 +1,68 @@
-From 2fc318d69284d541fb80096b3af74a390282ef6e Mon Sep 17 00:00:00 2001
+From 175358a05b94d622594c1e2127176404c15cef29 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Thu, 3 Dec 2026 15:57:52 -0500
-Subject: [PATCH] wayland/dma-buf: Reuse the scanout framebuffer of a client
- buffer
+Subject: [PATCH] native: Reuse framebuffers instead of creating one per frame
 
-Every direct scanout of a DMA-BUF client buffer imported a new gbm_bo and
-created a new KMS framebuffer for it. That framebuffer was removed again
-when the scanout ended. A video client cycles through a few decoder
-buffers, so every frame paid for an ADDFB2 and a CLOSEFB.
+Each frame presented on a native onscreen created a KMS framebuffer
+(ADDFB2) and removed it again (CLOSEFB) when the frame was replaced. This
+happened both for a buffer locked from the onscreen's gbm_surface and for
+the gbm_bo imported for a direct scanout of a DMA-BUF client buffer. The
+gbm_surface only rotates a few gbm_bos, and a video client cycles through
+a few decoder buffers, so the same framebuffers were made again and again.
 
 On Intel display versions that map framebuffers through a display page
 table (Meteor Lake here), each new framebuffer also binds a new DPT into
 the GGTT during the atomic commit. That bind waits for a GuC TLB
-invalidation. A test laptop measured about 1.15 ms of such waits in every
+invalidation. A test laptop measured about 1 ms of such waits in every
 commit, and more while the GuC also served media work. That was most of
 the commit time, and enough to make the presentation of 25 and 30 Hz
 video uneven under variable refresh rate.
 
-Keep the gbm_bo and the framebuffer with the MetaWaylandDmaBufBuffer, and
-give each scanout a new MetaDrmBufferGbm that shares them. Each scanout
-keeps a buffer object of its own, so the release of the client buffer
-still follows the end of each scanout as before. The framebuffer is
-created once per client buffer, device and format, and removed when the
-client buffer is destroyed or the device or format changes. The last
-scanout buffer holds a reference, so a framebuffer still on screen is
-never removed.
+Keep one framebuffer per gbm_bo instead:
+
+- For the gbm_surface, the onscreen keeps a MetaDrmBufferGbm per gbm_bo
+  that owns only the framebuffer (meta_drm_buffer_gbm_new_borrow()). Each
+  locked front buffer presents it (meta_drm_buffer_gbm_share_fb_from())
+  and still releases its gbm_bo to the surface as before. The owners are
+  dropped before the gbm_surface is destroyed. An owner whose GEM handle
+  no longer matches the gbm_bo is replaced.
+- For a DMA-BUF client buffer, the gbm_bo and the framebuffer stay with
+  the MetaWaylandDmaBufBuffer, and each scanout gets a MetaDrmBufferGbm
+  sharing them (meta_drm_buffer_gbm_new_shared()). The client buffer's
+  release still follows each scanout's buffer object.
+
+A shared buffer never removes the framebuffer
+(meta_drm_buffer_share_fb_id()). The owner does, once the last buffer
+presenting it is gone.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- src/backends/native/meta-drm-buffer-gbm.c     | 48 ++++++++++++-
- src/backends/native/meta-drm-buffer-gbm.h     |  2 +
- src/backends/native/meta-drm-buffer-private.h |  5 ++
- src/backends/native/meta-drm-buffer.c         | 33 ++++++++-
- src/wayland/meta-wayland-dma-buf.c            | 68 +++++++++++++------
- 5 files changed, 133 insertions(+), 23 deletions(-)
+ src/backends/native/meta-drm-buffer-gbm.c     | 96 +++++++++++++++++--
+ src/backends/native/meta-drm-buffer-gbm.h     |  9 ++
+ src/backends/native/meta-drm-buffer-private.h |  5 +
+ src/backends/native/meta-drm-buffer.c         | 33 ++++++-
+ src/backends/native/meta-onscreen-native.c    | 64 ++++++++++++-
+ src/wayland/meta-wayland-dma-buf.c            | 68 +++++++++----
+ 6 files changed, 242 insertions(+), 33 deletions(-)
 
 diff --git a/src/backends/native/meta-drm-buffer-gbm.c b/src/backends/native/meta-drm-buffer-gbm.c
-index 9ca63af..b7cd0f9 100644
+index 9ca63af..8e0546f 100644
 --- a/src/backends/native/meta-drm-buffer-gbm.c
 +++ b/src/backends/native/meta-drm-buffer-gbm.c
-@@ -43,6 +43,9 @@ struct _MetaDrmBufferGbm
+@@ -43,6 +43,12 @@ struct _MetaDrmBufferGbm
    struct gbm_surface *surface;
  
    struct gbm_bo *bo;
 +
-+  /* The buffer whose gbm_bo and framebuffer this one presents, if any */
++  /* The buffer whose framebuffer this one presents, if any */
 +  MetaDrmBufferGbm *shared_from;
++
++  /* The gbm_bo belongs to someone else and is never destroyed here */
++  gboolean bo_borrowed;
  };
  
  static void
-@@ -177,6 +180,17 @@ meta_drm_buffer_gbm_ensure_fb_id (MetaDrmBuffer  *buffer,
+@@ -177,6 +183,17 @@ meta_drm_buffer_gbm_ensure_fb_id (MetaDrmBuffer  *buffer,
    MetaDrmFbArgs fb_args = { 0, };
    struct gbm_bo *bo = buffer_gbm->bo;
  
@@ -67,7 +80,7 @@ index 9ca63af..b7cd0f9 100644
    if (gbm_bo_get_handle_for_plane (bo, 0).s32 == -1)
      {
        /* Failed to fetch handle to plane, falling back to old method */
-@@ -267,6 +281,32 @@ meta_drm_buffer_gbm_new_take (MetaDeviceFile      *device_file,
+@@ -267,6 +284,71 @@ meta_drm_buffer_gbm_new_take (MetaDeviceFile      *device_file,
    return buffer_gbm;
  }
  
@@ -97,33 +110,85 @@ index 9ca63af..b7cd0f9 100644
 +  return buffer_gbm;
 +}
 +
++/*
++ * A buffer that only owns a framebuffer for @bo, which belongs to someone
++ * else (e.g. a gbm_surface) and must outlive every use of the framebuffer
++ * being created. Used with meta_drm_buffer_gbm_share_fb_from() to keep one
++ * framebuffer per gbm_bo of a gbm_surface.
++ */
++MetaDrmBufferGbm *
++meta_drm_buffer_gbm_new_borrow (MetaDeviceFile     *device_file,
++                                struct gbm_bo      *bo,
++                                MetaDrmBufferFlags  flags)
++{
++  MetaDrmBufferGbm *buffer_gbm;
++
++  buffer_gbm = g_object_new (META_TYPE_DRM_BUFFER_GBM,
++                             "device-file", device_file,
++                             "flags", flags,
++                             NULL);
++  buffer_gbm->bo = bo;
++  buffer_gbm->bo_borrowed = TRUE;
++
++  return buffer_gbm;
++}
++
++/*
++ * Make @buffer_gbm, which holds the same gbm_bo as @owner, present the
++ * framebuffer of @owner instead of creating one of its own. @buffer_gbm still
++ * releases its gbm_bo as before; it holds a reference on @owner.
++ */
++void
++meta_drm_buffer_gbm_share_fb_from (MetaDrmBufferGbm *buffer_gbm,
++                                   MetaDrmBufferGbm *owner)
++{
++  g_return_if_fail (!buffer_gbm->shared_from);
++  g_return_if_fail (!owner->shared_from);
++  g_return_if_fail (buffer_gbm->bo == owner->bo);
++
++  buffer_gbm->shared_from = g_object_ref (owner);
++}
++
  static gboolean
  meta_drm_buffer_gbm_copy_to_framebuffer (CoglScanout      *scanout,
                                           CoglFramebuffer  *framebuffer,
-@@ -395,7 +435,13 @@ meta_drm_buffer_gbm_finalize (GObject *object)
+@@ -395,13 +477,13 @@ meta_drm_buffer_gbm_finalize (GObject *object)
  {
    MetaDrmBufferGbm *buffer_gbm = META_DRM_BUFFER_GBM (object);
  
 -  if (buffer_gbm->bo)
-+  if (buffer_gbm->shared_from)
-+    {
-+      /* The gbm_bo and the framebuffer belong to the owner */
-+      buffer_gbm->bo = NULL;
-+      g_clear_object (&buffer_gbm->shared_from);
-+    }
-+  else if (buffer_gbm->bo)
-     {
-       if (buffer_gbm->surface)
-         gbm_surface_release_buffer (buffer_gbm->surface, buffer_gbm->bo);
+-    {
+-      if (buffer_gbm->surface)
+-        gbm_surface_release_buffer (buffer_gbm->surface, buffer_gbm->bo);
+-      else
+-        gbm_bo_destroy (buffer_gbm->bo);
+-    }
++  if (buffer_gbm->bo && buffer_gbm->surface)
++    gbm_surface_release_buffer (buffer_gbm->surface, buffer_gbm->bo);
++  else if (buffer_gbm->bo && !buffer_gbm->shared_from && !buffer_gbm->bo_borrowed)
++    gbm_bo_destroy (buffer_gbm->bo);
++
++  /* A shared framebuffer belongs to the owner, which removes it */
++  g_clear_object (&buffer_gbm->shared_from);
+ 
+   G_OBJECT_CLASS (meta_drm_buffer_gbm_parent_class)->finalize (object);
+ }
 diff --git a/src/backends/native/meta-drm-buffer-gbm.h b/src/backends/native/meta-drm-buffer-gbm.h
-index ab5a7fd..3c4e2fb 100644
+index ab5a7fd..984e307 100644
 --- a/src/backends/native/meta-drm-buffer-gbm.h
 +++ b/src/backends/native/meta-drm-buffer-gbm.h
-@@ -41,4 +41,6 @@ MetaDrmBufferGbm * meta_drm_buffer_gbm_new_take (MetaDeviceFile      *device_fil
+@@ -41,4 +41,13 @@ MetaDrmBufferGbm * meta_drm_buffer_gbm_new_take (MetaDeviceFile      *device_fil
                                                   MetaDrmBufferFlags   flags,
                                                   GError             **error);
  
 +MetaDrmBufferGbm * meta_drm_buffer_gbm_new_shared (MetaDrmBufferGbm *owner);
++
++MetaDrmBufferGbm * meta_drm_buffer_gbm_new_borrow (MetaDeviceFile     *device_file,
++                                                   struct gbm_bo      *bo,
++                                                   MetaDrmBufferFlags  flags);
++
++void meta_drm_buffer_gbm_share_fb_from (MetaDrmBufferGbm *buffer_gbm,
++                                        MetaDrmBufferGbm *owner);
 +
  struct gbm_bo * meta_drm_buffer_gbm_get_bo (MetaDrmBufferGbm *buffer_gbm);
 diff --git a/src/backends/native/meta-drm-buffer-private.h b/src/backends/native/meta-drm-buffer-private.h
@@ -197,6 +262,108 @@ index 1c83984..5b04c48 100644
      meta_drm_buffer_release_fb_id (buffer);
    meta_device_file_release (priv->device_file);
  
+diff --git a/src/backends/native/meta-onscreen-native.c b/src/backends/native/meta-onscreen-native.c
+index 1e35a03..b4810e6 100644
+--- a/src/backends/native/meta-onscreen-native.c
++++ b/src/backends/native/meta-onscreen-native.c
+@@ -144,6 +144,10 @@ struct _MetaOnscreenNative
+   struct {
+     struct gbm_surface *surface;
+ 
++    /* gbm_bo of the surface -> MetaDrmBufferGbm owning its framebuffer, so
++     * that each swap does not create and remove a framebuffer of its own */
++    GHashTable *fb_owners;
++
+     struct {
+       struct gbm_bo *gbm;
+       MetaDrmBufferGbm *buffer_gbm;
+@@ -1713,6 +1717,50 @@ swap_buffers_with_damage (CoglOnscreen    *onscreen,
+     }
+ }
+ 
++/*
++ * Let @buffer_gbm, just locked from the gbm_surface, present the framebuffer
++ * kept for its gbm_bo, creating that framebuffer only the first time the
++ * gbm_bo is used. The gbm_surface keeps its gbm_bos until it is destroyed,
++ * and the owners are dropped before that.
++ */
++static void
++share_surface_fb (MetaOnscreenNative *onscreen_native,
++                  MetaDrmBufferGbm   *buffer_gbm,
++                  MetaDeviceFile     *device_file,
++                  MetaDrmBufferFlags  flags)
++{
++  struct gbm_bo *bo = meta_drm_buffer_gbm_get_bo (buffer_gbm);
++  MetaDrmBufferGbm *owner;
++  uint32_t handle;
++
++  if (!onscreen_native->gbm.fb_owners)
++    onscreen_native->gbm.fb_owners =
++      g_hash_table_new_full (NULL, NULL, NULL, g_object_unref);
++
++  owner = g_hash_table_lookup (onscreen_native->gbm.fb_owners, bo);
++  if (owner)
++    {
++      MetaDrmBuffer *owner_buffer = META_DRM_BUFFER (owner);
++
++      handle = meta_drm_buffer_get_handle (owner_buffer);
++      if (meta_drm_buffer_get_device_file (owner_buffer) != device_file ||
++          meta_drm_buffer_get_flags (owner_buffer) != flags ||
++          (handle && handle != gbm_bo_get_handle (bo).u32))
++        {
++          g_hash_table_remove (onscreen_native->gbm.fb_owners, bo);
++          owner = NULL;
++        }
++    }
++
++  if (!owner)
++    {
++      owner = meta_drm_buffer_gbm_new_borrow (device_file, bo, flags);
++      g_hash_table_insert (onscreen_native->gbm.fb_owners, bo, owner);
++    }
++
++  meta_drm_buffer_gbm_share_fb_from (buffer_gbm, owner);
++}
++
+ static MetaDrmBufferGbm *
+ lock_front_buffer (MetaOnscreenNative  *onscreen_native,
+                    GError             **error)
+@@ -1728,16 +1776,23 @@ lock_front_buffer (MetaOnscreenNative  *onscreen_native,
+       MetaRendererNative *renderer_native = renderer_gpu_data->renderer_native;
+       MetaDrmBufferFlags buffer_flags = META_DRM_BUFFER_FLAG_NONE;
+       MetaDeviceFile *render_device_file;
++      MetaDrmBufferGbm *buffer_gbm;
+ 
+       if (!meta_renderer_native_use_modifiers (renderer_native))
+         buffer_flags |= META_DRM_BUFFER_FLAG_DISABLE_MODIFIERS;
+ 
+       render_device_file =
+         meta_render_device_get_device_file (renderer_gpu_data->render_device);
+-      return meta_drm_buffer_gbm_new_lock_front (render_device_file,
+-                                                 onscreen_native->gbm.surface,
+-                                                 buffer_flags,
+-                                                 error);
++      buffer_gbm = meta_drm_buffer_gbm_new_lock_front (render_device_file,
++                                                       onscreen_native->gbm.surface,
++                                                       buffer_flags,
++                                                       error);
++      if (!buffer_gbm)
++        return NULL;
++
++      share_surface_fb (onscreen_native, buffer_gbm,
++                        render_device_file, buffer_flags);
++      return buffer_gbm;
+     }
+   else
+     {
+@@ -3866,6 +3921,7 @@ meta_onscreen_native_dispose (GObject *object)
+ 
+   G_OBJECT_CLASS (meta_onscreen_native_parent_class)->dispose (object);
+ 
++  g_clear_pointer (&onscreen_native->gbm.fb_owners, g_hash_table_destroy);
+   g_clear_pointer (&onscreen_native->gbm.surface, gbm_surface_destroy);
+   g_clear_pointer (&onscreen_native->secondary_gpu_state,
+                    secondary_gpu_state_free);
 diff --git a/src/wayland/meta-wayland-dma-buf.c b/src/wayland/meta-wayland-dma-buf.c
 index c0f05a1..454308d 100644
 --- a/src/wayland/meta-wayland-dma-buf.c
