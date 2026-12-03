@@ -489,6 +489,18 @@ class KmsEvents(unittest.TestCase):
         self.assertAlmostEqual(update["evasion"]["max"], 2.0, places=2)
         self.assertIsNone(update["ioctl_to_start"])
 
+    def test_stale_update_start_is_not_matched(self):
+        lines = self.trace()[:12] + [
+            ARM.format(t=1001.0 + k * 0.02, p="A", plane="plane 1A", f=100 + k) for k in range(30)]
+        lines += [IOCTL.format(comm="KMS thread", pid=1234, t=1001.0 + k * 0.02 - 0.002,
+                               cmd="c03864bc") for k in range(30)]
+        lines.sort(key=lambda line: float(line.split(": ")[0].split()[-1]))
+        update = cadence.analyze(lines, Fraction(50), skip_s=0)["pipe_update_ms"]
+        evasion = update["evasion"]["count"] if update else 0
+        self.assertLess(evasion, 5)
+        if update:
+            self.assertGreater(update["arms_without_update"], 20)
+
     def test_absent_events_give_null_fields(self):
         report = cadence.analyze(self.trace(with_updates=False, with_ioctls=False),
                                  Fraction(50), skip_s=0)
@@ -501,6 +513,102 @@ class KmsEvents(unittest.TestCase):
         report = cadence.analyze(flips([1000 + k / 24 for k in range(48)]), Fraction(24), skip_s=0)
         self.assertEqual(report["verdict"], "even")
         self.assertIsNone(report["atomic_ioctl"])
+
+
+FENCE_LINE = ("  vcs0-120  [002] d.h2. {t:.6f}: dma_fence_signaled: driver=i915 "
+              "timeline={tl} context=91 seqno={n}")
+
+
+class ArmGates(unittest.TestCase):
+    """Which event released each arm after its ioctl."""
+
+    def trace(self, gate):
+        out = []
+        for k in range(40):
+            t = 1000 + k * 0.02
+            out.append(IOCTL.format(comm="KMS thread", pid=1234, t=t, cmd="c03864bc"))
+            arm = t + (0.003 if k % 2 else 0.0005)   # odd arms are late
+            if gate == "fence":
+                out.append(FENCE_LINE.format(t=arm - 0.0001, tl="vcs0", n=k))
+            elif gate == "flip":
+                out.append(DELIV.format(t=arm - 0.0001, f="0xb", c=0, s=k))
+            out.append(FENCE_LINE.format(t=t - 0.004, tl="rcs0", n=k))   # before the ioctl
+            out.append(ARM.format(t=arm, p="A", plane="plane 1A", f=k))
+        return sorted(out, key=lambda line: float(line.split(": ")[0].split()[-1]))
+
+    def test_fence_gate_and_timeline(self):
+        gate = cadence.analyze(self.trace("fence"), Fraction(50), skip_s=0)["arm_gate"]
+        self.assertEqual(gate["fence"]["count"], gate["arms"])
+        self.assertIsNone(gate["none"])
+        self.assertEqual(gate["fence_timelines"], {"vcs0": gate["arms"]})
+        self.assertAlmostEqual(gate["arm_after_fence_ms"]["max"], 0.1, places=3)
+        self.assertEqual(gate["late"]["fence"]["count"], gate["late"]["arms"])
+        self.assertAlmostEqual(gate["late"]["fence"]["p50"], 3.0, places=3)
+
+    def test_flip_gate(self):
+        gate = cadence.analyze(self.trace("flip"), Fraction(50), skip_s=0)["arm_gate"]
+        self.assertEqual(gate["flip"]["count"], gate["arms"])
+        self.assertIsNone(gate["fence"])
+
+    def test_events_before_the_ioctl_are_not_gates(self):
+        gate = cadence.analyze(self.trace(None), Fraction(50), skip_s=0)["arm_gate"]
+        self.assertEqual(gate["none"]["count"], gate["arms"])
+        self.assertIsNone(gate["arm_after_fence_ms"])
+
+    def test_no_fence_or_flip_events_give_null(self):
+        report = cadence.analyze(KmsEvents().trace(), Fraction(50), skip_s=0)
+        self.assertIsNone(report["arm_gate"])
+
+    def test_fence_line_parses(self):
+        line = FENCE_LINE.format(t=5.5, tl="0000:00:02.0", n=7)
+        self.assertEqual(cadence.parse_trace_fences([line]), [(5.5, "i915", "0000:00:02.0")])
+
+
+QUEUE_WORK = ("    KMS thread-1234  [003] d..1. {t:.6f}: workqueue_queue_work: work struct=000000004a2b "
+              "function={fn} workqueue=i915_flip req_cpu=20 cpu=3")
+EXEC_WORK = ("  kworker/u94:1-881 [018] ..... {t:.6f}: workqueue_execute_start: work struct "
+             "000000004a2b: function {fn}")
+
+
+class CommitWork(unittest.TestCase):
+    """ioctl -> queued -> started -> pipe update for each arm."""
+
+    def trace(self, fence=True, fn="intel_atomic_commit_work"):
+        out = []
+        for k in range(40):
+            t = 1000 + k * 0.02
+            out += [IOCTL.format(comm="KMS thread", pid=1234, t=t, cmd="c03864bc"),
+                    QUEUE_WORK.format(t=t + 0.0002, fn=fn),
+                    QUEUE_WORK.format(t=t + 0.0003, fn="vmstat_update"),
+                    EXEC_WORK.format(t=t + 0.0012, fn=fn),
+                    UPDATE.format(t=t + 0.0032, name="intel_pipe_update_start", p="A", f=k),
+                    ARM.format(t=t + 0.0033, p="A", plane="plane 1A", f=k)]
+            if fence:
+                out.append(FENCE_LINE.format(t=t + 0.0030, tl="vcs0", n=k))
+        return sorted(out, key=lambda line: float(line.split(": ")[0].split()[-1]))
+
+    def test_split(self):
+        work = cadence.analyze(self.trace(), Fraction(50), skip_s=0)["commit_work"]
+        self.assertAlmostEqual(work["ioctl_to_queue_ms"]["p50"], 0.2, places=3)
+        self.assertAlmostEqual(work["queue_to_start_ms"]["p50"], 1.0, places=3)
+        self.assertAlmostEqual(work["start_to_pipe_update_ms"]["p50"], 2.0, places=3)
+        self.assertEqual(work["fence_after_start"], work["arms"])
+        self.assertAlmostEqual(work["pipe_update_after_fence_ms"]["max"], 0.2, places=3)
+
+    def test_without_fences(self):
+        work = cadence.analyze(self.trace(fence=False), Fraction(50), skip_s=0)["commit_work"]
+        self.assertEqual(work["fence_after_start"], 0)
+        self.assertIsNone(work["pipe_update_after_fence_ms"])
+
+    def test_other_work_items_ignored(self):
+        report = cadence.analyze(self.trace(fn="other_work"), Fraction(50), skip_s=0)
+        self.assertIsNone(report["commit_work"])
+
+    def test_filters_name_the_commit_work(self):
+        for event in ("workqueue/workqueue_queue_work", "workqueue/workqueue_execute_start"):
+            self.assertIn(event, cadence.OPTIONAL_EVENTS)
+            self.assertEqual(cadence.OPTIONAL_FILTERS[event],
+                             "function.function == intel_atomic_commit_work")
 
 
 class OptionalEvents(unittest.TestCase):

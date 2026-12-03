@@ -48,11 +48,25 @@ OPTIONAL_EVENTS = (
     # When a client buffer's render or decode fence signals, so a content
     # commit's ioctl-to-arm wait can be split into fence wait and the rest
     "dma_fence/dma_fence_signaled",
+    # When i915 queues a nonblocking commit's work item and when a worker
+    # starts it, so worker scheduling is told apart from waits inside it
+    "workqueue/workqueue_queue_work",
+    "workqueue/workqueue_execute_start",
 )
-OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": f"cmd == {ATOMIC_IOCTL_CMD}"}
+COMMIT_WORK = "intel_atomic_commit_work"
+# Filtering by symbol name needs Linux 6.5; where it fails the event is unavailable.
+OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": f"cmd == {ATOMIC_IOCTL_CMD}",
+                    "workqueue/workqueue_queue_work": f"function.function == {COMMIT_WORK}",
+                    "workqueue/workqueue_execute_start": f"function.function == {COMMIT_WORK}"}
 IOCTL_EVENTS = ("sys_ioctl", "sys_enter_ioctl")
 IOCTL_CMD = re.compile(r"\bcmd: (?:0x)?c03864bc\b", re.I)
 IOCTL_MAX_GAP_MS = 50.0
+# An arm this soon after a fence signal or a flip completion was released by it.
+GATE_MS = 0.25
+# Arms this long after their ioctl are counted again on their own as "late".
+LATE_MS = 2.0
+FENCE = re.compile(r"driver=(?P<driver>\S+) timeline=(?P<timeline>\S+) "
+                   r"context=(?P<context>\d+) seqno=(?P<seqno>\d+)")
 DEFAULT_TOLERANCE_MS = 0.75
 # The event name is followed by ":" (tracepoints) or "(" (syscall events).
 LINE = re.compile(
@@ -209,6 +223,129 @@ def parse_trace_kms(lines, pipe="A"):
     return sorted(ioctls), sorted(starts), sorted(evaded)
 
 
+def parse_trace_fences(lines):
+    """(time, driver, timeline) of every dma_fence_signaled event, in time order."""
+    fences = []
+    for line in lines:
+        match = LINE.match(line)
+        if match and match["event"] == "dma_fence_signaled":
+            found = FENCE.search(match["body"])
+            if found:
+                fences.append((float(match["ts"]), found["driver"], found["timeline"]))
+    return sorted(fences)
+
+
+def parse_trace_commit_work(lines):
+    """Times i915's commit work item was queued and started, in time order."""
+    queued, started = [], []
+    for line in lines:
+        match = LINE.match(line)
+        if not match or COMMIT_WORK not in match["body"]:
+            continue
+        if match["event"] == "workqueue_queue_work":
+            queued.append(float(match["ts"]))
+        elif match["event"] == "workqueue_execute_start":
+            started.append(float(match["ts"]))
+    return sorted(queued), sorted(started)
+
+
+def commit_work_statistics(main_times, arms, queued, started, starts, fences):
+    """Split each arm's ioctl-to-arm time at the commit work item.
+
+    ioctl -> queued (the ioctl's own work), queued -> started (worker
+    scheduling), started -> pipe update start (waits inside the commit: buffer
+    fences, the previous commit, display power) and the share of those waits
+    in which a fence signalled after the work started, with the gap from that
+    fence to the pipe update.
+    """
+    if not main_times or not queued or not started:
+        return None
+    to_queue, scheduling, in_work, fence_gap = [], [], [], []
+    fence_times = [when for when, _, _ in fences]
+    for arm in arms:
+        ioctl = last_before(main_times, arm)
+        if ioctl is None or 1000 * (arm - ioctl) > IOCTL_MAX_GAP_MS:
+            continue
+        index = bisect.bisect_left(queued, ioctl)
+        if index == len(queued) or queued[index] > arm:
+            continue
+        queue = queued[index]
+        index = bisect.bisect_left(started, queue)
+        if index == len(started) or started[index] > arm:
+            continue
+        start = started[index]
+        to_queue.append(1000 * (queue - ioctl))
+        scheduling.append(1000 * (start - queue))
+        update = last_before(starts, arm) if starts else None
+        if update is None or update < start:
+            continue
+        in_work.append(1000 * (update - start))
+        last = last_before(fence_times, update)
+        if last is not None and last > start:
+            fence_gap.append(1000 * (update - last))
+    if not scheduling:
+        return None
+    return {"arms": len(scheduling),
+            "ioctl_to_queue_ms": stat_block(to_queue, percentiles=True),
+            "queue_to_start_ms": stat_block(scheduling, percentiles=True),
+            "start_to_pipe_update_ms": stat_block(in_work, percentiles=True),
+            "fence_after_start": len(fence_gap),
+            "pipe_update_after_fence_ms": stat_block(fence_gap, percentiles=True)}
+
+
+def commit_gates(main_times, arms, fences, flips):
+    """What released each plane arm after its atomic ioctl.
+
+    The arm waits in the commit for the new buffers' fences and for the
+    previous commit on the CRTC to complete. For each arm whose ioctl is known,
+    take the latest fence signal and the latest flip completion between the
+    ioctl and the arm; the later of the two is the gate when the arm follows it
+    within GATE_MS, else the gate is "none" (the commit ran without waiting).
+    A busy GPU signals fences often, so a fence gate can be coincidence: the
+    gap distributions show whether arms cluster just after the event.
+    """
+    if not main_times or not fences and not flips:
+        return None
+    fence_times = [when for when, _, _ in fences]
+    flip_times = sorted(when for when, _ in flips)
+    rows, fence_gaps, flip_gaps = [], [], []
+    for arm in arms:
+        ioctl = last_before(main_times, arm)
+        if ioctl is None or 1000 * (arm - ioctl) > IOCTL_MAX_GAP_MS:
+            continue
+        index = bisect.bisect_right(fence_times, arm)
+        fence = fences[index - 1] if index and fence_times[index - 1] > ioctl else None
+        flip = last_before(flip_times, arm)
+        flip = flip if flip is not None and flip > ioctl else None
+        if fence:
+            fence_gaps.append(1000 * (arm - fence[0]))
+        if flip is not None:
+            flip_gaps.append(1000 * (arm - flip))
+        candidates = [(fence[0], "fence", fence[2]) if fence else None,
+                      (flip, "flip", None) if flip is not None else None]
+        latest = max((c for c in candidates if c), default=None)
+        if latest and 1000 * (arm - latest[0]) <= GATE_MS:
+            rows.append((1000 * (arm - ioctl), latest[1], latest[2]))
+        else:
+            rows.append((1000 * (arm - ioctl), "none", None))
+
+    def block(selected):
+        report = {}
+        for gate in ("fence", "flip", "none"):
+            waits = [wait for wait, kind, _ in selected if kind == gate]
+            report[gate] = stat_block(waits, percentiles=True)
+        timelines = Counter(name for _, kind, name in selected if kind == "fence")
+        report["fence_timelines"] = dict(timelines.most_common(8))
+        return report
+
+    report = {"gate_ms": GATE_MS, "arms": len(rows), **block(rows),
+              "arm_after_fence_ms": stat_block(fence_gaps, percentiles=True),
+              "arm_after_flip_ms": stat_block(flip_gaps, percentiles=True)}
+    late = [row for row in rows if row[0] > LATE_MS]
+    report["late"] = {"over_ms": LATE_MS, "arms": len(late), **block(late)}
+    return report
+
+
 def stat_block(values, percentiles=False):
     """count, mean, stdev, max (and p50, p95) of a list of ms values; None if empty."""
     if not values:
@@ -229,14 +366,16 @@ def last_before(times, when):
     return times[index - 1] if index else None
 
 
-def kms_statistics(ioctls, starts, evaded, arms, span=None):
-    """Atomic-ioctl cadence, ioctl-to-arm latency and evasion wait.
+def kms_statistics(ioctls, starts, evaded, arms, span=None, fences=(), flips=(),
+                   work=((), ())):
+    """Atomic-ioctl cadence, ioctl-to-arm latency, evasion wait and arm gates.
 
     ARMS are the non-cursor arm times to attribute; SPAN is an optional
-    (begin, end) restricting the ioctls whose interval is counted. Absent
-    events give None fields.
+    (begin, end) restricting the ioctls whose interval is counted. FENCES and
+    FLIPS feed commit_gates. Absent events give None fields.
     """
-    report = {"atomic_ioctl": None, "ioctl_to_arm_ms": None, "pipe_update_ms": None}
+    report = {"atomic_ioctl": None, "ioctl_to_arm_ms": None, "pipe_update_ms": None,
+              "arm_gate": None, "commit_work": None}
     main_times = []
     counted = [i for i in ioctls if not span or span[0] <= i[0] <= span[1]]
     if counted:
@@ -248,13 +387,21 @@ def kms_statistics(ioctls, starts, evaded, arms, span=None):
         gaps = [1000 * (b - a) for a, b in zip(in_span, in_span[1:])]
         report["atomic_ioctl"] = {"main": main, "calls": dict(sorted(calls.items())),
                                   "interval_ms": stat_block(gaps)}
-    latency, to_start, waits = [], [], []
+    latency, to_start, waits, unmatched = [], [], [], 0
     for arm in arms:
         ioctl = last_before(main_times, arm)
         if ioctl is not None and 1000 * (arm - ioctl) <= IOCTL_MAX_GAP_MS:
             latency.append(1000 * (arm - ioctl))
+        else:
+            ioctl = None
+        # The update start must belong to this arm's commit: after its ioctl,
+        # or within the ioctl gap when no ioctl is known. Commits programmed
+        # through the DSB (i915 does so while PSR is off, as under VRR) trace
+        # no pipe update, and an older start must not stand in for one.
         begun = last_before(starts, arm)
-        if begun is None:
+        floor = ioctl if ioctl is not None else arm - IOCTL_MAX_GAP_MS / 1000
+        if begun is None or begun < floor:
+            unmatched += 1
             continue
         # Evasion wait: the update's start to the vblank_evaded that follows
         # it, before this arm. Matched in order on the pipe; the frame field
@@ -266,9 +413,12 @@ def kms_statistics(ioctls, starts, evaded, arms, span=None):
         if ioctl is not None and 1000 * (begun - ioctl) <= IOCTL_MAX_GAP_MS:
             to_start.append(1000 * (begun - ioctl))
     report["ioctl_to_arm_ms"] = stat_block(latency, percentiles=True)
+    report["arm_gate"] = commit_gates(main_times, arms, fences, flips)
+    report["commit_work"] = commit_work_statistics(main_times, arms, *work, starts, fences)
     if waits or to_start:
         report["pipe_update_ms"] = {"evasion": stat_block(waits),
-                                    "ioctl_to_start": stat_block(to_start)}
+                                    "ioctl_to_start": stat_block(to_start),
+                                    "arms_without_update": unmatched}
     return report
 
 
@@ -409,6 +559,7 @@ def analyze(lines, rate, pipe="A", skip_s=5.0, window_s=None,
             tolerance_ms=DEFAULT_TOLERANCE_MS, calibration=None):
     lines_cache = list(lines)
     flips, planes, crcs, flip_source = parse_trace_source(lines_cache, pipe)
+    all_flips = flips   # a cursor-only commit still completes before the next one
     flips, cursor_only = content_flips(flips, planes)
     decoded = None
     if crcs:
@@ -451,7 +602,9 @@ def analyze(lines, rate, pipe="A", skip_s=5.0, window_s=None,
                                      "stdev": round(statistics.pstdev(gaps), 4),
                                      "min": round(min(gaps), 3), "max": round(max(gaps), 3)}
         arms, span = trim, (trim[0], trim[-1])   # same window for the KMS statistics
-    report.update(kms_statistics(*parse_trace_kms(lines_cache, pipe), arms, span))
+    report.update(kms_statistics(*parse_trace_kms(lines_cache, pipe), arms, span,
+                                 parse_trace_fences(lines_cache), all_flips,
+                                 parse_trace_commit_work(lines_cache)))
     report["crc_refreshes"] = len(crcs)
     if crcs:
         report["distinct_crcs"] = len({crc for _, _, crc in crcs})

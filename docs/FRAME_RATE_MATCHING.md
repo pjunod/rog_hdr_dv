@@ -345,8 +345,8 @@ clients to target presentation times.
   - Mutter's atomic-ioctl intervals (all from its `KMS thread`): sd 0.46–1.09 ms.
   - Primary-plane arm intervals: sd 0.57–1.20 ms.
   - Ioctl-to-arm latency: p95 1.5–1.85 ms, steady.
-  - i915 vblank-evasion wait: at most 16 µs.
-  - The jitter is therefore added between the client's commit and Mutter's KMS commit. It is not the client GPU, because `wlshm`, with no client render, shows the same, and it is not i915.
+  - i915 vblank-evasion wait: at most 16 µs. *Withdrawn 2026-12-02:* those `intel_pipe_update_*` events came only from the fixed-refresh seconds before and after playback. While VRR is on, PSR is off and i915 programs the planes through the DSB, which traces no pipe update, so the analyzer had matched every arm to a stale event. Evasion during playback is unmeasured.
+  - The jitter is therefore added between the client's commit and Mutter's KMS commit, where the ioctl intervals jitter. It is not the client GPU, because `wlshm`, with no client render, shows the same.
   - The composited `wlshm` path jitters more (arm sd 0.8–1.2 ms) than `dmabuf-wayland` (0.57–0.69 ms).
   - Batch 2's 1.7–2.7 ms arm sd was recorded with unknown CI load. It is superseded for magnitude, not for direction.
 - **Consequence.** H2 is the main error at film rates. The H2 series anchors its repeats to hardware presentation times, so H7 does not change it. H7 is a separate, smaller fix in Mutter's commit dispatch.
@@ -365,7 +365,16 @@ clients to target presentation times.
 | 25 fps | — | 92% → 49% |
 | 30 fps | — | 97% → 14% |
 
-**Corrected rule.** The repeat rule in section 5 (H2, correction C) was wrong for 25–30 fps. Repeats there create the collision that the content alone avoids. Repeats are needed only when content becomes due within one minimum refresh plus a margin after one of the panel's own repeats begins, or within the margin before one. On this panel that is 23.976 and 24 fps; every other rate gets one flip. Revision 2 of the series implements this, and is unbuilt.
+**Corrected rule.** The repeat rule in section 5 (H2, correction C) was wrong for 25–30 fps. Repeats there create the collision that the content alone avoids. Repeats are needed only when content becomes due within one minimum refresh plus a margin after one of the panel's own repeats begins, or within the margin before one. On this panel that is 23.976 and 24 fps; every other rate gets one flip. Revision 2 of the series implements this. It was built and unit-tested on brix2 on 2026-12-03 (below) and is not yet installed.
 
 **CRC.** Per-refresh CRC is unavailable on this laptop. The tool's path used the CRTC object ID instead of the index, and, independently, Secure Boot lockdown denies the CRC node to root ("debugfs access is restricted"). Content identity needs another method.
+
+**Revision 2 built (2026-12-03 00:01 UTC).** The fleet controller built `2cc0700` on brix2 in the pinned Ubuntu image: 4003/4003 build steps, and the four Meson suites (kms-utils, frame-clock, frame-clock-passive, frame-clock-timeline) passed. It produced nine packages at `51.0-1ubuntu3+nativehdr17+vrrrepeat2`. The archive and every package checksum were verified independently. Nothing has been installed.
+
+**Where the 24 fps content-after-repeat delay is (analysis of the same traces).**
+
+- [measured] The kernel never waited for the preceding repeat. In 2,605 arms at 24 fps and 2,600 at 23.976 fps, no flip completed between Mutter's atomic ioctl and the arm. The dependency on the previous commit is not the delay.
+- [measured] Repeat commits are slow too. Repeats reuse a buffer whose fence signalled long before, yet their ioctl-to-arm time is also about 2.3 ms. Arms after a gap of 16 ms or more take 3.05 ms median, against 1.64 ms after shorter gaps. The baseline's single content arm per frame took 1.19 ms. A wait on the new frame's decode fence cannot explain this alone. The delay is in the start of i915's commit worker or in work inside the commit that grows with idle time.
+- [measured, source] Under VRR, i915 commits through the DSB. No `intel_pipe_update_*` events appear during playback, only in the fixed-refresh seconds around it, because PSR is off while VRR is on. The arm tracepoint then marks the DSB being written, not the hardware arm. The earlier evasion figure is withdrawn (section above).
+- Next capture: `capture` also records `dma_fence_signaled` and i915's commit work item being queued and started (`workqueue_*`, filtered to `intel_atomic_commit_work`; unavailable on kernels without symbol filters). `analyze` reports `commit_work` (ioctl → queued → started → pipe update) and `arm_gate` (whether a fence signal or a flip completion released each arm). Together these separate worker scheduling, fence waits and in-commit work at the next attended window.
 

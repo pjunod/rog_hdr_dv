@@ -30,9 +30,9 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
 
 **Fix (patch 0001).** `meta_calculate_vrr_frame_repeat` now returns 1 unless the content becomes due in the collision band: less than `min_refresh_interval + margin` after one of the panel's own repeats begins, or less than `margin` before one. On a 48–240 Hz panel that is 23.976 and 24 Hz (three flips); 25, 29.97, 30 and above get one flip. Patches 0002–0005 are unchanged (same patch-ids). 0006 bumps the test version to `+vrrrepeat2`.
 
-**Still open.** Even with three flips at 24 fps, the per-frame flip intervals run about 12.3, 14.0 and 15–17 ms. The content flip lands up to 3 ms late against the repeat grid, so holds are not yet within 1 ms. The cause is not yet attributed. Candidates are the repeat anchor and evasion offset in 0002/0005, and KMS-thread deadline handling of a content update that follows a repeat. vrrrepeat2 is expected to keep the film improvement and restore 25/30. It needs an attended measurement before anything moves out of `wip/`.
+**Still open.** Even with three flips at 24 fps, the per-frame flip intervals run about 12.3, 14.0 and 15–17 ms. The content flip lands up to 3 ms late against the repeat grid, so holds are not yet within 1 ms. Partly attributed (FRAME_RATE_MATCHING.md, December 2): the larger share is in i915 between Mutter's ioctl and the arm. It is not a wait on the preceding repeat, and repeat commits are slow too. The smaller share is Mutter's commit-to-ioctl after a repeat. vrrrepeat2 is expected to keep the film improvement and restore 25/30. It needs an attended measurement before anything moves out of `wip/`.
 
-**Not established.** Revision 2 has not been compiled or tested. It needs the controller's brix2 loop (`PACKAGE=1 tools/build-ubuntu-mutter-loop.sh`).
+**Built.** Revision 2 (`2cc0700`) was built on brix2 by the fleet controller on 2026-12-03: 4003/4003 steps, the kms-utils, frame-clock, frame-clock-passive and frame-clock-timeline suites passed, and nine `+vrrrepeat2` packages were produced and checksum-verified. It has not been installed or measured on the laptop.
 
 ## Target and rollback (read-only inventory, 2026-11-29)
 
