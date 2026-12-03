@@ -34,6 +34,20 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
 
 **Built.** Revision 2 (`2cc0700`) was built on brix2 by the fleet controller on 2026-12-03: 4003/4003 steps, the kms-utils, frame-clock, frame-clock-passive and frame-clock-timeline suites passed, and nine `+vrrrepeat2` packages were produced and checksum-verified. It has not been installed or measured on the laptop.
 
+## Revision 4 (2026-12-03): reuse the scanout framebuffer (0000)
+
+**[measured]** vrrrepeat3 was rolled back: 24 fps collision holds were 17.8%, above the 15% cap. Same-boot stock was degraded as well (25 fps 34% within 1 ms, against 92% on Nov 30).
+
+Scheduler stack traces of the KMS thread located the cause. Every atomic commit waits about 1.15 ms in `guc_send_invalidate_tlb ← gen8_ggtt_insert_entries ← i915_dpt_pin_to_ggtt ← intel_plane_pin_fb`. A second capture showed that Mutter calls ADDFB2 and CLOSEFB once per commit (1,222 of each for 1,222 commits): `meta_wayland_dma_buf_try_acquire_scanout()` imports a new gbm_bo and creates a new framebuffer for every scanout. On Meteor Lake each new framebuffer binds a new DPT into the GGTT, and that bind waits on a GuC TLB invalidation, which is slower while the GuC serves media work.
+
+**Fix (0000):**
+- The gbm_bo and the framebuffer stay with the `MetaWaylandDmaBufBuffer`.
+- Each scanout gets a `MetaDrmBufferGbm` that shares them (`meta_drm_buffer_gbm_new_shared()`, `meta_drm_buffer_share_fb_id()`).
+- Client-buffer release still follows each scanout buffer object.
+- 0006 bumps the test version to `+vrrrepeat4`.
+
+Not yet built or measured.
+
 ## Revision 3 (2026-12-03): fixed collision margin
 
 **[measured]** vrrrepeat2 was measured in an unattended window on 2026-12-03 and rolled back.
