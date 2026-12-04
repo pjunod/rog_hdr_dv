@@ -8,9 +8,10 @@
  },
  "display": "internal panel, colour mode 1 (HDR); window target 0.0004-616 cd/m2, reference 203 (WaylandColorTarget)",
  "session": {
-  "procedure": "fleet controller's unattended window: normal logout at a locked-idle boundary, one-shot GDM autologin with the GDM config restored and checksum-verified, idle inhibitor for the pass, relock afterwards (owner directive 2026-12-04)",
+  "procedure": "fleet controller's unattended window: normal logout at a locked-idle boundary, one-shot GDM autologin with the GDM config restored and checksum-verified, idle inhibitor for the pass, relock afterwards (approval: see 'approval')",
   "state_every_run": "seat0 Wayland session active, LockedHint=no, IdleHint=no",
-  "window_composited": "every run received thousands of wl_callback done events and per-frame wl_surface commits (WAYLAND_DEBUG=client)"
+  "window_composited": "every run received thousands of wl_callback done events and per-frame wl_surface commits (WAYLAND_DEBUG=client)",
+  "approval": "The owner's chat message of 2026-12-04, about 03:05 UTC (\"you shouldn't need me to unlock it. the vrr session doesn't. find out how it does it without me\"), which the controller checked before running the window. Effort ask A-78369D9D records it for the owner's review and asks whether the approval stands for future windows. It is not retroactive consent. The frame-rate effort's ask A-27FE47F4 covered only its own work and does not apply."
  },
  "profile_prefs": {
   "base": "test profile with gfx.color_management.hdr=true (not the Linux upstream default false)",
@@ -85,9 +86,11 @@
   }
  ],
  "playback_notes": [
-  "These are the first Firefox counts taken while frames were presented. All earlier counts in evidence/ffmpeg-rogdv43-rpu-locator.json were decode-only and showed 0 dropped; presented playback drops frames on every content, including plain HEVC.",
-  "Profile 8.1 on the base-prefs route dropped 8-15 of about 120 frames per run, against 4-7 of about 138 for plain HEVC. With the AC-3 prefs (native compositor) Profile 8.1 dropped 4 of 218 and Profile 5 5 of 217. The cause of the drops is not diagnosed.",
-  "Profile 5 dropped 6 of 458 over 20 s on the base-prefs route."
+  "These are the first Firefox counts taken while frames were presented. All earlier counts in evidence/ffmpeg-rogdv43-rpu-locator.json were decode-only and showed 0 dropped.",
+  "On the base-prefs route the Dolby path drops about twice as often as the control: Profile 8.1 dropped 8-15 of about 120 frames per run (7-12%), plain HEVC 4-7 of about 138 (3-5%). Profile 5 dropped 6 of 458 (1.3%) over 20 s.",
+  "With the AC-3 prefs (native compositor) the same Dolby content dropped far less: Profile 8.1 4 of 218 (1.8%), Profile 5 5 of 217 (2.3%). Plain HEVC was not run with those prefs, so that control is missing.",
+  "This supersedes the earlier finding that start-up drops lie outside the Dolby path (startup_drop_finding in evidence/ffmpeg-rogdv43-rpu-locator.json): that finding came from decode-only runs.",
+  "The cause of the drops is not diagnosed. Leads to measure first: per-frame AB30 output allocation and import time (the receipt shows a new dmabuf per frame), and the WebRender composite path on base prefs, given the lower drop rate on the native-compositor route."
  ],
  "ac3_hdr_destination": {
   "pq_description": "wp_color_manager_v1 parametric description: primaries named 6 (BT.2020), transfer named 11 (ST 2084 PQ), luminances 0, 10000, 203, no mastering block; set on a dedicated video subsurface with set_image_description",
@@ -106,5 +109,16 @@
   "Dolby path with gfx.color_management.hdr=false, the design's stated configuration",
   "cause of the presented-playback drops, including plain HEVC"
  ],
- "private_material": "raw WAYLAND_DEBUG and MOZ_LOG output stays in private agent storage (archive sha256 0ec0bb12710868ed7d524df6ead9d9648d3a3dc312d74f686c63b6bb28d211b7); no logs are in Git"
+ "private_material": "raw WAYLAND_DEBUG and MOZ_LOG output stays in private agent storage (archive sha256 0ec0bb12710868ed7d524df6ead9d9648d3a3dc312d74f686c63b6bb28d211b7); no logs are in Git",
+ "counters": {
+  "dropped": "HTMLVideoElement.getVideoPlaybackQuality().droppedVideoFrames, read by the test page once at the end of each run",
+  "total_frames": "getVideoPlaybackQuality().totalVideoFrames at the same moment; per the Media Playback Quality spec it counts every frame that would have been shown, so it includes the dropped ones",
+  "frame_callbacks": "count of wl_callback done events in the client's WAYLAND_DEBUG log for the whole Firefox process (all surfaces), used only to prove the window was composited"
+ },
+ "window_state": {
+  "all_runs": "windowed, not fullscreen (no set_fullscreen request); xdg_toplevel configured 1282x1042 logical pixels; video element 90% of the page width",
+  "display_mode": "internal panel 2560x1600 at 240 Hz with VRR on (Mutter mode '2560x1600@240.000+vrr', refresh-rate-mode variable), the same at start and end",
+  "comparability": "every run shares this window and mode, so the counts compare across runs here; they do not compare with fullscreen or fixed-refresh runs"
+ },
+ "next_window": "Add plain HEVC with the native-compositor prefs (the missing control), and measure per-frame AB30 allocation and import time."
 }
