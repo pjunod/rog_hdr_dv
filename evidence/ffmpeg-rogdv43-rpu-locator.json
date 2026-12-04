@@ -1,0 +1,29 @@
+{
+ "schema": 1,
+ "status": "candidate, unreviewed; installed on lab5 with the owner present",
+ "version": "7:8.1.2-2ubuntu2+rogdv4.3",
+ "patch": "patches/ubuntu-ffmpeg-system-dv/0017-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch",
+ "public_FFmpeg_source_tree": "03d649018ed522b6d65bac1364eb26e9b92bf2c3",
+ "cause": "Dolby RPUs were accepted only as the last NAL of a packet; dvhe streams carry the next IRAP's VPS/SPS/PPS after the RPU, so the picture before each keyframe lost (strict) or inherited stale (default) metadata.",
+ "profile5_clip": {"frames": 6314, "gop": 48,
+  "strict_frames_with_metadata_before": 6183, "strict_frames_with_metadata_after": 6314,
+  "default_stale_boundary_frames_before": 103, "default_frames_with_own_rpu_after": 6314},
+ "package_build": {"amd64_packages": 22, "i386_shipped": ["libavcodec62"],
+  "i386_profile": "--disable-libplacebo, as for the 4.2 i386 build",
+  "i386_parity": {"decoders": 544, "encoders": 218, "hardware_configurations": 67},
+  "libavfilter11_repack": "+depfix1: data archive byte-identical, private renderer dependency only",
+  "libavcodec62_sha256": {"amd64": "57016ec12872c4ce4171448c44be98dd5f9c8edfc03da327eeab2d46951b7eb6",
+                          "i386": "6dc87e0af48c0342724168f01c3d3ebe402c2c2886ed5b1d97d7e8e5d2a84801"}},
+ "install": {"upgraded": 5, "removed": 0, "dpkg_audit_clean": true, "held": true, "rollback_to_4.2_simulated_downgrades": 5},
+ "firefox_161_desktop": {
+  "profile5": {"seconds": 9.75, "frames": 234, "dropped": 0, "record_errors": 0, "path": "mapped through librog-dovi-map"},
+  "profile8_1": {"loops": 5, "frames": 223, "dropped": 2, "dropped_when": "first second only, none after", "record_errors": 0}},
+ "system_regressions": {
+  "ffmpeg_profile5": "6314/6314 metadata, strict and default",
+  "ffmpeg_profile8_1": "48/48 metadata, strict and default",
+  "ffmpeg_profile7_fel": "per-frame checksums and metadata counts identical to 4.2 in both modes",
+  "ffmpeg_non_dolby_hevc": "48 frames, no errors",
+  "mpv_0.42": "Profile 5, 8.1, 7 and non-Dolby HEVC exit 0 without warnings",
+  "gstreamer_avdec_h265": "Profile 5 and non-Dolby HEVC exit 0 without warnings"},
+ "not_verified": ["pixel comparison (AC-2)", "HDR surface (AC-3)", "cause of the two Profile 8.1 start-up drops", "real parameter-set value change across the RPU boundary", "multi-layer MV-HEVC"]
+}
