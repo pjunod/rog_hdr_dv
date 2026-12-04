@@ -1,4 +1,4 @@
-From f6d9e76dc180109ecf84383ef79d0c320ca39921 Mon Sep 17 00:00:00 2001
+From fdd05c708b69d721ba97ea3293b2165ffbed7197 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:16:19 -0500
 Subject: [PATCH 5/5] kms/impl-device: Present VRR content frames as evenly
@@ -60,7 +60,9 @@ flip timestamps, not a watchdog: nothing waits for or retries anything.
   buffer locked from an onscreen's gbm_surface releases its gbm_bo to
   that surface when finalized, so a release still queued would touch a
   destroyed surface. Shutdown already flushes the KMS thread's
-  callbacks.
+  callbacks. The flush also dispatches any page flip feedback still
+  queued, synchronously inside rebuild_views() instead of from the main
+  loop shortly after; the onscreens are still alive at that point.
 
 The generic device code checks for the atomic implementation and marks
 repeat commits with a flag around do_process(); a capability query on

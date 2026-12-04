@@ -488,7 +488,9 @@ Measured holds for dmabuf fullscreen (Dec 4; stock from the same boot):
 - This supports the jitter reading, but it is exploratory, not an acceptance result.
 - **Metric for later windows (pre-registered).** For non-film rates the repeat metric is "held > period + 12%", with a limit of ≤ 2%. Only a future window can grant the claim that 25 fps no longer collides; until then it remains an open evidence limit.
 
-**Evidence limits.** Each rate was measured once per build, on one boot.
+**Evidence limits.**
+- Each rate was measured once per build, on one boot.
+- Nothing has exercised a monitor reconfiguration while a repeat buffer is held. The revision 8 fix (flush on discard) rests on a source trace of every onscreen dispose path. No ASan or valgrind run covers it: vkms is believed not to expose `vrr_capable`, which is unverified. A display blank and unblank during 24 fps playback is a candidate for a later window, if the owner approves it.
 
 **Not yet achieved.**
 - No rate reaches the November 30 single-run level of about 92–97% within 1 ms.
