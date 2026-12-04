@@ -1,16 +1,18 @@
-From 87513bba6abc39b890c611e8fe7cbdea98b0b487 Mon Sep 17 00:00:00 2001
+From 6b8263830939cebbc91f84d3d58d3da28d080e82 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Fri, 4 Dec 2026 01:21:21 -0500
-Subject: [PATCH 9/9] debian: Add the nativehdr17+vrrrepeat11 changelog entry
+Subject: [PATCH 9/9] debian: Add the nativehdr17+vrrrepeat12 changelog entry
  and test symbols
 
 Give the VRR repeat test build its own version, above the installed
 +nativehdr17 and below the next registry revision, so APT and dpkg can
 tell it from both. Describe patches 0006-0008: the content time carried
 from the frame clock to KMS updates, the cadence lock measured from it
-with a 1 ms jitter gate, outliers posted as soon as possible without
-holding a pending update, the lock limited to the atomic path, and
-deadline holds for synthesized targets only.
+with a 1 ms jitter gate (8 consecutive intervals within 1 ms of the
+estimate, whatever the content), its robust and capped first slot, each
+content update releasing a pending synthesized hold, outliers posted as
+soon as possible, the lock limited to the atomic path, and deadline holds
+for synthesized targets only. Revision 12 adds no exports.
 
 Declare the six test exports added by patches 0001, 0002 and 0007
 (meta_calculate_vrr_frame_repeat, meta_calculate_vrr_repeat_deadline,
@@ -22,16 +24,16 @@ meson loop does not run dpkg-gensymbols, so it cannot catch this.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- debian/changelog              | 41 +++++++++++++++++++++++++++++++++++
+ debian/changelog              | 50 +++++++++++++++++++++++++++++++++++
  debian/libmutter-51-0.symbols |  6 +++++
- 2 files changed, 47 insertions(+)
+ 2 files changed, 56 insertions(+)
 
 diff --git a/debian/changelog b/debian/changelog
-index 9938c27..5bec05c 100644
+index 9938c27..2bdcc94 100644
 --- a/debian/changelog
 +++ b/debian/changelog
-@@ -1,3 +1,44 @@
-+mutter (51.0-1ubuntu3+nativehdr17+vrrrepeat11) UNRELEASED; urgency=medium
+@@ -1,3 +1,53 @@
++mutter (51.0-1ubuntu3+nativehdr17+vrrrepeat12) UNRELEASED; urgency=medium
 +
 +  * Work-in-progress test build for frame-rate matching (H2): the
 +    ubuntu-mutter series at nativehdr17 (109 patches, tree acc1f840) plus
@@ -50,16 +52,25 @@ index 9938c27..5bec05c 100644
 +    the compositor's render time is added.
 +  * 0007: under variable refresh, give fullscreen content updates without a
 +    client target time a target on a phase-locked slot grid. The cadence is
-+    measured from content times, not render-fence ready times, and only
-+    intervals within 1 ms of the estimate count, so content whose own frame
-+    times vary by more (games) is never locked. An update off the cadence
-+    (e.g. an OSD or popup repaint) gets no target, leaves the grid alone,
-+    and releases a pending synthesized hold rather than merging into it;
-+    the next update on the cadence keeps its own slot. Re-phase on a missed
-+    slot or one more than an interval ahead; pull in or push out towards a
-+    1 ms slack over the last 128 updates; unlock on stalls, three outliers,
-+    client targets or CRTC property updates such as a VRR toggle, which are
-+    never held. Atomic KMS path with monotonic timestamps only.
++    measured from content times, not render-fence ready times. It locks
++    only after 8 consecutive content intervals each within 1 ms of the
++    running estimate; any content, a game included, that is steady to that
++    rule is locked, and content whose intervals vary by more is not. The
++    first slot follows the second largest lead seen while measuring, so a
++    single slow composite does not set the phase, and no slot is held
++    longer than the content interval less 2 ms after the update's earliest
++    target. The slack window starts from the actual slack, so a late phase
++    is pulled in within 16 updates. Each new content update releases a
++    synthesized hold still pending, so the merged update carries the new
++    slot; an update off the cadence (e.g. an OSD or popup repaint) gets no
++    target and leaves the grid alone, and the next update on the cadence
++    keeps its own slot. Re-phase on a missed slot or one beyond that bound;
++    pull in or push out towards a 1 ms slack over the last 128 updates;
++    unlock on stalls, three outliers, client targets, CRTC property updates
++    such as a VRR toggle, which are never held, or a frame repeat reset,
++    which releases any pending hold. A cursor-only update merged into a
++    held content update keeps that content's KMS ready time. Atomic KMS
++    path with monotonic timestamps only.
 +  * 0008: hold an update until its synthesized slot when the deadline
 +    estimate from the last vertical blank would post it at once; targets
 +    chosen by clients, including commit-timing ones, keep the existing
@@ -70,7 +81,7 @@ index 9938c27..5bec05c 100644
 +    version sorts above +nativehdr17 and below the next series revision.
 +    No cadence, colour, optical or Dolby Vision acceptance is claimed.
 +
-+ -- claude-agent <claude-agent@users.noreply.invalid>  Fri, 04 Dec 2026 06:21:06 +0000
++ -- claude-agent <claude-agent@users.noreply.invalid>  Fri, 04 Dec 2026 07:18:40 +0000
 +
  mutter (51.0-1ubuntu3+nativehdr10) UNRELEASED; urgency=medium
  
