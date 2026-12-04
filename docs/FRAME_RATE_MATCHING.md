@@ -508,3 +508,25 @@ Measured holds for dmabuf fullscreen (Dec 4; stock from the same boot):
 - No rate reaches the November 30 single-run level of about 92–97% within 1 ms.
 - At 59.94 and 60 fps, 11.5–13.5% of frames are still held longer than period + 12%. The series leaves that unchanged from stock.
 - Plurx fullscreen is only 27–33% within 1 ms at every rate. The residual is the ±2 ms compositor render-latency spread. The next hypothesis: present at a fixed target latency after the client's commit, so that render variance does not reach the panel. Mutter 51 has wp_commit_timing and a target presentation time in its frame clock. Windowed playback is unchanged and is out of this series' scope.
+
+
+### December 4 — render jitter: stage decomposition and vrrrepeat9
+
+**Stock decomposition [measured, Lab5, FFmpeg +rogdv4.4, tool 576c4c8].** The client commit times come from mpv's Wayland log, aligned with the trace clock through the recorded clock offset. The tool's own matcher found few frames, because gnome-shell's wakeups are logged by `<idle>` on the target CPU; fixed in 62b9981 with `sched_waking`. Per frame, p5 / p50 / p95 in ms, at 30 fps (25 and 60 alike):
+
+| Stage | Stock | vrrrepeat9 (same boot) |
+|---|---|---|
+| client commit → shell execbuffer | 0.65 / 0.99 / 1.65 | 0.51 / 0.68 / 1.12 |
+| execbuffer → render fence (GPU composite) | 3.53 / 5.42 / 7.36 | 2.89 / 3.88 / 5.60 |
+| render fence → atomic ioctl | 0.07 / 0.14 / 0.51 | 0.07 / 0.12 / 0.48 |
+| ioctl → commit_work (synchronous, framebuffer bind) | 0.88 / 1.99 / 3.10 | 0.08 / 0.10 / 0.45 |
+| commit_work → arm | 0.35 / 1.51 / 2.61 | 0.71 / 1.45 / 2.25 |
+| client commit → arm | 6.78 / 10.24 / 13.54 | 5.06 / 6.49 / 8.38 |
+
+**vrrrepeat9 [measured, same boot, 24/25/30/60 fps; pre-registered gates in the window request].** It adds patch 0006, which holds steady VRR content to a phase-locked target slot after its render fence.
+- **G1 missed.** Within 1 ms at 25 fps was 50.9% (stock 27.3%) and at 30 fps 53.4% (stock 28.5%). Both gained more than 20 points but missed the absolute 65%.
+- **G3 missed at 60 fps.** Holds over period + 12% were 7.8% (limit 2%, stock 14.7%); 25 and 30 fps passed at 0.08% and 0.46%.
+- **G2, G4 and G5 passed.** At 24 fps the collision band was 5.0% and 47.9% of holds were within 1 ms. At 60 fps, 56.1% were within 1 ms (stock 41.8%). There were no compositor errors. Stock was restored.
+- **The lock never engaged.** The commit still follows the render fence by 0.12 ms, so no frame was held. The gains over stock come from 0000 and 0005.
+- **The controller itself works.** Replayed offline on the recorded ready times, it locks within 8 frames, with targets 33.33 ms ±0.12 ms apart. The fault is in how the KMS thread reaches it. A uprobe-only diagnostic window on the same packages was requested to find it.
+- **Evidence limit.** The rate-dependent GPU composite time dropped on v9 (p50 5.4 → 3.9 ms) for a reason not yet established.
