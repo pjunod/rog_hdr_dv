@@ -1,7 +1,7 @@
 From 3275ed78c4b003d15e09d1092c0b69a3db2abf26 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:09:33 -0500
-Subject: [PATCH 2/8] kms/utils: Add helpers placing VRR frame repeats
+Subject: [PATCH 2/9] kms/utils: Add helpers placing VRR frame repeats
 
 Add a pure helper that, given the presentation time of a content update,
 the content interval, the number of flips per content update and the time

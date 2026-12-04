@@ -1,7 +1,7 @@
 From 1477925af3f466eda2465fe0da74e3745fecffb8 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:10:13 -0500
-Subject: [PATCH 3/8] kms/update: Add a function assigning a plane assignment
+Subject: [PATCH 3/9] kms/update: Add a function assigning a plane assignment
  again
 
 Add meta_kms_update_reassign_plane(), which assigns the buffer of an

@@ -17,11 +17,13 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
    - Repeats send no frame feedback.
    - New content without a target, a mode set, VRR off and CRTC teardown all cancel pending repeats.
 
-6. **`kms/impl-device`, cadence lock (revision 9).** Under VRR, steady content updates without a client target get a target presentation time on a phase-locked grid once their render fence has signalled. The existing deadline timer then holds them to that slot. A pure controller in `meta-kms-utils` estimates the interval from ready times, moves the phase later when a frame is late, and pulls it back toward a 1 ms slack margin. Stalls, rate changes and client targets unlock it.
+6. **`clutter/frame`, `kms/update`, content time (revision 11).** Each frame keeps its frame-clock dispatch time. Under VRR, that dispatch time follows the client's commit pace before render time is added. The onscreen copies it to the KMS update as its content time, and merged updates keep the later one.
 
-7. **`kms/crtc`, VRR targets (revision 10).** Under VRR, a target presentation time whose deadline is still ahead is honoured even when the estimate from the last vertical blank lies beyond it. Otherwise the update was posted at once.
+7. **`kms/impl-device`, cadence lock (revisions 9 and 11).** Under VRR, steady content updates without a client target get a target presentation time on a phase-locked grid once their render fence has signalled. The existing deadline timer then holds them to that slot. A pure controller in `meta-kms-utils` estimates the interval from content times. Once 8 consecutive intervals stay within a 1 ms window, it locks. It moves the phase later when a frame is late and pulls it back toward its slack margin. Stalls, rate changes, client targets, CRTC property updates and a non-atomic or non-monotonic device unlock it.
 
-8. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat1`, which sorts above the installed `+nativehdr17` and below the next registry revision. It also declares the four new test exports, because `debian/rules` runs `dpkg-gensymbols` at check level 4 and would otherwise fail, as Ubuntu108 did. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
+8. **`kms/impl-device`, synthesized targets (revision 11).** Only for targets assigned by the cadence lock: the deadline timer holds the update until its slot. This applies even when `meta_kms_crtc_determine_deadline()`'s estimate, one refresh after the last vertical blank, lies beyond the slot. Client targets keep the stock rule.
+
+9. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat1`, which sorts above the installed `+nativehdr17` and below the next registry revision. It also declares the four new test exports, because `debian/rules` runs `dpkg-gensymbols` at check level 4 and would otherwise fail, as Ubuntu108 did. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
 
 ## Revision 2 (2026-12-02): repeat only colliding content
 
@@ -86,6 +88,25 @@ Two causes remain:
 - The version is `+vrrrepeat7`. It supersedes v6, which was not measured, and includes v6's gbm_bo lifetime fix.
 - The window adds 50, 59.94 and 60 Hz cases.
 - **Measured (Dec 4):** it met the owner's four criteria and missed the coordinator-added 25 fps collision gate (16.4%); see [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
+
+**Revision 11 (2026-12-04): adversarial-review fixes to revision 10; 0006 is new, 0007 replaces 0006, 0008 replaces 0007, and the changelog moves to 0009.**
+- **Review of v10 (independent agent, against the code).**
+  1. HIGH: an off-grid update merged into a held one inherited its slot, so it was dropped or delayed by one interval. A 25 to 60 Hz change could freeze for about 80 ms.
+  2. HIGH: the lock took any steady fullscreen VRR client, including games.
+  3. MEDIUM: cursor-only updates merged into a held update wait for its slot.
+  4. MEDIUM: v10's 0007 changed the deadline rule for client (commit-timing) targets too.
+  5. LOW: an unlock left a pending synthesized target in place.
+  6. LOW: there was no atomic or monotonic-clock gate, and the frame that toggles VRR could be held.
+  7. LOW: pull-in can move a slot closer to a pending frame repeat.
+  8. Unit tests did not cover these paths.
+- **Fixes.**
+  - Finding 1: an update off the cadence returns no slot and releases any held slot of the pending update, so both are posted as soon as possible. The deadline is measured from the last slotted update, and a far-ahead slot is limited to one interval.
+  - Finding 2: the lock now reads frame-clock dispatch times (0006), not ready times. Content whose pace varies by more than 1 ms, as games do, never locks.
+  - Finding 4: the deadline override moved from `meta-kms-crtc.c` (stock again) to `ensure_deadline_timer_armed()` (0008), and it applies only to the cadence lock's own slot.
+  - Findings 5 and 6: an unlock clears the pending synthesized target. The lock needs the atomic path, a monotonic clock and a valid mode. An update carrying CRTC property changes unlocks and is not held.
+  - Finding 8: kms-utils unit cases cover outliers, push-out, the jitter window and unlocks, and mutation checks kill each guard.
+- **Left as documented limits.** Finding 3: cursor-only updates still merge and wait at most one slot's slack. Finding 7. Content steadier than 1 ms that is not video could still lock.
+- The version is `+vrrrepeat11`. No new exported symbols.
 
 **Revision 10 (2026-12-04): 0007 makes the deadline honour 0006's targets; the changelog moves to 0008.**
 - **Cause [measured, two probe-only 30 fps runs on v9].**

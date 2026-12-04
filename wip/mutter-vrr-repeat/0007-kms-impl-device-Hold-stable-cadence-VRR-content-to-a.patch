@@ -1,0 +1,1411 @@
+From c63fcd17dfb0d0d3f5a4a1b9f3f7e51dae973d6c Mon Sep 17 00:00:00 2001
+From: claude-agent <claude-agent@users.noreply.invalid>
+Date: Fri, 4 Dec 2026 01:20:28 -0500
+Subject: [PATCH 7/9] kms/impl-device: Hold stable-cadence VRR content to a
+ phase-locked slot
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+With variable refresh rate, the KMS thread posts an update without a
+target presentation time as soon as its render fence signals. Fullscreen
+video composited by the shell is committed by the client at an even pace
+(within about 0.3 ms), but the composite itself, from execbuffer to the
+render fence, took 3.8 to 6.7 ms (5th to 95th percentile) on a 48-240 Hz
+panel. That spread reached the flip unchanged, i.e. about 1.5 ms of
+presentation jitter for content at a steady rate.
+
+Give such updates a target presentation time instead, from a small pure
+controller in meta-kms-utils. It estimates the content interval from the
+content times of the updates, i.e. the frame clock dispatch times, which
+follow the client's commits before the render time is added: an
+exponential moving average with weight 1/16, kept in 1/16 µs. Only
+intervals within 1 ms of the estimate count. Video client commits
+measured ±0.3 ms (5th to 95th percentile); content whose own frame times
+vary by more, e.g. a game, is not paced like video and stays with
+presentation as soon as possible.
+
+After 8 consecutive intervals within that window, it assigns each update
+the previous slot plus the interval, or plus a multiple of it where the
+client dropped updates. The first slot lies 1 ms after the largest lead
+of the earliest target over the content time seen while the interval was
+measured. An update that cannot make its slot, or whose slot lies more
+than one interval ahead, moves the phase to 1 ms after its earliest
+target (a re-phase). Every 16 slotted updates, the phase moves half way
+towards leaving 1 ms as the smallest slack of the last 128 updates:
+earlier to give back latency (a pull-in), or later where render times
+grew (a push-out).
+
+An update off the cadence once locked, e.g. a repaint of an on-screen
+display or a popup, gets no target, leaves the phase and the estimate
+alone, and the next update on the cadence takes its own slot. Three
+consecutive outliers, a gap of more than three intervals, an update
+without a content time, or a content interval below twice the shortest
+refresh interval unlock the cadence; a client target presentation time,
+e.g. from wp_commit_timing_v1, unlocks it and is left in place.
+
+An update merged into a pending one keeps the later target, so a content
+update to be posted as soon as possible would still wait for a slot
+assigned to the pending update. Whenever a content update gets no
+target, the pending update's synthesized target is cleared before the
+two are merged, so that neither is held behind the grid. An update
+changing CRTC properties, e.g. toggling variable refresh rate, unlocks
+the cadence the same way and is never held. As with frame repeats, the
+lock only runs with the atomic KMS interface and monotonic page flip
+timestamps.
+
+The deadline timer posts targeted updates: the earliest target is set
+500 µs plus the vertical blanking period after the update became ready,
+so that the deadline, the target minus that period, is still ahead. The
+next commit keeps the deadline estimate from posting synthesized targets
+early. Repeats of the content on screen already stay in place before a
+pending target. Content intervals for those repeats are measured from
+presentation times when the target was synthesized, since the
+synthesized grid is spaced by the controller's own estimate.
+
+The cost is added latency for steady VRR content only: about 1 ms plus
+the spread of the render times and of the content times. Fixed-refresh
+outputs, the simple KMS interface, updates that do not change the
+primary plane framebuffer, e.g. cursor-only updates, content with client
+target times, and content not paced like video are unchanged. VRR is only
+enabled for a fullscreen surface, so windowed content is unaffected as
+well.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/backends/native/meta-kms-crtc-private.h |   2 +
+ src/backends/native/meta-kms-crtc.c         |  14 +
+ src/backends/native/meta-kms-impl-device.c  | 212 +++++++
+ src/backends/native/meta-kms-utils.c        | 314 ++++++++++
+ src/backends/native/meta-kms-utils.h        |  57 ++
+ src/tests/kms-utils-unit-tests.c            | 617 ++++++++++++++++++++
+ 6 files changed, 1216 insertions(+)
+
+diff --git a/src/backends/native/meta-kms-crtc-private.h b/src/backends/native/meta-kms-crtc-private.h
+index 6551024..baaf4aa 100644
+--- a/src/backends/native/meta-kms-crtc-private.h
++++ b/src/backends/native/meta-kms-crtc-private.h
+@@ -75,6 +75,8 @@ int64_t meta_kms_crtc_get_flip_evasion (MetaKmsCrtc *crtc);
+ 
+ int64_t meta_kms_crtc_get_min_refresh_interval (MetaKmsCrtc *crtc);
+ 
++int64_t meta_kms_crtc_get_vblank_duration_us (MetaKmsCrtc *crtc);
++
+ int meta_kms_crtc_calculate_vrr_frame_repeat (MetaKmsCrtc *crtc,
+                                               int64_t      content_interval_us);
+ 
+diff --git a/src/backends/native/meta-kms-crtc.c b/src/backends/native/meta-kms-crtc.c
+index db8b8bf..b19d101 100644
+--- a/src/backends/native/meta-kms-crtc.c
++++ b/src/backends/native/meta-kms-crtc.c
+@@ -842,6 +842,20 @@ meta_kms_crtc_get_min_refresh_interval (MetaKmsCrtc *crtc)
+   return (int64_t) (0.5 + G_USEC_PER_SEC / refresh_rate);
+ }
+ 
++/*
++ * The vertical blanking period of the mode, or 0 without a valid mode. With
++ * variable refresh rate, meta_kms_crtc_determine_deadline() places the
++ * deadline of an update this long before its target presentation time.
++ */
++int64_t
++meta_kms_crtc_get_vblank_duration_us (MetaKmsCrtc *crtc)
++{
++  if (!crtc->current_state.is_drm_mode_valid)
++    return 0;
++
++  return meta_calculate_drm_mode_vblank_duration_us (&crtc->current_state.drm_mode);
++}
++
+ /*
+  * The guard around the panel's own repeats when deciding whether content
+  * collides with them: the vertical blanking period plus a fixed allowance
+diff --git a/src/backends/native/meta-kms-impl-device.c b/src/backends/native/meta-kms-impl-device.c
+index 3e03b14..6b6bb49 100644
+--- a/src/backends/native/meta-kms-impl-device.c
++++ b/src/backends/native/meta-kms-impl-device.c
+@@ -112,6 +112,8 @@ typedef struct _CrtcDeadline
+     /* What the flip awaiting page flip feedback presents */
+     CrtcFlipKind pending_flip_kind;
+     int64_t pending_target_presentation_time_us;
++    /* The target was assigned by the cadence lock, not by the client */
++    gboolean pending_target_is_synthesized;
+ 
+     /* Primary plane assignment of the content update awaiting page flip
+      * feedback, and of the one on screen. Each owns a reference on its
+@@ -136,6 +138,11 @@ typedef struct _CrtcDeadline
+     gboolean is_posting;
+     gboolean logged_no_deadline_timer;
+   } repeat;
++
++  /* Target presentation times of stable-cadence content updates on variable
++   * refresh rate outputs
++   */
++  MetaVrrCadenceLock cadence_lock;
+ } CrtcFrame;
+ 
+ typedef enum _MetaDeadlineTimerState
+@@ -1579,6 +1586,8 @@ reset_frame_repeats (CrtcFrame *crtc_frame)
+   crtc_frame->repeat.last_content_target_us = 0;
+   crtc_frame->repeat.n_content_intervals = 0;
+   crtc_frame->repeat.content_interval_idx = 0;
++
++  meta_vrr_cadence_lock_reset (&crtc_frame->cadence_lock);
+ }
+ 
+ static gboolean
+@@ -1638,6 +1647,14 @@ update_repeat_flip_kind (CrtcFrame     *crtc_frame,
+   crtc_frame->repeat.pending_target_presentation_time_us =
+     meta_kms_update_get_target_presentation_time (update);
+ 
++  /* The cadence lock assigns each target once, and its last one is that of
++   * the latest content update; a merged update keeps the latest target.
++   */
++  crtc_frame->repeat.pending_target_is_synthesized =
++    (crtc_frame->repeat.pending_target_presentation_time_us &&
++     crtc_frame->repeat.pending_target_presentation_time_us ==
++     crtc_frame->cadence_lock.slot_us);
++
+   release_repeat_assignment (&crtc_frame->repeat.pending_assignment);
+   if (can_repeat_frames (crtc_frame))
+     {
+@@ -1674,6 +1691,13 @@ handle_content_presented (CrtcFrame *crtc_frame,
+   int64_t content_interval_us;
+   int n_flips;
+ 
++  /* Targets assigned by the cadence lock are spaced by its own estimate of
++   * the content interval; measure the presentation times instead.
++   */
++  if (crtc_frame->repeat.pending_target_is_synthesized)
++    target_us = 0;
++  crtc_frame->repeat.pending_target_is_synthesized = FALSE;
++
+   /* Prefer the spacing of the client's target times, e.g. from
+    * wp_commit_timing_v1, and otherwise measure the content update period.
+    */
+@@ -1884,6 +1908,191 @@ create_repeat_update (CrtcFrame *crtc_frame)
+   return update;
+ }
+ 
++/*
++ * Phase-locked presentation of stable-cadence content
++ *
++ * With variable refresh rate, an update without a target presentation time
++ * is posted as soon as it is ready, i.e. once its rendering has completed.
++ * Composited content that a client commits at an even pace hence inherits
++ * the variation of the compositor's render times. Such content updates are
++ * instead given target presentation times on a grid spaced by the content
++ * interval, measured from the content times, i.e. the frame clock dispatch
++ * times; see meta_vrr_cadence_lock_assign(). The deadline timer then posts
++ * them at their target.
++ */
++
++/*
++ * Margin for the latency of the deadline timer and of its dispatch. A
++ * content update is targeted no earlier than this plus the vertical
++ * blanking period after it became ready, so that its deadline, the target
++ * minus the vertical blanking period, is not already past when the timer
++ * is armed.
++ */
++#define DEADLINE_SLACK_US 500
++
++/*
++ * An update merged into a pending one keeps the later of their target
++ * presentation times. A content update that is to be posted as soon as
++ * possible, or at the client's target, would hence still wait for a slot
++ * assigned to the pending update; drop that slot instead, so that neither
++ * update is held behind the grid.
++ */
++static void
++release_synthesized_hold (CrtcFrame *crtc_frame,
++                          int64_t    slot_us)
++{
++  MetaKmsUpdate *pending_update = crtc_frame->pending_update;
++
++  if (!pending_update || !slot_us)
++    return;
++
++  if (meta_kms_update_get_target_presentation_time (pending_update) != slot_us)
++    return;
++
++  meta_topic (META_DEBUG_KMS_DEADLINE,
++              "CRTC %d releasing pending update held for %" G_GINT64_FORMAT
++              " µs",
++              meta_kms_crtc_get_id (crtc_frame->crtc),
++              slot_us);
++
++  meta_kms_update_clear_target_presentation_time (pending_update);
++}
++
++static void
++unlock_content_cadence (CrtcFrame *crtc_frame)
++{
++  int64_t slot_us = crtc_frame->cadence_lock.slot_us;
++
++  if (slot_us)
++    {
++      meta_topic (META_DEBUG_KMS_DEADLINE,
++                  "CRTC %d content cadence unlocked",
++                  meta_kms_crtc_get_id (crtc_frame->crtc));
++    }
++
++  meta_vrr_cadence_lock_reset (&crtc_frame->cadence_lock);
++  release_synthesized_hold (crtc_frame, slot_us);
++}
++
++static void
++maybe_lock_content_cadence (CrtcFrame     *crtc_frame,
++                            MetaKmsUpdate *update)
++{
++  MetaKmsCrtc *crtc = crtc_frame->crtc;
++  MetaKmsDevice *device = meta_kms_crtc_get_device (crtc);
++  const MetaKmsCrtcState *crtc_state = meta_kms_crtc_get_current_state (crtc);
++  MetaVrrCadenceLockStep step = META_VRR_CADENCE_LOCK_STEP_NONE;
++  int64_t previous_slot_us;
++  int64_t ready_us;
++  int64_t earliest_target_us;
++  int64_t target_us;
++
++  /* Targets are held by the deadline timer and compared with page flip
++   * timestamps, as frame repeats are; see can_repeat_frames().
++   */
++  if (!META_IS_KMS_IMPL_DEVICE_ATOMIC (crtc_frame->impl_device) ||
++      !meta_kms_device_uses_monotonic_clock (device) ||
++      !crtc_state->is_drm_mode_valid ||
++      !crtc_state->vrr.enabled)
++    {
++      unlock_content_cadence (crtc_frame);
++      return;
++    }
++
++  /* An update changing CRTC properties, e.g. toggling variable refresh
++   * rate, ends the cadence and is not held.
++   */
++  if (meta_kms_update_get_crtc_updates (update))
++    {
++      unlock_content_cadence (crtc_frame);
++      return;
++    }
++
++  if (!is_content_update (crtc_frame, update))
++    return;
++
++  /* Timing chosen by the client, e.g. through wp_commit_timing_v1, wins */
++  if (meta_kms_update_get_target_presentation_time (update))
++    {
++      unlock_content_cadence (crtc_frame);
++      return;
++    }
++
++  ready_us = g_get_monotonic_time ();
++  earliest_target_us = ready_us +
++                       meta_kms_crtc_get_vblank_duration_us (crtc) +
++                       DEADLINE_SLACK_US;
++
++  previous_slot_us = crtc_frame->cadence_lock.slot_us;
++  target_us =
++    meta_vrr_cadence_lock_assign (&crtc_frame->cadence_lock,
++                                  meta_kms_update_get_content_time (update),
++                                  earliest_target_us,
++                                  meta_kms_crtc_get_min_refresh_interval (crtc),
++                                  &step);
++
++  switch (step)
++    {
++    case META_VRR_CADENCE_LOCK_STEP_NONE:
++      break;
++    case META_VRR_CADENCE_LOCK_STEP_UNLOCK:
++      meta_topic (META_DEBUG_KMS_DEADLINE,
++                  "CRTC %d content cadence unlocked",
++                  meta_kms_crtc_get_id (crtc));
++      break;
++    case META_VRR_CADENCE_LOCK_STEP_LOCK:
++      meta_topic (META_DEBUG_KMS_DEADLINE,
++                  "CRTC %d content cadence locked, interval %" G_GINT64_FORMAT
++                  " µs, target %" G_GINT64_FORMAT " µs",
++                  meta_kms_crtc_get_id (crtc),
++                  crtc_frame->cadence_lock.interval_us,
++                  target_us);
++      break;
++    case META_VRR_CADENCE_LOCK_STEP_SLOT:
++      meta_topic (META_DEBUG_KMS_DEADLINE,
++                  "CRTC %d content update targeted %" G_GINT64_FORMAT
++                  " µs, %" G_GINT64_FORMAT " µs slack",
++                  meta_kms_crtc_get_id (crtc),
++                  target_us,
++                  target_us - earliest_target_us);
++      break;
++    case META_VRR_CADENCE_LOCK_STEP_REPHASE:
++      meta_topic (META_DEBUG_KMS_DEADLINE,
++                  "CRTC %d content cadence re-phased to %" G_GINT64_FORMAT
++                  " µs",
++                  meta_kms_crtc_get_id (crtc),
++                  target_us);
++      break;
++    case META_VRR_CADENCE_LOCK_STEP_PULL_IN:
++      meta_topic (META_DEBUG_KMS_DEADLINE,
++                  "CRTC %d content cadence pulled in to %" G_GINT64_FORMAT
++                  " µs, %" G_GINT64_FORMAT " µs slack",
++                  meta_kms_crtc_get_id (crtc),
++                  target_us,
++                  target_us - earliest_target_us);
++      break;
++    case META_VRR_CADENCE_LOCK_STEP_PUSH_OUT:
++      meta_topic (META_DEBUG_KMS_DEADLINE,
++                  "CRTC %d content cadence pushed out to %" G_GINT64_FORMAT
++                  " µs, %" G_GINT64_FORMAT " µs slack",
++                  meta_kms_crtc_get_id (crtc),
++                  target_us,
++                  target_us - earliest_target_us);
++      break;
++    case META_VRR_CADENCE_LOCK_STEP_OUTLIER:
++      meta_topic (META_DEBUG_KMS_DEADLINE,
++                  "CRTC %d content update off the cadence, posting as soon "
++                  "as possible",
++                  meta_kms_crtc_get_id (crtc));
++      break;
++    }
++
++  if (target_us)
++    meta_kms_update_set_target_presentation_time (update, target_us);
++  else
++    release_synthesized_hold (crtc_frame, previous_slot_us);
++}
++
+ static gboolean
+ ensure_deadline_timer_armed (MetaKmsImplDevice *impl_device,
+                              CrtcFrame         *crtc_frame)
+@@ -2614,6 +2823,9 @@ meta_kms_impl_device_update_ready (MetaThreadImpl  *impl,
+                       priv->path);
+         }
+ 
++      if (want_deadline_timer)
++        maybe_lock_content_cadence (crtc_frame, update);
++
+       queue_update (impl_device, crtc_frame, update);
+ 
+       if (crtc_frame->pending_page_flip ||
+diff --git a/src/backends/native/meta-kms-utils.c b/src/backends/native/meta-kms-utils.c
+index 6ccc922..fc9be53 100644
+--- a/src/backends/native/meta-kms-utils.c
++++ b/src/backends/native/meta-kms-utils.c
+@@ -339,3 +339,317 @@ meta_estimate_vrr_content_interval (const int64_t *intervals_us,
+ }
+ 
+ 
++
++/*
++ * Content updates per pull-in window, after each of which the phase is
++ * corrected. The smallest slack over the last
++ * META_VRR_CADENCE_LOCK_N_WINDOWS windows, 128 updates or 5.3 s of 24 Hz
++ * video, stands for the largest render time. A single window would often
++ * miss the tail of the render times, and the phase would then be pulled in
++ * too far.
++ */
++#define CADENCE_LOCK_WINDOW 16
++
++/*
++ * Slack between the earliest possible target and the slot that the phase
++ * converges to, so that render times somewhat beyond those seen recently
++ * do not make an update miss its slot.
++ */
++#define CADENCE_LOCK_MARGIN_US 1000
++
++/*
++ * Largest difference between a content interval and the estimate for the
++ * interval to count towards the cadence. Video clients commit their frames
++ * evenly: measured on hardware, a fullscreen video client's commits lay
++ * within ±0.3 ms of an even pace (5th to 95th percentile). Content whose
++ * own frame times vary by more, e.g. a game, is not paced like video, and
++ * is left to the variable refresh rate's presentation as soon as possible.
++ */
++#define CADENCE_LOCK_JITTER_US 1000
++
++/*
++ * Divisor of the exponential moving average of the content interval: a new
++ * sample weighs 1/16, which averages the content time jitter over 16
++ * updates while following the drift between the client's clock and this
++ * one. The first samples are averaged with equal weights instead, so that
++ * the first sample's jitter does not linger in the estimate.
++ */
++#define CADENCE_LOCK_EMA_DIVISOR 16
++
++/*
++ * Consecutive interval samples within CADENCE_LOCK_JITTER_US of the
++ * estimate needed before targets are assigned, i.e. the cadence has to
++ * have been stable for this many content updates.
++ */
++#define CADENCE_LOCK_MIN_SAMPLES 8
++
++/*
++ * Consecutive outlying content updates after which a locked cadence no
++ * longer counts as stable, e.g. after the content rate changed. A single
++ * stray update, or a dropped one, stays below it.
++ */
++#define CADENCE_LOCK_MAX_OUTLIERS 3
++
++/**
++ * meta_vrr_cadence_lock_reset:
++ * @lock: a cadence lock
++ *
++ * Forgets the content interval and the phase, e.g. when variable refresh
++ * rate is disabled or the client chooses its own presentation times.
++ */
++void
++meta_vrr_cadence_lock_reset (MetaVrrCadenceLock *lock)
++{
++  *lock = (MetaVrrCadenceLock) {};
++}
++
++static int64_t
++unlock_cadence (MetaVrrCadenceLock     *lock,
++                int64_t                 content_time_us,
++                MetaVrrCadenceLockStep *out_step)
++{
++  if (out_step && lock->slot_us)
++    *out_step = META_VRR_CADENCE_LOCK_STEP_UNLOCK;
++
++  meta_vrr_cadence_lock_reset (lock);
++  lock->last_content_us = content_time_us;
++
++  return 0;
++}
++
++static gboolean
++is_cadence_interval (MetaVrrCadenceLock *lock,
++                     int64_t             interval_us)
++{
++  return ABS (interval_us - lock->interval_us) <= CADENCE_LOCK_JITTER_US;
++}
++
++/**
++ * meta_vrr_cadence_lock_assign:
++ * @lock: a cadence lock
++ * @content_time_us: when the content of the update was produced, i.e. when
++ *   the frame clock dispatched its frame
++ * @earliest_target_us: earliest presentation time the update can be
++ *   targeted at
++ * @min_refresh_interval_us: shortest refresh interval of the panel, i.e.
++ *   the refresh interval at its maximum refresh rate
++ * @out_step: (out) (optional): what the call did, for debugging
++ *
++ * With variable refresh rate, an update without a target presentation time
++ * is presented as soon as it is ready. A composited content update becomes
++ * ready when its rendering completes, so the variation of render times
++ * reaches the presentation times of content that is otherwise evenly paced.
++ *
++ * This assigns such updates target presentation times on a grid spaced by
++ * the content interval, which it estimates from the content times, i.e.
++ * before render times are added. The grid starts CADENCE_LOCK_MARGIN_US
++ * after the latest earliest target, relative to the content time, seen
++ * while the interval was measured. An update that is ready too late for
++ * its slot, or whose slot lies more than one content interval past
++ * @earliest_target_us, moves the grid to CADENCE_LOCK_MARGIN_US after
++ * @earliest_target_us (a re-phase). Every CADENCE_LOCK_WINDOW updates, the
++ * grid moves half way towards leaving CADENCE_LOCK_MARGIN_US as the
++ * smallest slack of the last META_VRR_CADENCE_LOCK_N_WINDOWS windows:
++ * earlier to give back latency (a pull-in), or later where render times
++ * grew (a push-out). The added latency hence converges to that margin plus
++ * the spread of the render times.
++ *
++ * Only content intervals within CADENCE_LOCK_JITTER_US of the estimate
++ * count towards the cadence. No target is assigned until
++ * CADENCE_LOCK_MIN_SAMPLES consecutive intervals did, or for content
++ * intervals below twice @min_refresh_interval_us, where holding an update
++ * risks colliding with the next one. Once locked, an update off the
++ * cadence (an outlier), e.g. a repaint of a popup, gets no target and
++ * leaves the grid and the estimate alone, so that the next update on the
++ * cadence takes its own slot. A gap longer than three content intervals
++ * (pause, seek or stall), CADENCE_LOCK_MAX_OUTLIERS consecutive outliers,
++ * or an unknown content time unlock the cadence, which then has to be
++ * measured again.
++ *
++ * Returns: the target presentation time, or 0 to present the update as soon
++ *   as possible
++ */
++int64_t
++meta_vrr_cadence_lock_assign (MetaVrrCadenceLock     *lock,
++                              int64_t                 content_time_us,
++                              int64_t                 earliest_target_us,
++                              int64_t                 min_refresh_interval_us,
++                              MetaVrrCadenceLockStep *out_step)
++{
++  MetaVrrCadenceLockStep step;
++  int64_t interval_us;
++  int64_t next_us;
++  int64_t target_us;
++
++  if (out_step)
++    *out_step = META_VRR_CADENCE_LOCK_STEP_NONE;
++
++  if (min_refresh_interval_us <= 0 || content_time_us <= 0)
++    return unlock_cadence (lock, content_time_us, out_step);
++
++  if (!lock->last_content_us)
++    {
++      lock->last_content_us = content_time_us;
++      lock->max_lead_us = earliest_target_us - content_time_us;
++      return 0;
++    }
++
++  interval_us = content_time_us - lock->last_content_us;
++
++  if (!lock->slot_us)
++    lock->max_lead_us = MAX (lock->max_lead_us,
++                             earliest_target_us - content_time_us);
++
++  if (lock->interval_us && interval_us > 3 * lock->interval_us)
++    return unlock_cadence (lock, content_time_us, out_step);
++
++  if (!lock->interval_us)
++    {
++      if (interval_us <= 0)
++        return unlock_cadence (lock, content_time_us, out_step);
++
++      lock->interval_q4_us = interval_us * 16;
++      lock->interval_us = interval_us;
++      lock->n_intervals = 1;
++      lock->n_outliers = 0;
++      lock->last_content_us = content_time_us;
++
++      return 0;
++    }
++
++  /* Once locked, an update following a stray one is measured from the
++   * update on the grid before it as well.
++   */
++  if (!is_cadence_interval (lock, interval_us) &&
++      lock->slot_us &&
++      is_cadence_interval (lock, content_time_us - lock->slot_content_us))
++    interval_us = content_time_us - lock->slot_content_us;
++
++  lock->last_content_us = content_time_us;
++
++  if (!is_cadence_interval (lock, interval_us))
++    {
++      /* Before the lock, the cadence has to be stable throughout */
++      if (!lock->slot_us)
++        return unlock_cadence (lock, content_time_us, out_step);
++
++      if (++lock->n_outliers >= CADENCE_LOCK_MAX_OUTLIERS)
++        return unlock_cadence (lock, content_time_us, out_step);
++
++      if (out_step)
++        *out_step = META_VRR_CADENCE_LOCK_STEP_OUTLIER;
++
++      return 0;
++    }
++
++  lock->interval_q4_us +=
++    (interval_us * 16 - lock->interval_q4_us) /
++    MIN (lock->n_intervals + 1, CADENCE_LOCK_EMA_DIVISOR);
++  lock->interval_us = lock->interval_q4_us / 16;
++  lock->n_intervals = MIN (lock->n_intervals + 1, CADENCE_LOCK_EMA_DIVISOR);
++  lock->n_outliers = 0;
++
++  if (lock->n_intervals < CADENCE_LOCK_MIN_SAMPLES ||
++      lock->interval_us < 2 * min_refresh_interval_us)
++    {
++      if (lock->slot_us)
++        return unlock_cadence (lock, content_time_us, out_step);
++
++      return 0;
++    }
++
++  next_us = 0;
++  if (lock->slot_us)
++    {
++      int64_t n_slots;
++
++      /* Updates dropped by the client leave their slots empty */
++      n_slots = ((content_time_us - lock->slot_content_us) +
++                 lock->interval_us / 2) / lock->interval_us;
++      next_us = lock->slot_us + MAX (n_slots, 1) * lock->interval_us;
++    }
++
++  if (!next_us ||
++      next_us < earliest_target_us ||
++      next_us > earliest_target_us + lock->interval_us)
++    {
++      int k;
++
++      /* A phase at the earliest target would leave no room for the
++       * render time variation of the following updates. Start from the
++       * margin the phase converges to, after the largest lead seen while
++       * the interval was measured, or after the update that missed its
++       * slot.
++       */
++      if (lock->slot_us)
++        {
++          step = META_VRR_CADENCE_LOCK_STEP_REPHASE;
++          target_us = earliest_target_us;
++        }
++      else
++        {
++          step = META_VRR_CADENCE_LOCK_STEP_LOCK;
++          target_us = MAX (earliest_target_us,
++                           content_time_us + lock->max_lead_us);
++        }
++      target_us += CADENCE_LOCK_MARGIN_US;
++
++      for (k = 0; k < META_VRR_CADENCE_LOCK_N_WINDOWS; k++)
++        lock->min_slack_us[k] = INT64_MAX;
++      lock->window_idx = 0;
++      lock->min_slack_us[0] = CADENCE_LOCK_MARGIN_US;
++      lock->n_window = 0;
++    }
++  else
++    {
++      int64_t *window_min_slack_us = &lock->min_slack_us[lock->window_idx];
++
++      step = META_VRR_CADENCE_LOCK_STEP_SLOT;
++      target_us = next_us;
++      *window_min_slack_us = MIN (*window_min_slack_us,
++                                  next_us - earliest_target_us);
++      lock->n_window++;
++
++      if (lock->n_window >= CADENCE_LOCK_WINDOW)
++        {
++          int64_t min_slack_us = INT64_MAX;
++          int64_t shift_us;
++          int k;
++
++          for (k = 0; k < META_VRR_CADENCE_LOCK_N_WINDOWS; k++)
++            min_slack_us = MIN (min_slack_us, lock->min_slack_us[k]);
++
++          /* Slotted updates have no negative slack, so a push-out is at
++           * most half the margin. A pull-in does not take this update
++           * past its earliest target.
++           */
++          shift_us = (min_slack_us - CADENCE_LOCK_MARGIN_US) / 2;
++          shift_us = MIN (shift_us, target_us - earliest_target_us);
++
++          if (shift_us > 0)
++            step = META_VRR_CADENCE_LOCK_STEP_PULL_IN;
++          else if (shift_us < 0)
++            step = META_VRR_CADENCE_LOCK_STEP_PUSH_OUT;
++
++          target_us -= shift_us;
++          for (k = 0; k < META_VRR_CADENCE_LOCK_N_WINDOWS; k++)
++            {
++              if (lock->min_slack_us[k] != INT64_MAX)
++                lock->min_slack_us[k] -= shift_us;
++            }
++
++          lock->window_idx =
++            (lock->window_idx + 1) % META_VRR_CADENCE_LOCK_N_WINDOWS;
++          lock->min_slack_us[lock->window_idx] = INT64_MAX;
++          lock->n_window = 0;
++        }
++    }
++
++  lock->slot_us = target_us;
++  lock->slot_content_us = content_time_us;
++
++  if (out_step)
++    *out_step = step;
++
++  return target_us;
++}
+diff --git a/src/backends/native/meta-kms-utils.h b/src/backends/native/meta-kms-utils.h
+index 8993d91..be27e64 100644
+--- a/src/backends/native/meta-kms-utils.h
++++ b/src/backends/native/meta-kms-utils.h
+@@ -59,3 +59,60 @@ META_EXPORT_TEST
+ int64_t meta_estimate_vrr_content_interval (const int64_t *intervals_us,
+                                             int            n_intervals,
+                                             int64_t        max_refresh_interval_us);
++
++typedef enum _MetaVrrCadenceLockStep
++{
++  META_VRR_CADENCE_LOCK_STEP_NONE,
++  META_VRR_CADENCE_LOCK_STEP_UNLOCK,
++  META_VRR_CADENCE_LOCK_STEP_LOCK,
++  META_VRR_CADENCE_LOCK_STEP_SLOT,
++  META_VRR_CADENCE_LOCK_STEP_REPHASE,
++  META_VRR_CADENCE_LOCK_STEP_PULL_IN,
++  META_VRR_CADENCE_LOCK_STEP_PUSH_OUT,
++  META_VRR_CADENCE_LOCK_STEP_OUTLIER,
++} MetaVrrCadenceLockStep;
++
++/* Pull-in windows over which the smallest slack is remembered */
++#define META_VRR_CADENCE_LOCK_N_WINDOWS 8
++
++typedef struct _MetaVrrCadenceLock
++{
++  /* Smoothed content interval, 0 = unknown */
++  int64_t interval_us;
++  /* The same in Q4 fixed point, i.e. in 1/16 µs, so that the moving
++   * average does not stop short of the true interval by up to 15 µs
++   */
++  int64_t interval_q4_us;
++  /* Content time of the previous content update */
++  int64_t last_content_us;
++  /* Last assigned target presentation time, 0 = no phase */
++  int64_t slot_us;
++  /* Content time of the update targeted at slot_us */
++  int64_t slot_content_us;
++  /* Largest lead of the earliest target over the content time while the
++   * content interval is measured
++   */
++  int64_t max_lead_us;
++  /* Smallest slack of each of the last pull-in windows, the current one
++   * at window_idx, INT64_MAX = none
++   */
++  int64_t min_slack_us[META_VRR_CADENCE_LOCK_N_WINDOWS];
++  /* The current pull-in window */
++  int window_idx;
++  /* Interval samples taken, saturating */
++  int n_intervals;
++  /* Consecutive outlying content updates */
++  int n_outliers;
++  /* Targeted content updates in the current pull-in window */
++  int n_window;
++} MetaVrrCadenceLock;
++
++META_EXPORT_TEST
++void meta_vrr_cadence_lock_reset (MetaVrrCadenceLock *lock);
++
++META_EXPORT_TEST
++int64_t meta_vrr_cadence_lock_assign (MetaVrrCadenceLock     *lock,
++                                      int64_t                 content_time_us,
++                                      int64_t                 earliest_target_us,
++                                      int64_t                 min_refresh_interval_us,
++                                      MetaVrrCadenceLockStep *out_step);
+diff --git a/src/tests/kms-utils-unit-tests.c b/src/tests/kms-utils-unit-tests.c
+index 5305412..0aaa631 100644
+--- a/src/tests/kms-utils-unit-tests.c
++++ b/src/tests/kms-utils-unit-tests.c
+@@ -601,6 +601,605 @@ meta_test_kms_vrr_content_interval (void)
+                    0);
+ }
+ 
++/*
++ * 25 Hz content composited with a 3 ms lead from the content time to the
++ * earliest target, on a 48-240 Hz panel
++ */
++#define CADENCE_START_US 1000000
++#define CADENCE_INTERVAL_US 40000
++#define CADENCE_RENDER_US 3000
++
++/* Mirrors CADENCE_LOCK_MARGIN_US */
++#define CADENCE_MARGIN_US 1000
++
++/* Updates after the first one until locked */
++#define CADENCE_N_LOCK_SAMPLES 8
++
++static int64_t
++next_cadence_random (uint32_t *seed,
++                     int64_t   min_us,
++                     int64_t   max_us)
++{
++  /* A deterministic linear congruential sequence, uniform within
++   * [min_us, max_us]
++   */
++  *seed = *seed * 1103515245 + 12345;
++  return min_us + (int64_t) ((*seed >> 16) % (max_us - min_us + 1));
++}
++
++static int64_t
++assign_cadence_slot (MetaVrrCadenceLock     *lock,
++                     int64_t                 content_us,
++                     MetaVrrCadenceLockStep *out_step)
++{
++  return meta_vrr_cadence_lock_assign (lock,
++                                       content_us,
++                                       content_us + CADENCE_RENDER_US,
++                                       VRR_MIN_REFRESH_INTERVAL_US,
++                                       out_step);
++}
++
++static void
++lock_cadence (MetaVrrCadenceLock *lock,
++              int64_t             start_us)
++{
++  int i;
++
++  meta_vrr_cadence_lock_reset (lock);
++
++  for (i = 0; i <= CADENCE_N_LOCK_SAMPLES; i++)
++    {
++      MetaVrrCadenceLockStep step;
++      int64_t content_us = start_us + i * CADENCE_INTERVAL_US;
++      int64_t target_us;
++
++      target_us = assign_cadence_slot (lock, content_us, &step);
++      if (i < CADENCE_N_LOCK_SAMPLES)
++        {
++          g_assert_cmpint (target_us, ==, 0);
++          g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_NONE);
++        }
++      else
++        {
++          g_assert_cmpint (target_us,
++                           ==,
++                           content_us + CADENCE_RENDER_US + CADENCE_MARGIN_US);
++          g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_LOCK);
++        }
++    }
++
++  g_assert_cmpint (lock->interval_us, ==, CADENCE_INTERVAL_US);
++}
++
++/*
++ * Video: content times within ±0.3 ms of a 25 Hz grid, as measured for the
++ * frame clock dispatches of a video client, and a lead from the content time
++ * to the earliest target of 3 to 7 ms, the spread of composite render times.
++ */
++#define STEADY_N_UPDATES 900
++#define STEADY_CONTENT_JITTER_US 300
++#define STEADY_MIN_LEAD_US 3000
++#define STEADY_MAX_LEAD_US 7000
++#define STEADY_SETTLED_UPDATE 300
++/* The first estimate is a single interval, so the cadence may have to be
++ * measured more than once before it locks
++ */
++#define STEADY_MAX_LOCK_UPDATE 40
++#define STEADY_MAX_SPACING_ERROR_US 100
++#define STEADY_N_SEEDS 8
++
++static void
++check_steady_cadence (uint32_t seed)
++{
++  MetaVrrCadenceLock lock = {};
++  int64_t previous_target_us = 0;
++  int64_t min_slack_us = INT64_MAX;
++  int64_t max_slack_us = 0;
++  gboolean locked = FALSE;
++  int n_rephases = 0;
++  int i;
++
++  for (i = 0; i < STEADY_N_UPDATES; i++)
++    {
++      int64_t content_us;
++      int64_t earliest_us;
++      int64_t target_us;
++      MetaVrrCadenceLockStep step;
++
++      content_us = CADENCE_START_US + (int64_t) i * CADENCE_INTERVAL_US +
++                   next_cadence_random (&seed,
++                                        -STEADY_CONTENT_JITTER_US,
++                                        STEADY_CONTENT_JITTER_US);
++      earliest_us = content_us + next_cadence_random (&seed,
++                                                      STEADY_MIN_LEAD_US,
++                                                      STEADY_MAX_LEAD_US);
++      target_us = meta_vrr_cadence_lock_assign (&lock,
++                                                content_us,
++                                                earliest_us,
++                                                VRR_MIN_REFRESH_INTERVAL_US,
++                                                &step);
++
++      if (!locked)
++        {
++          g_assert_cmpint (i, <, STEADY_MAX_LOCK_UPDATE);
++
++          if (i < CADENCE_N_LOCK_SAMPLES ||
++              step != META_VRR_CADENCE_LOCK_STEP_LOCK)
++            {
++              g_assert_cmpint (target_us, ==, 0);
++              g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_NONE);
++              continue;
++            }
++
++          locked = TRUE;
++        }
++      else
++        {
++          g_assert_cmpint (step, !=, META_VRR_CADENCE_LOCK_STEP_LOCK);
++        }
++
++      g_assert_cmpint (step, !=, META_VRR_CADENCE_LOCK_STEP_NONE);
++      g_assert_cmpint (step, !=, META_VRR_CADENCE_LOCK_STEP_UNLOCK);
++      g_assert_cmpint (step, !=, META_VRR_CADENCE_LOCK_STEP_OUTLIER);
++      g_assert_cmpint (target_us, >=, earliest_us);
++
++      if (step == META_VRR_CADENCE_LOCK_STEP_REPHASE)
++        n_rephases++;
++
++      /* Away from re-phases and pull-ins, targets follow the grid */
++      if (step == META_VRR_CADENCE_LOCK_STEP_SLOT)
++        {
++          g_assert_cmpint (ABS (target_us - previous_target_us -
++                                CADENCE_INTERVAL_US),
++                           <=,
++                           STEADY_MAX_SPACING_ERROR_US);
++        }
++
++      if (i >= STEADY_SETTLED_UPDATE)
++        {
++          min_slack_us = MIN (min_slack_us, target_us - earliest_us);
++          max_slack_us = MAX (max_slack_us, target_us - earliest_us);
++        }
++
++      previous_target_us = target_us;
++    }
++
++  /* The grid does not chase the render time of each update */
++  g_assert_true (locked);
++  g_assert_cmpint (n_rephases, <=, 2);
++
++  /* Pull-ins leave the margin before the latest lead, and earlier updates
++   * wait for at most the spread of the leads on top. Content time jitter
++   * moves the lead relative to the grid as well.
++   */
++  g_assert_cmpint (min_slack_us, >=, CADENCE_MARGIN_US / 2);
++  g_assert_cmpint (max_slack_us,
++                   <=,
++                   CADENCE_MARGIN_US +
++                   (STEADY_MAX_LEAD_US - STEADY_MIN_LEAD_US) +
++                   2 * STEADY_CONTENT_JITTER_US +
++                   200);
++}
++
++static void
++meta_test_kms_vrr_cadence_lock_steady (void)
++{
++  uint32_t seed;
++
++  for (seed = 1; seed <= STEADY_N_SEEDS; seed++)
++    check_steady_cadence (seed);
++}
++
++static void
++meta_test_kms_vrr_cadence_lock_phase (void)
++{
++  MetaVrrCadenceLock lock = {};
++  MetaVrrCadenceLockStep step;
++  int i;
++
++  /* The lead alternates between 3 and 5 ms while the cadence is measured,
++   * and the update that locks it has the shorter one: the phase still
++   * leaves the margin after the longer one.
++   */
++  for (i = 0; i <= CADENCE_N_LOCK_SAMPLES; i++)
++    {
++      int64_t content_us = CADENCE_START_US + i * CADENCE_INTERVAL_US;
++      int64_t lead_us = i % 2 ? 5000 : 3000;
++      int64_t target_us;
++
++      target_us = meta_vrr_cadence_lock_assign (&lock,
++                                                content_us,
++                                                content_us + lead_us,
++                                                VRR_MIN_REFRESH_INTERVAL_US,
++                                                &step);
++      if (i < CADENCE_N_LOCK_SAMPLES)
++        {
++          g_assert_cmpint (target_us, ==, 0);
++        }
++      else
++        {
++          g_assert_cmpint (lead_us, ==, 3000);
++          g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_LOCK);
++          g_assert_cmpint (target_us,
++                           ==,
++                           content_us + 5000 + CADENCE_MARGIN_US);
++        }
++    }
++}
++
++static void
++meta_test_kms_vrr_cadence_lock_stray (void)
++{
++  MetaVrrCadenceLock lock;
++  MetaVrrCadenceLockStep step;
++  int64_t content_us = 0;
++  int64_t target_us = 0;
++  int64_t stray_us;
++  int64_t next_target_us;
++  int i;
++
++  lock_cadence (&lock, CADENCE_START_US);
++
++  for (i = CADENCE_N_LOCK_SAMPLES + 1; i < 20; i++)
++    {
++      content_us = CADENCE_START_US + i * CADENCE_INTERVAL_US;
++      target_us = assign_cadence_slot (&lock, content_us, &step);
++      g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_SLOT);
++    }
++
++  /* A repaint between two frames, e.g. of a popup, is posted as soon as
++   * possible...
++   */
++  stray_us = content_us + 18000;
++  g_assert_cmpint (assign_cadence_slot (&lock, stray_us, &step), ==, 0);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_OUTLIER);
++  g_assert_cmpint (lock.interval_us, ==, CADENCE_INTERVAL_US);
++
++  /* ...and the next frame takes its own slot, not the one after it */
++  content_us += CADENCE_INTERVAL_US;
++  next_target_us = assign_cadence_slot (&lock, content_us, &step);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_SLOT);
++  g_assert_cmpint (next_target_us, ==, target_us + CADENCE_INTERVAL_US);
++
++  /* The cadence goes on */
++  content_us += CADENCE_INTERVAL_US;
++  g_assert_cmpint (assign_cadence_slot (&lock, content_us, &step),
++                   ==,
++                   next_target_us + CADENCE_INTERVAL_US);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_SLOT);
++}
++
++/* A game at 60 Hz whose frame times vary by ±3 ms */
++#define GAME_N_UPDATES 300
++#define GAME_INTERVAL_US 16667
++#define GAME_JITTER_US 3000
++
++static void
++meta_test_kms_vrr_cadence_lock_game (void)
++{
++  MetaVrrCadenceLock lock = {};
++  MetaVrrCadenceLockStep step;
++  uint32_t seed = 1;
++  int i;
++
++  for (i = 0; i < GAME_N_UPDATES; i++)
++    {
++      int64_t content_us;
++
++      content_us = CADENCE_START_US + (int64_t) i * GAME_INTERVAL_US +
++                   next_cadence_random (&seed,
++                                        -GAME_JITTER_US,
++                                        GAME_JITTER_US);
++      g_assert_cmpint (assign_cadence_slot (&lock, content_us, &step),
++                       ==,
++                       0);
++      g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_NONE);
++    }
++}
++
++static void
++meta_test_kms_vrr_cadence_lock_late (void)
++{
++  MetaVrrCadenceLock lock;
++  MetaVrrCadenceLockStep step;
++  int64_t content_us;
++  int64_t target_us;
++  int64_t late_target_us;
++  int64_t slack_us = 0;
++  gboolean pulled_in = FALSE;
++  int i;
++
++  lock_cadence (&lock, CADENCE_START_US);
++
++  /* On the grid with a constant lead, with the margin and no slack to give
++   * back
++   */
++  for (i = CADENCE_N_LOCK_SAMPLES + 1; i < 40; i++)
++    {
++      content_us = CADENCE_START_US + i * CADENCE_INTERVAL_US;
++      target_us = assign_cadence_slot (&lock, content_us, &step);
++      g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_SLOT);
++      g_assert_cmpint (target_us,
++                       ==,
++                       content_us + CADENCE_RENDER_US + CADENCE_MARGIN_US);
++    }
++
++  /* An update rendered 3 ms late cannot make its slot and moves the
++   * phase, leaving the margin after it
++   */
++  content_us = CADENCE_START_US + i * CADENCE_INTERVAL_US;
++  late_target_us =
++    meta_vrr_cadence_lock_assign (&lock,
++                                  content_us,
++                                  content_us + CADENCE_RENDER_US + 3000,
++                                  VRR_MIN_REFRESH_INTERVAL_US,
++                                  &step);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_REPHASE);
++  g_assert_cmpint (late_target_us,
++                   ==,
++                   content_us + CADENCE_RENDER_US + 3000 + CADENCE_MARGIN_US);
++
++  /* The next update, on time again, continues from the new phase */
++  i++;
++  content_us = CADENCE_START_US + i * CADENCE_INTERVAL_US;
++  target_us = assign_cadence_slot (&lock, content_us, &step);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_SLOT);
++  g_assert_cmpint (target_us, ==, late_target_us + CADENCE_INTERVAL_US);
++  g_assert_cmpint (target_us - (content_us + CADENCE_RENDER_US),
++                   ==,
++                   3000 + CADENCE_MARGIN_US);
++
++  /* Once the late update is no longer remembered, pull-ins give the added
++   * latency back down to the margin, and no further
++   */
++  for (i++; i < 400; i++)
++    {
++      int64_t earliest_us;
++
++      content_us = CADENCE_START_US + i * CADENCE_INTERVAL_US;
++      earliest_us = content_us + CADENCE_RENDER_US;
++      target_us = assign_cadence_slot (&lock, content_us, &step);
++      g_assert_cmpint (target_us, >=, earliest_us);
++      g_assert_true (step == META_VRR_CADENCE_LOCK_STEP_SLOT ||
++                     step == META_VRR_CADENCE_LOCK_STEP_PULL_IN);
++      slack_us = target_us - earliest_us;
++
++      if (step == META_VRR_CADENCE_LOCK_STEP_PULL_IN)
++        pulled_in = TRUE;
++
++      if (pulled_in)
++        g_assert_cmpint (slack_us, >=, CADENCE_MARGIN_US / 2);
++    }
++
++  g_assert_true (pulled_in);
++  g_assert_cmpint (slack_us, >=, CADENCE_MARGIN_US);
++  g_assert_cmpint (slack_us, <=, CADENCE_MARGIN_US + 16);
++}
++
++static void
++meta_test_kms_vrr_cadence_lock_far_ahead (void)
++{
++  MetaVrrCadenceLock lock;
++  MetaVrrCadenceLockStep step;
++  int64_t content_us = 0;
++  int64_t earliest_us;
++  int64_t target_us = 0;
++  gboolean pulled_in = FALSE;
++  int i;
++
++  lock_cadence (&lock, CADENCE_START_US);
++
++  /* Rendering becomes 2 ms faster, so a pull-in gives back slack */
++  for (i = CADENCE_N_LOCK_SAMPLES + 1; !pulled_in; i++)
++    {
++      g_assert_cmpint (i, <, 300);
++
++      content_us = CADENCE_START_US + i * CADENCE_INTERVAL_US;
++      earliest_us = content_us + CADENCE_RENDER_US - 2000;
++      target_us = meta_vrr_cadence_lock_assign (&lock,
++                                                content_us,
++                                                earliest_us,
++                                                VRR_MIN_REFRESH_INTERVAL_US,
++                                                &step);
++      g_assert_cmpint (target_us, >=, earliest_us);
++      if (step == META_VRR_CADENCE_LOCK_STEP_PULL_IN)
++        pulled_in = TRUE;
++      else
++        g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_SLOT);
++    }
++
++  /* The earliest target falls back by more than an interval: the next slot
++   * would hold the update for longer than the content interval, so the
++   * phase follows it instead.
++   */
++  content_us += CADENCE_INTERVAL_US;
++  earliest_us = target_us - 1;
++  g_assert_cmpint (meta_vrr_cadence_lock_assign (&lock,
++                                                 content_us,
++                                                 earliest_us,
++                                                 VRR_MIN_REFRESH_INTERVAL_US,
++                                                 &step),
++                   ==,
++                   earliest_us + CADENCE_MARGIN_US);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_REPHASE);
++}
++
++static void
++meta_test_kms_vrr_cadence_lock_stall (void)
++{
++  MetaVrrCadenceLock lock;
++  MetaVrrCadenceLockStep step;
++  int64_t start_us;
++  int64_t content_us = 0;
++  int64_t target_us = 0;
++  int i;
++
++  lock_cadence (&lock, CADENCE_START_US);
++
++  /* Paused for longer than three content intervals */
++  start_us = CADENCE_START_US +
++             CADENCE_N_LOCK_SAMPLES * CADENCE_INTERVAL_US +
++             3 * CADENCE_INTERVAL_US + 1;
++  g_assert_cmpint (assign_cadence_slot (&lock, start_us, &step), ==, 0);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_UNLOCK);
++  g_assert_cmpint (lock.interval_us, ==, 0);
++
++  /* Unlocked until the interval is measured again */
++  for (i = 1; i <= CADENCE_N_LOCK_SAMPLES; i++)
++    {
++      content_us = start_us + i * CADENCE_INTERVAL_US;
++      target_us = assign_cadence_slot (&lock, content_us, &step);
++      if (i < CADENCE_N_LOCK_SAMPLES)
++        {
++          g_assert_cmpint (target_us, ==, 0);
++          g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_NONE);
++        }
++      else
++        {
++          g_assert_cmpint (target_us,
++                           ==,
++                           content_us + CADENCE_RENDER_US + CADENCE_MARGIN_US);
++          g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_LOCK);
++        }
++    }
++
++  /* A gap of exactly three intervals, e.g. two updates the client
++   * dropped, is no stall but an outlier, which is posted as soon as
++   * possible and leaves the interval and the grid alone...
++   */
++  content_us += 3 * CADENCE_INTERVAL_US;
++  g_assert_cmpint (assign_cadence_slot (&lock, content_us, &step), ==, 0);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_OUTLIER);
++  g_assert_cmpint (lock.interval_us, ==, CADENCE_INTERVAL_US);
++
++  /* ...and the next update lands on the grid, four slots on */
++  content_us += CADENCE_INTERVAL_US;
++  g_assert_cmpint (assign_cadence_slot (&lock, content_us, &step),
++                   ==,
++                   target_us + 4 * CADENCE_INTERVAL_US);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_SLOT);
++
++  /* An update without a content time unlocks */
++  g_assert_cmpint (meta_vrr_cadence_lock_assign (&lock,
++                                                 0,
++                                                 content_us +
++                                                 CADENCE_INTERVAL_US,
++                                                 VRR_MIN_REFRESH_INTERVAL_US,
++                                                 &step),
++                   ==,
++                   0);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_UNLOCK);
++  g_assert_cmpint (lock.interval_us, ==, 0);
++}
++
++static void
++meta_test_kms_vrr_cadence_lock_rate_change (void)
++{
++  MetaVrrCadenceLock lock;
++  MetaVrrCadenceLockStep step;
++  int64_t content_us;
++  int64_t interval_us = 16667;
++  gboolean relocked = FALSE;
++  int i;
++
++  lock_cadence (&lock, CADENCE_START_US);
++  content_us = CADENCE_START_US + CADENCE_N_LOCK_SAMPLES * CADENCE_INTERVAL_US;
++
++  /* 25 Hz becomes 60 Hz: the first two updates are outliers, posted as
++   * soon as possible...
++   */
++  content_us += interval_us;
++  g_assert_cmpint (assign_cadence_slot (&lock, content_us, &step), ==, 0);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_OUTLIER);
++  content_us += interval_us;
++  g_assert_cmpint (assign_cadence_slot (&lock, content_us, &step), ==, 0);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_OUTLIER);
++  g_assert_cmpint (lock.interval_us, ==, CADENCE_INTERVAL_US);
++
++  /* ...and the third unlocks */
++  content_us += interval_us;
++  g_assert_cmpint (assign_cadence_slot (&lock, content_us, &step), ==, 0);
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_UNLOCK);
++  g_assert_cmpint (lock.interval_us, ==, 0);
++
++  /* The new cadence locks once measured, and no update is ever held for
++   * more than one content interval
++   */
++  for (i = 0; i < 100; i++)
++    {
++      int64_t earliest_us;
++      int64_t target_us;
++
++      content_us += interval_us;
++      earliest_us = content_us + CADENCE_RENDER_US;
++      target_us = assign_cadence_slot (&lock, content_us, &step);
++      if (target_us)
++        {
++          g_assert_cmpint (target_us, >=, earliest_us);
++          g_assert_cmpint (target_us - earliest_us, <=, interval_us);
++          relocked = TRUE;
++        }
++    }
++
++  g_assert_true (relocked);
++  g_assert_cmpint (ABS (lock.interval_us - interval_us), <=, 1);
++}
++
++static void
++meta_test_kms_vrr_cadence_lock_fast (void)
++{
++  MetaVrrCadenceLock lock = {};
++  MetaVrrCadenceLockStep step;
++  int64_t interval_us;
++  int i;
++
++  /* Content just above 120 Hz is too close to a 240 Hz maximum rate */
++  interval_us = 2 * VRR_MIN_REFRESH_INTERVAL_US - 1;
++  for (i = 0; i < 4 * CADENCE_N_LOCK_SAMPLES; i++)
++    {
++      g_assert_cmpint (assign_cadence_slot (&lock,
++                                            CADENCE_START_US + i * interval_us,
++                                            &step),
++                       ==,
++                       0);
++      g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_NONE);
++    }
++  g_assert_cmpint (lock.interval_us, ==, interval_us);
++
++  /* 120 Hz content is not */
++  meta_vrr_cadence_lock_reset (&lock);
++  interval_us = 2 * VRR_MIN_REFRESH_INTERVAL_US;
++  for (i = 0; i <= CADENCE_N_LOCK_SAMPLES; i++)
++    {
++      int64_t content_us = CADENCE_START_US + i * interval_us;
++      int64_t target_us;
++
++      target_us = assign_cadence_slot (&lock, content_us, &step);
++      if (i < CADENCE_N_LOCK_SAMPLES)
++        g_assert_cmpint (target_us, ==, 0);
++      else
++        g_assert_cmpint (target_us,
++                         ==,
++                         content_us + CADENCE_RENDER_US + CADENCE_MARGIN_US);
++    }
++
++  /* Without a known panel range nothing is targeted */
++  meta_vrr_cadence_lock_reset (&lock);
++  for (i = 0; i <= 2 * CADENCE_N_LOCK_SAMPLES; i++)
++    {
++      g_assert_cmpint (meta_vrr_cadence_lock_assign (&lock,
++                                                     CADENCE_START_US +
++                                                     i * CADENCE_INTERVAL_US,
++                                                     CADENCE_START_US +
++                                                     i * CADENCE_INTERVAL_US +
++                                                     CADENCE_RENDER_US,
++                                                     0,
++                                                     NULL),
++                       ==,
++                       0);
++    }
++}
++
+ static void
+ init_kms_utils_tests (void)
+ {
+@@ -622,6 +1221,24 @@ init_kms_utils_tests (void)
+                    meta_test_kms_vrr_repeat_pending);
+   g_test_add_func ("/backends/native/kms/vrr-content-interval",
+                    meta_test_kms_vrr_content_interval);
++  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/steady",
++                   meta_test_kms_vrr_cadence_lock_steady);
++  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/phase",
++                   meta_test_kms_vrr_cadence_lock_phase);
++  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/stray",
++                   meta_test_kms_vrr_cadence_lock_stray);
++  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/game",
++                   meta_test_kms_vrr_cadence_lock_game);
++  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/late",
++                   meta_test_kms_vrr_cadence_lock_late);
++  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/far-ahead",
++                   meta_test_kms_vrr_cadence_lock_far_ahead);
++  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/stall",
++                   meta_test_kms_vrr_cadence_lock_stall);
++  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/rate-change",
++                   meta_test_kms_vrr_cadence_lock_rate_change);
++  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/fast",
++                   meta_test_kms_vrr_cadence_lock_fast);
+ }
+ 
+ int
+-- 
+2.54.0 (Apple Git-157)
+

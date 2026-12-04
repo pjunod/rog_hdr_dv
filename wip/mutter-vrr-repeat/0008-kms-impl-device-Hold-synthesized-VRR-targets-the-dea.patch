@@ -1,0 +1,69 @@
+From 3e7bb1141286b0f443e21ed5a0e2aa0b859293f5 Mon Sep 17 00:00:00 2001
+From: claude-agent <claude-agent@users.noreply.invalid>
+Date: Fri, 4 Dec 2026 01:20:49 -0500
+Subject: [PATCH 8/9] kms/impl-device: Hold synthesized VRR targets the
+ deadline estimate would post early
+
+With variable refresh rate, meta_kms_crtc_determine_deadline() estimates
+the next presentation as one refresh interval after the last vertical
+blank, and only applies a target presentation time beyond that estimate.
+For a nearer target it leaves the deadline at once, so the update is
+posted immediately and presented early.
+
+On a 48-240 Hz panel at 30 fps, every update the cadence lock targeted
+2 to 16 ms ahead (1,188 of 1,188) was committed 0.08 ms after it became
+ready. drmWaitVBlank succeeded (1,288 of 1,288 calls), and the deadline
+timer was armed already due: the estimate lay beyond each of those
+targets.
+
+The kernel keeps a flip from cutting short the refresh in progress, so
+the estimate is no reason to post a synthesized target early. When the
+pending update's target is the cadence lock's slot, and the target less
+the vertical blanking period lies beyond the deadline the estimate gave,
+arm the deadline timer for that instead. Targets chosen by clients,
+including those the compositor derives from commit-timing transactions,
+are left to meta_kms_crtc_determine_deadline() unchanged, as are
+cursor-only updates and fixed refresh.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/backends/native/meta-kms-impl-device.c | 23 ++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/src/backends/native/meta-kms-impl-device.c b/src/backends/native/meta-kms-impl-device.c
+index 6b6bb49..c299f87 100644
+--- a/src/backends/native/meta-kms-impl-device.c
++++ b/src/backends/native/meta-kms-impl-device.c
+@@ -2149,6 +2149,29 @@ ensure_deadline_timer_armed (MetaKmsImplDevice *impl_device,
+       return FALSE;
+     }
+ 
++  /* With variable refresh rate, meta_kms_crtc_determine_deadline() only
++   * applies a target presentation time beyond its estimate of the next
++   * presentation, one refresh interval after the last vertical blank.
++   * Measured on hardware, that estimate lay beyond every target the cadence
++   * lock assigned 2 to 16 ms ahead, so every hold was posted at once. The
++   * kernel keeps a flip from cutting short the refresh in progress, so
++   * holding the update until the deadline of its slot is safe. Targets
++   * chosen by clients are left to meta_kms_crtc_determine_deadline().
++   */
++  if (target_presentation_us &&
++      target_presentation_us == crtc_frame->cadence_lock.slot_us &&
++      meta_kms_crtc_get_current_state (crtc_frame->crtc)->vrr.enabled)
++    {
++      int64_t vblank_duration_us =
++        meta_kms_crtc_get_vblank_duration_us (crtc_frame->crtc);
++
++      if (target_presentation_us - vblank_duration_us > next_deadline_us)
++        {
++          next_deadline_us = target_presentation_us - vblank_duration_us;
++          next_presentation_us = target_presentation_us;
++        }
++    }
++
+   arm_crtc_frame_deadline_timer (crtc_frame,
+                                  next_deadline_us,
+                                  next_presentation_us);
+-- 
+2.54.0 (Apple Git-157)
+
