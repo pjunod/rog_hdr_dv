@@ -95,7 +95,8 @@ Two causes remain:
 - Finding 3: `reset_frame_repeats()` unlocks through `unlock_content_cadence()`, which releases a pending synthesized target.
 - Finding 4: a non-content update merged into a pending update keeps the pending update's KMS ready time. This also applies to pending updates that are not held.
 - Finding 5: new unit cases push-out, spike and latency. far-ahead checks the exact bound, and rate-change adds lead spikes while measuring. 21/21 pass under a stub build of `meta-kms-utils.c`. Reverting the far-ahead bound, the lock cap, the slack seed or the robust lead each fails at least one case. Findings 1, 3 and 4 live in `meta-kms-impl-device.c`, which the stub build does not compile, so they have only a syntax check and review. The full Mutter build runs on the build host.
-- The version is `+vrrrepeat12`. Not yet built or measured.
+- The version is `+vrrrepeat12`.
+- **Measured (Dec 4):** all pre-registered gates passed on the single corrected attempt. Within 1 ms: 80–93% at 24/25/30/60 fps (stock 13–45%). The median latency is +2.5–4.4 ms, below v11 at every rate. The 30 fps p95 latency is 27.4 ms (stock 8.4 ms) and is not explained yet; see [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
 
 **Revision 11 (2026-12-04): adversarial-review fixes to revision 10; 0006 is new, 0007 replaces 0006, 0008 replaces 0007, and the changelog moves to 0009.**
 - **Review of v10 (independent agent, against the code).**

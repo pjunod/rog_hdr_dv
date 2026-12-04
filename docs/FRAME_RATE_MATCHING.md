@@ -592,3 +592,33 @@ All gates passed:
   - steady non-video content could still lock;
   - the review of v11 left two medium defects for revision 12: a held frame dropped when the next one is ready before its slot, and up to one interval of extra latency after locking. See the [series README](../wip/mutter-vrr-repeat/README.md);
   - Plurx and windowed playback were not re-measured.
+
+**Revision 12: fixes for the review of v11 [measured, same boot, FFmpeg +rogdv4.4, tool 62b9981; G1–G5 unchanged].** Revision 12 fixes the two medium defects of v11:
+- a new content update releases the previous update's hold before it gets its own slot, and slots lie less than one interval ahead;
+- the lock step uses a robust, capped lead, and pull-in starts from the actual slack.
+
+It also releases targets on reset, keeps the ready time when cursor-only updates merge, and adds unit cases (see the [series README](../wip/mutter-vrr-repeat/README.md)).
+
+All gates passed:
+
+| Rate | Within 1 ms, stock → v12 | Other gate |
+|---|---|---|
+| 24 fps | 13.3% → 80.3% | collision band 0.74% |
+| 25 fps | 33.7% → 87.1% | held > period + 12%: 0.08% |
+| 30 fps | 43.4% → 92.8% | held > period + 12%: 0.26% |
+| 60 fps | 45.1% → 88.2% | held > period + 12%: 0.29% |
+
+- **Client commit to arm, stock → v12, median / p95 (ms):**
+
+  | Rate | Median | p95 |
+  |---|---|---|
+  | 24 fps | 7.5 → 10.0 | 10.2 → 12.3 |
+  | 25 fps | 6.2 → 9.7 | 8.5 → 11.6 |
+  | 30 fps | 5.9 → 9.7 | 8.4 → 27.4 |
+  | 60 fps | 5.4 → 9.8 | 8.3 → 11.6 |
+
+  - Every median increase (+2.5 / +3.5 / +3.7 / +4.4 ms) is below v11's.
+  - The 30 fps p95 means more than 5% of frames are armed about one interval later than the rest, while their presentation stays even. The cause is not yet established.
+- **Start-up.** The first install attempt stopped before playback. About 2.2 s after the session started, DisplayConfig returned no connectors, and the journal recorded "Failed to create KMS output: No modes available" twice. Stock and GDM were restored. The single retry, with the same package bytes and a bounded wait, found eDP at 3.2 s. The same-boot stock session had eDP by 3.8 s, an upper bound. One occurrence; the cause is not established.
+- **Errors and pressure:** the per-case and candidate-window journals were clean. CPU pressure ("some") peaked at 1.7–2.3% for both stock and v12.
+- **Evidence limits:** one run per rate; MUTTER_DEBUG off; the impl-device fixes are compiled and measured only as part of the package, without unit tests; Plurx and windowed playback were not re-measured.
