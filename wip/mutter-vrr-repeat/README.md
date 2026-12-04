@@ -23,7 +23,7 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
 
 8. **`kms/impl-device`, synthesized targets (revision 11).** Only for targets assigned by the cadence lock: the deadline timer holds the update until its slot. This applies even when `meta_kms_crtc_determine_deadline()`'s estimate, one refresh after the last vertical blank, lies beyond the slot. Client targets keep the stock rule.
 
-9. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat1`, which sorts above the installed `+nativehdr17` and below the next registry revision. It also declares the four new test exports, because `debian/rules` runs `dpkg-gensymbols` at check level 4 and would otherwise fail, as Ubuntu108 did. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
+9. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat11`, which sorts above the installed `+nativehdr17`. It also declares the test exports in the symbols file, because `debian/rules` runs `dpkg-gensymbols` at check level 4. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
 
 ## Revision 2 (2026-12-02): repeat only colliding content
 
@@ -101,12 +101,18 @@ Two causes remain:
   8. Unit tests did not cover these paths.
 - **Fixes.**
   - Finding 1: an update off the cadence returns no slot and releases any held slot of the pending update, so both are posted as soon as possible. The deadline is measured from the last slotted update, and a far-ahead slot is limited to one interval.
-  - Finding 2: the lock now reads frame-clock dispatch times (0006), not ready times. Content whose pace varies by more than 1 ms, as games do, never locks.
+  - Finding 2: the lock now reads frame-clock dispatch times (0006), not ready times. The lock needs 8 consecutive dispatch intervals within 1 ms of one another; content whose pace varies by more, typically games, does not lock. A frame-capped game that is that steady would lock.
   - Finding 4: the deadline override moved from `meta-kms-crtc.c` (stock again) to `ensure_deadline_timer_armed()` (0008), and it applies only to the cadence lock's own slot.
   - Findings 5 and 6: an unlock clears the pending synthesized target. The lock needs the atomic path, a monotonic clock and a valid mode. An update carrying CRTC property changes unlocks and is not held.
-  - Finding 8: kms-utils unit cases cover outliers, push-out, the jitter window and unlocks, and mutation checks kill each guard.
+  - Finding 8: kms-utils unit cases cover the pure controller only (far-ahead, fast, game, late, phase, rate-change, stall, steady and stray). They do not cover push-out or the impl-device glue. The implementation agent reported mutation checks, but no receipt is kept.
 - **Left as documented limits.** Finding 3: cursor-only updates still merge and wait at most one slot's slack. Finding 7. Content steadier than 1 ms that is not video could still lock.
 - The version is `+vrrrepeat11`. No new exported symbols.
+- **Review of v11 (independent agent, against the code; open, for revision 12).** No blocking defect.
+  1. MEDIUM: a new content update may become ready while the previous one is still held, because a slot may lie up to one interval ahead. The new update then re-phases, and the merge keeps the old slot, which no longer equals `slot_us`. The update falls back to the stock deadline and is posted at once, so the held frame is never shown. Fix: release the pending synthesized hold for every new content update, and bound the lead below one interval.
+  2. MEDIUM: the lock step targets the largest lead seen while measuring, with no far-ahead cap. The pull-in window is seeded with the margin, so one slow composite during measurement can add up to one interval of latency for about 144 updates.
+  3. LOW: `reset_frame_repeats()` resets the lock without releasing a pending synthesized target.
+  4. LOW: a cursor-only update merged during a hold clears the held frame's KMS ready time.
+  5. LOW: the unit tests miss push-out, a lead spike during measurement, and the impl-device glue.
 - **Measured (Dec 4):** all pre-registered gates passed. Within 1 ms: 83–93% at 24/25/30/60 fps (stock 12–45%), for +2.6–4.5 ms median latency; see [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
 
 **Revision 10 (2026-12-04): 0007 makes the deadline honour 0006's targets; the changelog moves to 0008.**

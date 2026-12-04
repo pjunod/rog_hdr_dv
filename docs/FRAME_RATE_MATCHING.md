@@ -565,7 +565,7 @@ Measured holds for dmabuf fullscreen (Dec 4; stock from the same boot):
 - there was no atomic or monotonic-clock gate.
 
 Revision 11 fixes them:
-- the lock reads frame-clock dispatch times, i.e. the client's commit pace, and locks only when they stay within 1 ms;
+- the lock reads frame-clock dispatch times and locks only when 8 consecutive intervals stay within 1 ms. [inferred] Dispatch follows the client's commits, which were even to about ±0.3 ms. Dispatch can wait for the previous presentation, though, and a hold delays that presentation;
 - outliers are posted at once and release any held slot;
 - the deadline override applies only to the lock's own slots, and `meta_kms_crtc_determine_deadline()` is stock again;
 - unlocks clear synthesized targets;
@@ -582,7 +582,7 @@ All gates passed:
 
 - **Errors:** the per-rate and candidate-window journals were clean. Stock packages and GDM were restored, and the seat was relocked.
 - **The hold engages.** At 30 fps the previous i915 fence led the atomic ioctl by at least 0.5 ms for 1530 of 1534 frames (stock 18 of 1530), with a median lead of 4.65 ms (stock 0.09).
-- **Cost:** the median client-commit-to-arm latency rose by 2.6 / 3.7 / 4.3 / 4.5 ms at 24 / 25 / 30 / 60 fps, against 0.6–2.7 ms for v10. [inferred, not separately measured] Slots are now phased from the client's commit times, so the grid likely sits behind the slowest composite in the window. That would be the latency the lock trades for an even cadence, and it is bounded by about one render-time spread plus the margins.
+- **Cost:** the median client-commit-to-arm latency rose by 2.6 / 3.7 / 4.3 / 4.5 ms at 24 / 25 / 30 / 60 fps, against 0.6–2.7 ms for v10. [inferred, not separately measured] Slots are now phased from the client's commit times, so the grid likely sits behind the slowest composite in the window. That would be the latency the lock trades for an even cadence. The review of v11 found that the first locked slot can add up to one interval more (revision 12).
 - **CPU pressure:** the peak "some" values were 2.2–2.7% on both stock and v11. The 25% seen during v10 did not recur.
 - **Evidence limits:**
   - one run per rate on one boot;
@@ -590,4 +590,5 @@ All gates passed:
   - cursor-only updates merged into a held update still wait up to that slot's slack;
   - pull-in can move a slot closer to a pending repeat;
   - steady non-video content could still lock;
+  - the review of v11 left two medium defects for revision 12: a held frame dropped when the next one is ready before its slot, and up to one interval of extra latency after locking. See the [series README](../wip/mutter-vrr-repeat/README.md);
   - Plurx and windowed playback were not re-measured.
