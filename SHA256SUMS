@@ -394,3 +394,5 @@ c58a2402ca732269cb06bbcded5ac2a21cb961ebda9867da27c4e6183c380a05  patches/ubuntu
 91a3ba02059ff21d4759cc66b57305ad1aa6b4bf9f6370570801e4f7f3f3c512  patches/ubuntu-gst-plugins-bad-rpu/0021-subtitle-renderers-ask-downstream-with-the-overlay-c.patch
 f36eaeae1b95e3f959f56439be8348dcbd496175264d80d9cd302f7887ef2c8e  patches/ubuntu-gst-plugins-bad-rpu/0022-Version-the-filtered-subtitle-renderer-overlay-query.patch
 8021816cbf55c2786adb1bfccf90d70d3cab35eb234f6f536670a6f70094bf4c  patches/ubuntu-gst-plugins-bad-rpu/0023-correct-DTS-core-surround-labels-in-dtsdec.patch
+2b07b14bbfbe222a82fc2d637d47c2ba8763509ed3b107b67d5c05e6c018ede9  patches/ubuntu-ffmpeg-system-dv/0018-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch
+9d1d233f7dd59562526dd96af0d85d418e0e23b01d186704cceceebb243ff047  patches/ubuntu-ffmpeg-system-dv/0019-publish-no-strict-metadata-for-a-picture-without-its-RPU.patch

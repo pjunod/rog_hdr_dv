@@ -1,0 +1,1399 @@
+Description: map Dolby Vision pictures to the witnessed destination; re-map still pictures
+ The RDD and content side of the HDR slice (ROG HDR
+ docs/FIREFOX_DOLBY_VISION.md, sections 5.4, 6.3 and 7).
+ .
+ Map. Each picture is mapped to its stream's entry in DolbyVisionTargets.
+ DISPLAY_PQ passes the window's target with ROG_DOVI_TARGET_VALID, COMPOSED
+ and RENDER_READY and the PQ declaration 203/10000 cd/m2, allocates
+ DRM_FORMAT_ABGR2101010 with the parent's ABGR2101010 modifiers, and tags the
+ surface DisplayPQ with the target generation; otherwise the picture goes to
+ the SDR destination in ABGR8888 as before (bootstrap). DISPLAY_PQ is used
+ only when RDD has ABGR2101010 modifiers and the picture has a retained
+ input (so it can always be mapped again); when the core produces no
+ DISPLAY_PQ picture for a target generation, the same picture maps to SDR
+ in the same call and that generation stays SDR. A mapper registers its
+ stream for its own lifetime, which outlasts the decoder while its pictures
+ are alive; stream ids carry a random per-RDD-process high half. Core calls
+ are serialised by a mapper mutex.
+ .
+ Re-map. A mapped image keeps its retained input (a DMABuf picture's
+ description over duplicated plane fds, or a software picture's description
+ over its source image's 4:2:0 planes) besides its source image and record.
+ When the witness changes a stream's destination, the RemoteMediaManagerParent
+ holding its pictures sends the new child message
+ PRemoteMediaManager::DolbyVisionTargetChanged. Content's VideoSink, for a
+ Dolby Vision stream, asks for its still frame with RemapDolbyVision(sd)
+ whenever no newer frame will replace it (on that notice, pause, stop, end,
+ redraw after a seek, the end of the video queue, and from the render loop
+ once a deferred request's frame is the last one shown). RDD answers
+ nothing when the picture is current or not a mapped picture; otherwise it
+ maps the retained input again on a background thread (inline if that
+ cannot be dispatched, so a reply is always sent) and hands the new picture
+ out as a decoded one. VideoSink puts it in the frame's place and
+ renders it to both containers through SetCurrentFrames: a new texture, image
+ and display item, scheduled normally.
+Author: ROG HDR contributors <rog-hdr@invalid>
+Forwarded: not-needed
+--- a/dom/media/ipc/PRemoteMediaManager.ipdl
++++ b/dom/media/ipc/PRemoteMediaManager.ipdl
+@@ -24,9 +24,20 @@ using mozilla::CreateDecoderParams::OptionSet from "PlatformDecoderModule.h";
+ using mozilla::DecoderDoctorDiagnostics from "DecoderDoctorDiagnostics.h";
+ using mozilla::TrackingId from "PerformanceRecorder.h";
+ using mozilla::EncoderConfig from "EncoderConfig.h";
++using mozilla::gfx::IntSize from "mozilla/gfx/Point.h";
++using mozilla::gfx::ColorDepth from "mozilla/gfx/Types.h";
+ 
+ namespace mozilla {
+ 
++// A Dolby Vision picture mapped again for its stream's current destination:
++// a new image held by the RemoteMediaManagerParent like a decoded one.
++struct DolbyVisionRemapResult
++{
++  SurfaceDescriptorGPUVideo sd;
++  IntSize size;
++  ColorDepth colorDepth;
++};
++
+ struct VideoDecoderInfoIPDL
+ {
+   VideoInfo videoInfo;
+@@ -72,6 +83,18 @@ parent:
+   async DeallocateSurfaceDescriptorGPUVideo(SurfaceDescriptorGPUVideo sd);
+ 
+   async OnSetCurrent(SurfaceDescriptorGPUVideo sd);
++
++  // Maps the Dolby Vision picture sd names again when its destination or
++  // target generation is no longer its stream's current one. Nothing when it
++  // is current, is not a mapped Dolby Vision picture, or cannot be mapped.
++  async RemapDolbyVision(SurfaceDescriptorGPUVideo sd)
++      returns (DolbyVisionRemapResult? result);
++
++child:
++  // The destination or target of a Dolby Vision stream whose pictures this
++  // content process holds has changed: a still picture should be mapped
++  // again (RemapDolbyVision).
++  async DolbyVisionTargetChanged();
+ };
+ 
+ } // namespace mozilla
+--- a/dom/media/ipc/RDDParent.cpp
++++ b/dom/media/ipc/RDDParent.cpp
+@@ -215,7 +215,11 @@ mozilla::ipc::IPCResult RDDParent::RecvDolbyVisionWitness(
+     target.mMaxNits = aTarget[9];
+     target.mReferenceNits = aTarget[10];
+   }
+-  DolbyVisionTargets::Set(aStreamId, target);
++  if (DolbyVisionTargets::Set(aStreamId, target)) {
++    // A still picture of the stream is mapped again on the content
++    // process's request (RemapDolbyVision).
++    RemoteMediaManagerParent::NotifyDolbyVisionTargetChanged(aStreamId);
++  }
+ #endif
+   return IPC_OK();
+ }
+--- a/dom/media/ipc/RemoteMediaManagerChild.cpp
++++ b/dom/media/ipc/RemoteMediaManagerChild.cpp
+@@ -3,6 +3,8 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ #include "RemoteMediaManagerChild.h"
+ 
++#include <map>
++
+ #include "EMEDecoderModule.h"
+ #include "ErrorList.h"
+ #include "MP4Decoder.h"
+@@ -20,6 +22,7 @@
+ #include "mozilla/MozPromise.h"
+ #include "mozilla/RemoteDecodeUtils.h"
+ #include "mozilla/StaticPrefs_media.h"
++#include "mozilla/StaticMutex.h"
+ #include "mozilla/StaticPtr.h"
+ #include "mozilla/SyncRunnable.h"
+ #include "mozilla/dom/ContentChild.h"  // for launching RDD w/ ContentChild
+@@ -1331,6 +1334,87 @@ void RemoteMediaManagerChild::HandleFatalError(const char* aMsg) {
+   dom::ContentChild::FatalErrorIfNotUsingGPUProcess(aMsg, OtherChildID());
+ }
+ 
++namespace {
++
++// Dolby Vision destination listeners (VideoSinks), by id.
++StaticMutex sDolbyVisionListenersMutex MOZ_UNANNOTATED;
++uint64_t sNextDolbyVisionListener = 0;
++
++std::map<uint64_t, std::function<void()>>& DolbyVisionTargetListeners() {
++  static std::map<uint64_t, std::function<void()>> sListeners;
++  return sListeners;
++}
++
++}  // namespace
++
++/* static */
++uint64_t RemoteMediaManagerChild::AddDolbyVisionTargetListener(
++    std::function<void()>&& aListener) {
++  StaticMutexAutoLock lock(sDolbyVisionListenersMutex);
++  const uint64_t id = ++sNextDolbyVisionListener;
++  DolbyVisionTargetListeners().emplace(id, std::move(aListener));
++  return id;
++}
++
++/* static */
++void RemoteMediaManagerChild::RemoveDolbyVisionTargetListener(uint64_t aId) {
++  StaticMutexAutoLock lock(sDolbyVisionListenersMutex);
++  DolbyVisionTargetListeners().erase(aId);
++}
++
++mozilla::ipc::IPCResult
++RemoteMediaManagerChild::RecvDolbyVisionTargetChanged() {
++  AutoTArray<std::function<void()>, 4> listeners;
++  {
++    StaticMutexAutoLock lock(sDolbyVisionListenersMutex);
++    for (const auto& [id, listener] : DolbyVisionTargetListeners()) {
++      listeners.AppendElement(listener);
++    }
++  }
++  for (const auto& listener : listeners) {
++    listener();
++  }
++  return IPC_OK();
++}
++
++/* static */
++RefPtr<RemoteMediaManagerChild::DolbyVisionRemapPromise>
++RemoteMediaManagerChild::RemapDolbyVision(
++    const SurfaceDescriptorGPUVideo& aSD) {
++  nsCOMPtr<nsISerialEventTarget> managerThread = GetManagerThread();
++  if (!managerThread) {
++    return DolbyVisionRemapPromise::CreateAndResolve(nullptr, __func__);
++  }
++  return InvokeAsync(
++      managerThread, __func__,
++      [sd = aSD, managerThread]() -> RefPtr<DolbyVisionRemapPromise> {
++        RefPtr<RemoteMediaManagerChild> manager =
++            GetSingleton(RemoteMediaIn::RddProcess);
++        if (!manager || !manager->CanSend()) {
++          return DolbyVisionRemapPromise::CreateAndResolve(nullptr, __func__);
++        }
++        return manager->SendRemapDolbyVision(sd)->Then(
++            managerThread, __func__,
++            [manager](const Maybe<DolbyVisionRemapResult>& aResult) {
++              RefPtr<Image> image;
++              if (aResult) {
++                // The colour fields a decoded DMABuf picture is handed out
++                // with (RemoteVideoDecoderParent::ProcessDecodedData).
++                image = manager->TransferToImage(
++                    aResult->sd(), aResult->size(), aResult->colorDepth(),
++                    gfx::YUVColorSpace::Default, gfx::ColorSpace2::UNKNOWN,
++                    gfx::TransferFunction::BT709, gfx::ColorRange::LIMITED);
++              }
++              return DolbyVisionRemapPromise::CreateAndResolve(image,
++                                                               __func__);
++            },
++            [](const mozilla::ipc::ResponseRejectReason& aReason) {
++              return DolbyVisionRemapPromise::CreateAndResolve(nullptr,
++                                                               __func__);
++            });
++      });
++}
++
+ void RemoteMediaManagerChild::ActorDestroy(ActorDestroyReason aWhy) {
+   // A stale actor that has already been replaced must not reject the wait
+   // for its successor.
+--- a/dom/media/ipc/RemoteMediaManagerChild.h
++++ b/dom/media/ipc/RemoteMediaManagerChild.h
+@@ -116,6 +116,20 @@ class RemoteMediaManagerChild final
+ 
+   void OnSetCurrent(const SurfaceDescriptorGPUVideo& aSD) override;
+ 
++  // Any thread. Asks RDD to map the Dolby Vision picture aSD names again for
++  // its stream's current destination. Resolves with the new image, or null
++  // when the picture is current, is not a mapped picture or cannot be mapped.
++  using DolbyVisionRemapPromise =
++      MozPromise<RefPtr<layers::Image>, bool, /* IsExclusive */ true>;
++  static RefPtr<DolbyVisionRemapPromise> RemapDolbyVision(
++      const SurfaceDescriptorGPUVideo& aSD);
++  // Any thread. aListener runs on the manager thread whenever RDD reports
++  // that a Dolby Vision stream whose pictures this process holds changed
++  // destination. Returns an id for RemoveDolbyVisionTargetListener().
++  static uint64_t AddDolbyVisionTargetListener(
++      std::function<void()>&& aListener);
++  static void RemoveDolbyVisionTargetListener(uint64_t aId);
++
+   bool AllocShmem(size_t aSize, mozilla::ipc::Shmem* aShmem) override {
+     return PRemoteMediaManagerChild::AllocShmem(aSize, aShmem);
+   }
+@@ -172,6 +186,8 @@ class RemoteMediaManagerChild final
+   void HandleFatalError(const char* aMsg) override;
+   void ActorDestroy(ActorDestroyReason aWhy) override;
+ 
++  mozilla::ipc::IPCResult RecvDolbyVisionTargetChanged();
++
+  private:
+   explicit RemoteMediaManagerChild(RemoteMediaIn aLocation);
+   ~RemoteMediaManagerChild() = default;
+--- a/dom/media/ipc/RemoteMediaManagerParent.cpp
++++ b/dom/media/ipc/RemoteMediaManagerParent.cpp
+@@ -26,6 +26,10 @@
+ #include "mozilla/layers/VideoBridgeParent.h"
+ #include "nsIObserverService.h"
+ 
++#ifdef MOZ_WIDGET_GTK
++#  include "mozilla/DolbyVisionTargets.h"
++#endif
++
+ #ifdef MOZ_WMF_MEDIA_ENGINE
+ #  include "MFMediaEngineParent.h"
+ #endif
+@@ -49,6 +53,13 @@ using namespace gfx;
+ 
+ StaticRefPtr<TaskQueue> sRemoteMediaManagerParentThread;
+ 
++// The bound managers; manager thread only. They are told when a Dolby
++// Vision stream whose pictures they hold changes destination.
++static nsTArray<RemoteMediaManagerParent*>& BoundRemoteMediaManagers() {
++  static nsTArray<RemoteMediaManagerParent*> sManagers;
++  return sManagers;
++}
++
+ void RemoteMediaManagerParent::StoreImage(const SurfaceDescriptorGPUVideo& aSD,
+                                           Image* aImage,
+                                           TextureClient* aTexture) {
+@@ -58,6 +69,43 @@ void RemoteMediaManagerParent::StoreImage(const SurfaceDescriptorGPUVideo& aSD,
+       aTexture;
+ }
+ 
++void RemoteMediaManagerParent::NoteDolbyVisionImage(
++    const SurfaceDescriptorGPUVideo& aSD, Image* aImage,
++    KnowsCompositor* aKnowsCompositor) {
++  MOZ_ASSERT(OnManagerThread());
++#ifdef MOZ_WIDGET_GTK
++  const uint64_t streamId = DolbyVisionMappedStreamId(aImage);
++  if (!streamId || !aKnowsCompositor) {
++    return;
++  }
++  mDolbyVisionImages[static_cast<SurfaceDescriptorRemoteDecoder>(aSD)
++                         .handle()] = {streamId, aKnowsCompositor};
++#endif
++}
++
++/* static */
++void RemoteMediaManagerParent::NotifyDolbyVisionTargetChanged(
++    uint64_t aStreamId) {
++  RefPtr<TaskQueue> thread = sRemoteMediaManagerParentThread.get();
++  if (!thread) {
++    return;
++  }
++  (void)thread->Dispatch(NS_NewRunnableFunction(
++      "RemoteMediaManagerParent::NotifyDolbyVisionTargetChanged",
++      [aStreamId]() {
++        for (RemoteMediaManagerParent* manager : BoundRemoteMediaManagers()) {
++          for (const auto& [handle, image] : manager->mDolbyVisionImages) {
++            if (image.mStreamId == aStreamId) {
++              if (manager->CanSend()) {
++                (void)manager->SendDolbyVisionTargetChanged();
++              }
++              break;
++            }
++          }
++        }
++      }));
++}
++
+ class RemoteDecoderManagerThreadShutdownObserver : public nsIObserver {
+   virtual ~RemoteDecoderManagerThreadShutdownObserver() = default;
+ 
+@@ -219,6 +267,7 @@ void RemoteMediaManagerParent::ActorDestroy(
+     mozilla::ipc::IProtocol::ActorDestroyReason aWhy) {
+   LAYERTREE_LOG("Remote media manager for content {} destroyed, reason {}",
+                 mContentId, fmt::enums::format_as(aWhy));
++  BoundRemoteMediaManagers().RemoveElement(this);
+   mThread = nullptr;
+ }
+ 
+@@ -295,6 +344,7 @@ void RemoteMediaManagerParent::Open(
+     // We can't recover from this.
+     MOZ_CRASH("Failed to bind RemoteMediaManagerParent to endpoint");
+   }
++  BoundRemoteMediaManagers().AppendElement(this);
+   LAYERTREE_LOG("Remote media manager bound, content {}", mContentId);
+ }
+ 
+@@ -337,6 +387,7 @@ RemoteMediaManagerParent::RecvDeallocateSurfaceDescriptorGPUVideo(
+   const SurfaceDescriptorRemoteDecoder& sd = aSD;
+   mImageMap.erase(sd.handle());
+   mTextureMap.erase(sd.handle());
++  mDolbyVisionImages.erase(sd.handle());
+   return IPC_OK();
+ }
+ 
+@@ -353,6 +404,83 @@ mozilla::ipc::IPCResult RemoteMediaManagerParent::RecvOnSetCurrent(
+   return IPC_OK();
+ }
+ 
++mozilla::ipc::IPCResult RemoteMediaManagerParent::RecvRemapDolbyVision(
++    const SurfaceDescriptorGPUVideo& aSD,
++    RemapDolbyVisionResolver&& aResolver) {
++  MOZ_ASSERT(OnManagerThread());
++#ifdef MOZ_WIDGET_GTK
++  const SurfaceDescriptorRemoteDecoder& sd = aSD;
++  const auto image = mImageMap.find(sd.handle());
++  const auto dovi = mDolbyVisionImages.find(sd.handle());
++  if (image == mImageMap.end() || !image->second ||
++      dovi == mDolbyVisionImages.end()) {
++    aResolver(Nothing());
++    return IPC_OK();
++  }
++  // Mapping takes milliseconds; it runs off the manager thread, which
++  // carries every decoder's IPC, and the reply comes back here. Every
++  // reference moves back with the reply, so none is released on the
++  // background thread. If the background task cannot be dispatched, it runs
++  // here; the reply is always sent.
++  RefPtr<TaskQueue> thread = sRemoteMediaManagerParentThread.get();
++  RefPtr<Runnable> task = NS_NewRunnableFunction(
++      "RemoteMediaManagerParent::RemapDolbyVision",
++      [self = RefPtr{this}, source = image->second,
++       knowsCompositor = dovi->second.mKnowsCompositor, thread,
++       resolver = std::move(aResolver)]() mutable {
++        RefPtr<Image> mapped = DolbyVisionRemapImage(source);
++        auto reply = [self = std::move(self), source = std::move(source),
++                      mapped = std::move(mapped),
++                      knowsCompositor = std::move(knowsCompositor),
++                      resolver = std::move(resolver)]() {
++          self->ResolveDolbyVisionRemap(mapped, knowsCompositor, resolver);
++        };
++        if (thread->IsOnCurrentThread()) {
++          reply();
++          return;
++        }
++        (void)thread->Dispatch(NS_NewRunnableFunction(
++            "RemoteMediaManagerParent::ResolveDolbyVisionRemap",
++            std::move(reply)));
++      });
++  if (NS_FAILED(NS_DispatchBackgroundTask(do_AddRef(task),
++                                          NS_DISPATCH_EVENT_MAY_BLOCK))) {
++    (void)task->Run();
++  }
++#else
++  aResolver(Nothing());
++#endif
++  return IPC_OK();
++}
++
++void RemoteMediaManagerParent::ResolveDolbyVisionRemap(
++    Image* aMapped, KnowsCompositor* aKnowsCompositor,
++    const RemapDolbyVisionResolver& aResolver) {
++  MOZ_ASSERT(OnManagerThread());
++  if (!aMapped || !CanSend() || !aKnowsCompositor->GetTextureForwarder()) {
++    aResolver(Nothing());
++    return;
++  }
++  // As RemoteVideoDecoderParent::ProcessDecodedData() hands out a decoded
++  // picture.
++  RefPtr<TextureClient> texture = aMapped->GetTextureClient(aKnowsCompositor);
++  if (!texture) {
++    aResolver(Nothing());
++    return;
++  }
++  if (!texture->IsAddedToCompositableClient()) {
++    texture->InitIPDLActor(aKnowsCompositor, mContentId);
++    texture->SetAddedToCompositableClient();
++  }
++  SurfaceDescriptorRemoteDecoder remoteSD;
++  texture->GetSurfaceDescriptorRemoteDecoder(&remoteSD);
++  const SurfaceDescriptorGPUVideo sd(remoteSD);
++  StoreImage(sd, aMapped, texture);
++  NoteDolbyVisionImage(sd, aMapped, aKnowsCompositor);
++  aResolver(Some(
++      DolbyVisionRemapResult(sd, texture->GetSize(), aMapped->GetColorDepth())));
++}
++
+ already_AddRefed<Image> RemoteMediaManagerParent::TransferToImage(
+     const SurfaceDescriptorGPUVideo& aSD, const IntSize& aSize,
+     const ColorDepth& aColorDepth, YUVColorSpace aYUVColorSpace,
+--- a/dom/media/ipc/RemoteMediaManagerParent.h
++++ b/dom/media/ipc/RemoteMediaManagerParent.h
+@@ -12,6 +12,9 @@
+ namespace mozilla {
+ 
+ class PDMFactory;
++namespace layers {
++class KnowsCompositor;
++}  // namespace layers
+ class PMFCDMParent;
+ class PMFMediaEngineParent;
+ 
+@@ -33,6 +36,16 @@ class RemoteMediaManagerParent final : public PRemoteMediaManagerParent,
+   // when DeallocateSurfaceDescriptor is called.
+   void StoreImage(const SurfaceDescriptorGPUVideo& aSD, layers::Image* aImage,
+                   layers::TextureClient* aTexture);
++  // Must be called on manager thread, after StoreImage(). Records a stored
++  // Dolby Vision mapped picture (nothing for any other image): its stream,
++  // for DolbyVisionTargetChanged, and the compositor its texture was made
++  // for, which a re-mapped picture of it uses too.
++  void NoteDolbyVisionImage(const SurfaceDescriptorGPUVideo& aSD,
++                            layers::Image* aImage,
++                            layers::KnowsCompositor* aKnowsCompositor);
++  // Any thread. Tells each content process holding pictures of aStreamId
++  // that the stream's destination changed.
++  static void NotifyDolbyVisionTargetChanged(uint64_t aStreamId);
+ 
+   // IGPUVideoSurfaceManager methods
+   already_AddRefed<gfx::SourceSurface> Readback(
+@@ -88,6 +101,9 @@ class RemoteMediaManagerParent final : public PRemoteMediaManagerParent,
+       const SurfaceDescriptorGPUVideo& aSD);
+   mozilla::ipc::IPCResult RecvOnSetCurrent(
+       const SurfaceDescriptorGPUVideo& aSD);
++  mozilla::ipc::IPCResult RecvRemapDolbyVision(
++      const SurfaceDescriptorGPUVideo& aSD,
++      RemapDolbyVisionResolver&& aResolver);
+ 
+   void ActorDestroy(mozilla::ipc::IProtocol::ActorDestroyReason) override;
+ 
+@@ -100,6 +116,16 @@ class RemoteMediaManagerParent final : public PRemoteMediaManagerParent,
+ 
+   std::map<uint64_t, RefPtr<layers::Image>> mImageMap;
+   std::map<uint64_t, RefPtr<layers::TextureClient>> mTextureMap;
++  // Stored Dolby Vision mapped pictures, by handle (NoteDolbyVisionImage).
++  struct DolbyVisionImage {
++    uint64_t mStreamId = 0;
++    RefPtr<layers::KnowsCompositor> mKnowsCompositor;
++  };
++  std::map<uint64_t, DolbyVisionImage> mDolbyVisionImages;
++  // Hands a re-mapped picture to the content process like a decoded one.
++  void ResolveDolbyVisionRemap(layers::Image* aMapped,
++                               layers::KnowsCompositor* aKnowsCompositor,
++                               const RemapDolbyVisionResolver& aResolver);
+ 
+   nsCOMPtr<nsISerialEventTarget> mThread;
+   RefPtr<PDMFactory> mPDMFactory;
+--- a/dom/media/ipc/RemoteVideoDecoder.cpp
++++ b/dom/media/ipc/RemoteVideoDecoder.cpp
+@@ -434,6 +434,9 @@ MediaResult RemoteVideoDecoderParent::ProcessDecodedData(
+       MOZ_ASSERT(sd.type() != SurfaceDescriptor::TSurfaceDescriptorBuffer);
+       mParent->StoreImage(static_cast<const SurfaceDescriptorGPUVideo&>(sd),
+                           video->mImage, texture);
++      mParent->NoteDolbyVisionImage(
++          static_cast<const SurfaceDescriptorGPUVideo&>(sd), video->mImage,
++          mKnowsCompositor);
+     }
+ 
+     RemoteImageHolder imageHolder(
+--- a/dom/media/mediasink/VideoSink.cpp
++++ b/dom/media/mediasink/VideoSink.cpp
+@@ -12,6 +12,9 @@
+ 
+ #include "VideoSink.h"
+ 
++#include "GPUVideoImage.h"
++#include "mozilla/RemoteMediaManagerChild.h"
++
+ #include "AudioDeviceInfo.h"
+ #include "MediaQueue.h"
+ #include "VideoUtils.h"
+@@ -213,6 +216,7 @@ void VideoSink::SetPlaying(bool aPlaying, StopReason aReason) {
+       RenderVideoFrames(Span(&currentFrame, 1), clockTime.ToMicroseconds(),
+                         nowTime);
+     }
++    MaybeRemapDolbyVision();
+     if (mContainer) {
+       mContainer->ClearCachedResources();
+     }
+@@ -242,6 +246,17 @@ nsresult VideoSink::Start(const media::TimeUnit& aStartTime,
+ 
+   mHasVideo = aInfo.HasVideo();
+ 
++  mDolbyVision = mHasVideo && aInfo.mVideo.mDolbyVisionConfig.isSome();
++  if (mDolbyVision && !mDolbyVisionListener) {
++    mDolbyVisionListener =
++        RemoteMediaManagerChild::AddDolbyVisionTargetListener(
++            [self = RefPtr{this}, thread = mOwnerThread]() {
++              (void)thread->Dispatch(NS_NewRunnableFunction(
++                  "VideoSink::DolbyVisionTargetChanged",
++                  [self]() { self->MaybeRemapDolbyVision(); }));
++            });
++  }
++
+   if (mHasVideo) {
+     mEndPromise = mEndPromiseHolder.Ensure(__func__);
+ 
+@@ -297,6 +312,9 @@ void VideoSink::Stop(StopReason aReason) {
+   mVideoFrameEndTime = media::TimeUnit::Zero();
+ 
+   EnsureHighResTimersOnOnlyIfPlaying();
++
++  // The last frame stays shown (ended, or stopped for a seek).
++  MaybeRemapDolbyVision();
+ }
+ 
+ bool VideoSink::IsStarted() const {
+@@ -316,9 +334,75 @@ void VideoSink::Shutdown() {
+   MOZ_ASSERT(!mAudioSink->IsStarted(), "must be called after playback stops.");
+   VSINK_LOG("[{}]", __func__);
+ 
++  if (mDolbyVisionListener) {
++    RemoteMediaManagerChild::RemoveDolbyVisionTargetListener(
++        mDolbyVisionListener);
++    mDolbyVisionListener = 0;
++  }
++  mDolbyVisionRemap.DisconnectIfExists();
++  mDolbyVisionStill = nullptr;
++
+   mAudioSink->Shutdown();
+ }
+ 
++bool VideoSink::DolbyVisionStillWillBeReplaced() {
++  AssertOwnerThread();
++  if (!IsStarted() || !IsPlaying()) {
++    return false;
++  }
++  RefPtr<VideoData> newest = VideoQueue().PeekBack();
++  if (newest && newest->mTime > mDolbyVisionStill->mTime) {
++    return true;
++  }
++  TimeStamp now;
++  return mAudioSink->GetPosition(&now) < mDolbyVisionStill->mTime;
++}
++
++void VideoSink::MaybeRemapDolbyVision() {
++  AssertOwnerThread();
++  if (!mDolbyVision || !mDolbyVisionStill || mBlankImage) {
++    return;
++  }
++  // The frames that follow are mapped for the new destination; a frame that
++  // stays on screen is mapped again. Asked again once it is the last one.
++  if (DolbyVisionStillWillBeReplaced()) {
++    mDolbyVisionRemapPending = true;
++    return;
++  }
++  mDolbyVisionRemapPending = false;
++  layers::Image* still = mDolbyVisionStill->mImage;
++  layers::GPUVideoImage* image = still ? still->AsGPUVideoImage() : nullptr;
++  if (!image) {
++    return;
++  }
++  mDolbyVisionRemap.DisconnectIfExists();
++  RefPtr<VideoSink> self = this;
++  RefPtr<VideoData> frame = mDolbyVisionStill;
++  RemoteMediaManagerChild::RemapDolbyVision(image->SD())
++      ->Then(
++          mOwnerThread, __func__,
++          [self, frame](RefPtr<layers::Image>&& aImage) {
++            self->mDolbyVisionRemap.Complete();
++            // No image: the frame is current, is not a mapped picture, or
++            // could not be mapped again; the shown image stays.
++            if (!aImage || self->mDolbyVisionStill != frame ||
++                self->mBlankImage || self->DolbyVisionStillWillBeReplaced()) {
++              return;
++            }
++            // The same frame, mapped for the stream's current destination,
++            // replaces the shown one in both containers, shown now.
++            frame->mImage = std::move(aImage);
++            TimeStamp now = TimeStamp::Now();
++            int64_t clock = frame->mTime.ToMicroseconds();
++            if (self->IsStarted() && self->IsPlaying()) {
++              clock = self->mAudioSink->GetPosition(&now).ToMicroseconds();
++            }
++            self->RenderVideoFrames(Span(&frame, 1), clock, now);
++          },
++          [self](bool) { self->mDolbyVisionRemap.Complete(); })
++      ->Track(mDolbyVisionRemap);
++}
++
+ void VideoSink::OnVideoQueuePushed(const RefPtr<VideoData>& aSample) {
+   AssertOwnerThread();
+   // Listen to push event, VideoSink should try rendering ASAP if first frame
+@@ -333,6 +417,8 @@ void VideoSink::OnVideoQueuePushed(const RefPtr<VideoData>& aSample) {
+ 
+ void VideoSink::OnVideoQueueFinished() {
+   AssertOwnerThread();
++  // The video track has ended; its last frame stays shown.
++  MaybeRemapDolbyVision();
+   // Run render loop if the end promise is not resolved yet.
+   if (!mUpdateScheduler.IsScheduled() && mAudioSink->IsPlaying() &&
+       !mEndPromiseHolder.IsEmpty()) {
+@@ -364,6 +450,10 @@ void VideoSink::Redraw(const VideoInfo& aInfo) {
+                                            media::TimeUnit::Invalid(),
+                                            video->mTime);
+     }
++    if (mDolbyVision) {
++      mDolbyVisionStill = video;
++      MaybeRemapDolbyVision();
++    }
+     return;
+   }
+ 
+@@ -509,6 +599,10 @@ void VideoSink::RenderVideoFrames(Span<const RefPtr<VideoData>> aFrames,
+     if (mSecondaryContainer) {
+       mSecondaryContainer->SetCurrentFrames(aFrames[0]->mDisplay, images);
+     }
++    if (mDolbyVision) {
++      // Shown once the clock has passed the earlier ones.
++      mDolbyVisionStill = aFrames[aFrames.Length() - 1];
++    }
+   }
+ }
+ 
+@@ -636,6 +730,10 @@ void VideoSink::UpdateRenderedVideoFrames() {
+ 
+   MaybeResolveEndPromise();
+ 
++  if (mDolbyVisionRemapPending) {
++    MaybeRemapDolbyVision();
++  }
++
+   // Get the timestamp of the next frame. Schedule the next update at
+   // the start time of the next frame. If we don't have a next frame,
+   // we will run render loops again upon incoming frames.
+--- a/dom/media/mediasink/VideoSink.h
++++ b/dom/media/mediasink/VideoSink.h
+@@ -108,6 +108,16 @@ class VideoSink : public MediaSink {
+ 
+   void MaybeResolveEndPromise();
+ 
++  // Dolby Vision (ROG HDR docs/FIREFOX_DOLBY_VISION.md, section 7): asks RDD
++  // to map the still frame again when its stream's destination changed and
++  // no newer frame is coming (paused, stopped, ended, after a seek, a video
++  // track that ended before the audio, a stalled decode), and shows the
++  // result in its place. RDD answers nothing when the frame is current.
++  void MaybeRemapDolbyVision();
++  // Whether a newer frame will replace the still frame: playing, with a newer
++  // frame queued or the still frame not yet due.
++  bool DolbyVisionStillWillBeReplaced();
++
+   void AssertOwnerThread() const {
+     MOZ_ASSERT(mOwnerThread->IsCurrentThreadIn());
+   }
+@@ -166,6 +176,18 @@ class VideoSink : public MediaSink {
+ 
+   RefPtr<layers::Image> mBlankImage;
+   bool InitializeBlankImage();
++
++  // A Dolby Vision stream is playing (VideoInfo::mDolbyVisionConfig).
++  bool mDolbyVision = false;
++  // RemoteMediaManagerChild's destination-change listener for this sink.
++  uint64_t mDolbyVisionListener = 0;
++  // The frame that stays shown when no newer frame is rendered.
++  RefPtr<VideoData> mDolbyVisionStill;
++  // A re-map waits for the still frame to be the last one shown.
++  bool mDolbyVisionRemapPending = false;
++  MozPromiseRequestHolder<
++      MozPromise<RefPtr<layers::Image>, bool, /* IsExclusive */ true>>
++      mDolbyVisionRemap;
+ };
+ 
+ }  // namespace mozilla
+--- a/dom/media/platforms/ffmpeg/DolbyVisionMapper.cpp
++++ b/dom/media/platforms/ffmpeg/DolbyVisionMapper.cpp
+@@ -5,6 +5,7 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "DolbyVisionMapper.h"
++#include "DolbyVisionTargets.h"
+ 
+ #include <dlfcn.h>
+ #include <errno.h>
+@@ -17,6 +18,8 @@
+ 
+ #include "FFmpegLog.h"
+ #include "mozilla/Atomics.h"
++#include "mozilla/Maybe.h"
++#include "mozilla/RandomNum.h"
+ #include "mozilla/Span.h"
+ #include "mozilla/UniquePtrExtensions.h"
+ #include "mozilla/gfx/FileHandleWrapper.h"
+@@ -112,9 +115,10 @@ int DolbyVisionCoreLogLevel() {
+ // device lives for the process lifetime, and unloading libraries that brought
+ // in GPU drivers can release an EGL context current on the calling thread
+ // (the WebKit failure, docs/WEBKIT_NATIVE_HDR.md). rog_dovi_map_profiles()
+-// runs here once, from the first Dolby Vision decoder's Init(), so the
+-// shared device it creates on the output node is the one mappers rendering
+-// on that node use. A mapper whose device is not that one creates its device
++// runs here once, from whichever needs the core first in this process (the
++// RDD capability query at startup, or the first Dolby Vision decoder's
++// Init()), so the shared device it creates on the output node is the one
++// mappers rendering on that node use. A mapper whose device is not that one creates its device
+ // with its first picture: a Vulkan decoder on another GPU's node (the core
+ // then declines its DMABuf output as cross-device), or any mapper on a GPU
+ // that is not thread-safe, which gets a device of its own.
+@@ -229,30 +233,93 @@ bool WaitForSyncFile(int aFd) {
+   }
+ }
+ 
+-Atomic<uint64_t> sDolbyVisionNextStreamId(0);
++Atomic<uint32_t> sDolbyVisionNextStreamId(0);
+ Atomic<uint64_t> sDolbyVisionNextPictureId(0);
+ 
++// A stream id names one decoder's stream to the parent's render witness,
++// which outlives RDD restarts: the high 32 bits are random per RDD process
++// (its pid if no random number is available), the low 32 bits count the
++// process's streams. Never 0.
++uint64_t NextDolbyVisionStreamId() {
++  static const uint64_t sIncarnation = [] {
++    const Maybe<uint64_t> random = RandomUint64();
++    uint64_t high = (random ? *random : static_cast<uint64_t>(getpid()) << 32) &
++                    0xffffffff00000000ull;
++    return high ? high : (static_cast<uint64_t>(getpid()) | 1) << 32;
++  }();
++  return sIncarnation | ++sDolbyVisionNextStreamId;
++}
++
+ // A mapped picture as the frame's image. It keeps alive, for as long as it
+ // lives, the image an unpatched Firefox would have emitted for the picture
+ // (whose surface the frame pool and the shared-buffer allocator then do not
+-// reuse), the picture's record and the mapper, so the picture can be mapped
+-// again (docs/FIREFOX_DOLBY_VISION.md, section 7).
++// reuse), the picture's record, its retained description and the mapper, so
++// the picture can be mapped again (docs/FIREFOX_DOLBY_VISION.md, section 7).
++// In RDD only a mapper tags a DMABuf surface, and it always wraps it in this
++// class, so a tagged DMABUFSurfaceImage here is one.
+ class DolbyVisionMappedImage final : public layers::DMABUFSurfaceImage {
+  public:
+   DolbyVisionMappedImage(DMABufSurface* aMapped, layers::Image* aSource,
+                          DolbyVisionFrameRecord* aRecord,
+-                         DolbyVisionMapper* aMapper)
++                         DolbyVisionMapper* aMapper,
++                         DolbyVisionMapper::RetainedInput* aRetained)
+       : layers::DMABUFSurfaceImage(aMapped),
+         mSource(aSource),
+         mRecord(aRecord),
+-        mMapper(aMapper) {}
++        mMapper(aMapper),
++        mRetained(aRetained) {}
++
++  static DolbyVisionMappedImage* From(layers::Image* aImage) {
++    // DMABUFSurfaceImage does not override AsDMABUFSurfaceImage(); its
++    // format names it.
++    layers::DMABUFSurfaceImage* image =
++        aImage && aImage->GetFormat() == layers::ImageFormat::DMABUF
++            ? static_cast<layers::DMABUFSurfaceImage*>(aImage)
++            : nullptr;
++    DMABufSurface* surface = image ? image->GetSurface() : nullptr;
++    if (!surface ||
++        surface->GetDisplayMappedKind() == DMABufDisplayMappedKind::None) {
++      return nullptr;
++    }
++    return static_cast<DolbyVisionMappedImage*>(image);
++  }
++
++  layers::Image* Source() const { return mSource; }
++  DolbyVisionFrameRecord* Record() const { return mRecord; }
++  DolbyVisionMapper* Mapper() const { return mMapper; }
++  DolbyVisionMapper::RetainedInput* Retained() const { return mRetained; }
+ 
+  private:
+   const RefPtr<layers::Image> mSource;
+   const RefPtr<DolbyVisionFrameRecord> mRecord;
+   const RefPtr<DolbyVisionMapper> mMapper;
++  const RefPtr<DolbyVisionMapper::RetainedInput> mRetained;
+ };
+ 
++// The parent's modifiers for one output format, from the compositor's DMABuf
++// feedback or EGL (gfxVars, which GlobalDMABufFormats reads in this
++// process). RDD has no Wayland connection of its own; another format's list
++// is never borrowed.
++nsTArray<uint64_t> DolbyVisionOutputModifiers(uint32_t aFourcc,
++                                              const char* aName) {
++  nsTArray<uint64_t> modifiers;
++  if (widget::DRMFormat* format =
++          widget::GetGlobalDMABufFormats()->GetDRMFormat(aFourcc)) {
++    for (uint64_t modifier : *format->GetModifiers()) {
++      if (modifier != DRM_FORMAT_MOD_INVALID) {
++        modifiers.AppendElement(modifier);
++      }
++    }
++  }
++  if (modifiers.IsEmpty()) {
++    MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
++                "DolbyVisionMapper: no {} modifiers from the parent; the core "
++                "will decline that output",
++                aName);
++  }
++  return modifiers;
++}
++
+ }  // namespace
+ 
+ /* static */
+@@ -300,26 +367,12 @@ already_AddRefed<DolbyVisionMapper> DolbyVisionMapper::Create(
+                 static_cast<unsigned>(aConfig.mProfile), core->mProfileMask);
+     return nullptr;
+   }
+-  // The standard SDR output is ABGR8888, offered the modifiers the parent
+-  // configured for that format from the compositor's DMABuf feedback or EGL
+-  // (gfxVars::DMABufModifiersABGR8888, which GlobalDMABufFormats reads in
+-  // this process). RDD has no Wayland connection of its own. Without them no
+-  // modifier is offered and the core declines the output; another format's
+-  // list (ARGB8888's included) is never borrowed.
+-  nsTArray<uint64_t> modifiers;
+-  if (widget::DRMFormat* format = widget::GetGlobalDMABufFormats()->GetDRMFormat(
+-          GBM_FORMAT_ABGR8888)) {
+-    for (uint64_t modifier : *format->GetModifiers()) {
+-      if (modifier != DRM_FORMAT_MOD_INVALID) {
+-        modifiers.AppendElement(modifier);
+-      }
+-    }
+-  }
+-  if (modifiers.IsEmpty()) {
+-    MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
+-                "DolbyVisionMapper: no ABGR8888 modifiers from the parent; "
+-                "the core will decline every output");
+-  }
++  // The standard SDR output is ABGR8888 and the DISPLAY_PQ output
++  // ABGR2101010, each offered the parent's own modifiers for that format.
++  nsTArray<uint64_t> sdrModifiers =
++      DolbyVisionOutputModifiers(GBM_FORMAT_ABGR8888, "ABGR8888");
++  nsTArray<uint64_t> pqModifiers =
++      DolbyVisionOutputModifiers(GBM_FORMAT_ABGR2101010, "ABGR2101010");
+   rog_dovi_mapper_params params = {};
+   params.struct_size = sizeof(params);
+   params.flags = ROG_DOVI_MAPPER_KEEP_DEVICE;
+@@ -333,7 +386,8 @@ already_AddRefed<DolbyVisionMapper> DolbyVisionMapper::Create(
+   }
+   RefPtr<DolbyVisionMapper> result = new DolbyVisionMapper(
+       mapper, DolbyVisionCoreConfig(aConfig), aInputNode,
+-      HasNoBaseFallback(aConfig), std::move(modifiers));
++      HasNoBaseFallback(aConfig), std::move(sdrModifiers),
++      std::move(pqModifiers));
+   MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Debug,
+               "DolbyVisionMapper: stream {} profile {} input node {}:{}",
+               result->mStreamId, static_cast<unsigned>(aConfig.mProfile),
+@@ -345,20 +399,30 @@ already_AddRefed<DolbyVisionMapper> DolbyVisionMapper::Create(
+ DolbyVisionMapper::DolbyVisionMapper(rog_dovi_mapper* aCore,
+                                      const rog_dovi_stream_config& aConfig,
+                                      uint64_t aInputNode, bool aNoBaseFallback,
+-                                     nsTArray<uint64_t>&& aModifiers)
++                                     nsTArray<uint64_t>&& aSdrModifiers,
++                                     nsTArray<uint64_t>&& aPQModifiers)
+     : mCore(aCore),
+       mConfig(aConfig),
+       mInputNode(aInputNode),
+-      mStreamId(++sDolbyVisionNextStreamId),
++      mStreamId(NextDolbyVisionStreamId()),
+       mNoBaseFallback(aNoBaseFallback),
+-      mModifiers(std::move(aModifiers)) {}
++      mSdrModifiers(std::move(aSdrModifiers)),
++      mPQModifiers(std::move(aPQModifiers)) {
++  // The stream's destination entry lives as long as this mapper: pictures it
++  // mapped can be mapped again after the decoder has shut down.
++  DolbyVisionTargets::Register(mStreamId);
++}
+ 
+ DolbyVisionMapper::~DolbyVisionMapper() {
++  DolbyVisionTargets::Unregister(mStreamId);
+   // A mapper exists only over a loaded core.
+   LoadDolbyVisionCore()->mMapperFree(mCore);
+ }
+ 
+-void DolbyVisionMapper::Reset() { LoadDolbyVisionCore()->mMapperReset(mCore); }
++void DolbyVisionMapper::Reset() {
++  MutexAutoLock lock(mCoreMutex);
++  LoadDolbyVisionCore()->mMapperReset(mCore);
++}
+ 
+ rog_dovi_picture DolbyVisionMapper::PictureRecord(
+     const DolbyVisionFrameRecord& aRecord) const {
+@@ -389,19 +453,21 @@ rog_dovi_picture DolbyVisionMapper::PictureRecord(
+ }
+ 
+ rog_dovi_output DolbyVisionMapper::Output(
+-    const DolbyVisionFrameRecord& aRecord) const {
++    const DolbyVisionFrameRecord& aRecord, bool aDisplayPQ) const {
+   rog_dovi_output output = {};
+   output.struct_size = sizeof(output);
+   output.kind = ROG_DOVI_OUTPUT_DMABUF;
+   output.width = aRecord.Width();
+   output.height = aRecord.Height();
+-  // Full-range sRGB in DRM_FORMAT_ABGR8888 (gfx::SurfaceFormat::R8G8B8A8),
+-  // an RGBA format WebRender both draws in-scene and promotes to a native
+-  // layer. WebRender has no 10-bit RGBA image format, so an ABGR2101010
+-  // picture could be neither (DMABUFTextureHostOGL has no such case).
+-  output.drm_fourcc = GBM_FORMAT_ABGR8888;
+-  output.num_modifiers = static_cast<uint32_t>(mModifiers.Length());
+-  output.modifiers = mModifiers.IsEmpty() ? nullptr : mModifiers.Elements();
++  // DISPLAY_PQ: DRM_FORMAT_ABGR2101010, presented only on a native layer
++  // (WebRender cannot draw it). SDR: full-range sRGB in DRM_FORMAT_ABGR8888
++  // (gfx::SurfaceFormat::R8G8B8A8), an RGBA format WebRender both draws
++  // in-scene and promotes; WebRender has no 10-bit RGBA image format.
++  const nsTArray<uint64_t>& modifiers =
++      aDisplayPQ ? mPQModifiers : mSdrModifiers;
++  output.drm_fourcc = aDisplayPQ ? GBM_FORMAT_ABGR2101010 : GBM_FORMAT_ABGR8888;
++  output.num_modifiers = static_cast<uint32_t>(modifiers.Length());
++  output.modifiers = modifiers.IsEmpty() ? nullptr : modifiers.Elements();
+   for (auto& plane : output.planes) {
+     plane.fd = -1;
+   }
+@@ -410,6 +476,7 @@ rog_dovi_output DolbyVisionMapper::Output(
+ 
+ DolbyVisionMapper::Outcome DolbyVisionMapper::Undescribable(
+     const char* aReason) {
++  MutexAutoLock lock(mCoreMutex);
+   if (!mLoggedNotDescribable) {
+     mLoggedNotDescribable = true;
+     MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
+@@ -445,7 +512,8 @@ void DolbyVisionMapper::LogDeclines(uint32_t aDeclines) {
+ 
+ DolbyVisionMapper::Outcome DolbyVisionMapper::Finish(
+     int aResult, const char* aError, rog_dovi_output& aOutput,
+-    DolbyVisionFrameRecord& aRecord, layers::Image* aSource) {
++    DolbyVisionFrameRecord& aRecord, layers::Image* aSource,
++    RetainedInput* aRetained, bool aDisplayPQ, uint32_t aGeneration) {
+   const DolbyVisionCore* core = LoadDolbyVisionCore();
+   // The caller owns every returned fd; planes may share one.
+   RefPtr<gfx::FileHandleWrapper> handles[4];
+@@ -492,10 +560,12 @@ DolbyVisionMapper::Outcome DolbyVisionMapper::Finish(
+       return outcome;
+     }
+     surface->SetDisplayMapped(
+-        DolbyVisionMappedKind(ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB),
+-        /* aTargetGeneration */ 0, mStreamId, ++sDolbyVisionNextPictureId);
+-    outcome.mImage =
+-        new DolbyVisionMappedImage(surface, aSource, &aRecord, this);
++        DolbyVisionMappedKind(aDisplayPQ
++                                  ? ROG_DOVI_DESTINATION_DISPLAY_PQ
++                                  : ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB),
++        aDisplayPQ ? aGeneration : 0, mStreamId, ++sDolbyVisionNextPictureId);
++    outcome.mImage = new DolbyVisionMappedImage(surface, aSource, &aRecord,
++                                                this, aRetained);
+     outcome.mResult = Result::Mapped;
+     return outcome;
+   }
+@@ -521,14 +591,30 @@ DolbyVisionMapper::Outcome DolbyVisionMapper::Finish(
+ DolbyVisionMapper::Outcome DolbyVisionMapper::MapPlanes(
+     const rog_dovi_planes& aPicture, DolbyVisionFrameRecord& aRecord,
+     layers::Image* aSource) {
+-  const rog_dovi_picture record = PictureRecord(aRecord);
+-  rog_dovi_output output = Output(aRecord);
+-  const char* error = nullptr;
+-  const int result = LoadDolbyVisionCore()->mMapPlanes(
+-      mCore, &aPicture, /* enhancement */ nullptr, &record,
+-      ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB, /* target */ nullptr, &output,
+-      /* flags */ 0, &error);
+-  return Finish(result, error, output, aRecord, aSource);
++  // Retained for re-mapping: the same picture over the source image's own
++  // planes, which live as long as the mapped image keeps the source. A
++  // source without separate 4:2:0 planes is not retained.
++  RefPtr<RetainedInput> retained;
++  layers::PlanarYCbCrImage* planar =
++      aSource ? aSource->AsPlanarYCbCrImage() : nullptr;
++  const layers::PlanarYCbCrData* data = planar ? planar->GetData() : nullptr;
++  if (data && data->mYChannel && data->mCbChannel && data->mCrChannel &&
++      !data->mYSkip && !data->mCbSkip && !data->mCrSkip &&
++      (aPicture.format == ROG_DOVI_FORMAT_YUV420P ||
++       aPicture.format == ROG_DOVI_FORMAT_YUV420P10LE)) {
++    retained = new RetainedInput();
++    retained->mPlanes = aPicture;
++    retained->mPlanes.data[0] = data->mYChannel;
++    retained->mPlanes.data[1] = data->mCbChannel;
++    retained->mPlanes.data[2] = data->mCrChannel;
++    retained->mPlanes.data[3] = nullptr;
++    retained->mPlanes.stride[0] = data->mYStride;
++    retained->mPlanes.stride[1] = data->mCbCrStride;
++    retained->mPlanes.stride[2] = data->mCbCrStride;
++    retained->mPlanes.stride[3] = 0;
++  }
++  return Map(nullptr, &aPicture, aRecord, aSource, retained,
++             /* aForceSdr */ false);
+ }
+ 
+ /* static */
+@@ -611,14 +697,208 @@ DolbyVisionMapper::Outcome DolbyVisionMapper::MapDMABuf(
+   }
+   rog_dovi_dmabuf picture = aInput.mPicture;
+   picture.struct_size = sizeof(picture);
++  // Retained for re-mapping: the same description over duplicates of its
++  // fds (planes may share one). The source image the mapped image keeps
++  // stops the decoder reusing the buffer.
++  RefPtr<RetainedInput> retained = new RetainedInput();
++  retained->mIsDMABuf = true;
++  retained->mDMABuf = picture;
++  for (uint32_t i = 0; i < picture.num_planes && i < 4; i++) {
++    const int fd = picture.planes[i].fd;
++    int copy = -1;
++    for (uint32_t j = 0; j < i; j++) {
++      if (picture.planes[j].fd == fd) {
++        copy = retained->mDMABuf.planes[j].fd;
++        break;
++      }
++    }
++    if (copy < 0) {
++      UniqueFileHandle duplicate(dup(fd));
++      if (!duplicate) {
++        retained = nullptr;
++        break;
++      }
++      copy = duplicate.get();
++      retained->mFds.AppendElement(std::move(duplicate));
++    }
++    retained->mDMABuf.planes[i].fd = copy;
++  }
++  return Map(&picture, nullptr, aRecord, aSource, retained,
++             /* aForceSdr */ false);
++}
++
++bool DolbyVisionMapper::WantsDisplayPQ(const DolbyVisionStreamTarget& aCurrent,
++                                       const RetainedInput* aRetained) const {
++  return aCurrent.mDisplayPQ && aCurrent.mGeneration && aRetained &&
++         !mPQModifiers.IsEmpty() &&
++         aCurrent.mGeneration != mPQDeclinedGeneration;
++}
++
++int DolbyVisionMapper::MapWithCore(const rog_dovi_dmabuf* aDMABuf,
++                                   const rog_dovi_planes* aPlanes,
++                                   const rog_dovi_picture& aRecord,
++                                   rog_dovi_destination aDestination,
++                                   const rog_dovi_target* aTarget,
++                                   rog_dovi_output& aOutput,
++                                   const char** aError) {
++  const DolbyVisionCore* core = LoadDolbyVisionCore();
++  return aDMABuf ? core->mMapDMABuf(mCore, aDMABuf, /* enhancement */ nullptr,
++                                    &aRecord, aDestination, aTarget, &aOutput,
++                                    /* flags */ 0, aError)
++                 : core->mMapPlanes(mCore, aPlanes, /* enhancement */ nullptr,
++                                    &aRecord, aDestination, aTarget, &aOutput,
++                                    /* flags */ 0, aError);
++}
++
++DolbyVisionMapper::Outcome DolbyVisionMapper::Map(
++    const rog_dovi_dmabuf* aDMABuf, const rog_dovi_planes* aPlanes,
++    DolbyVisionFrameRecord& aRecord, layers::Image* aSource,
++    RetainedInput* aRetained, bool aForceSdr) {
++  const DolbyVisionStreamTarget current = DolbyVisionTargets::Get(mStreamId);
+   const rog_dovi_picture record = PictureRecord(aRecord);
+-  rog_dovi_output output = Output(aRecord);
++  MutexAutoLock lock(mCoreMutex);
++  if (!aForceSdr && WantsDisplayPQ(current, aRetained)) {
++    // The parent's witness: VALID, COMPOSED and RENDER_READY state exactly
++    // that, with the window's physical target and the PQ buffer declaration
++    // the parent presents the picture with (203 and 10000 cd/m2, 5.5).
++    rog_dovi_target target = {};
++    target.struct_size = sizeof(target);
++    target.flags = ROG_DOVI_TARGET_VALID | ROG_DOVI_TARGET_COMPOSED |
++                   ROG_DOVI_TARGET_RENDER_READY;
++    target.generation = current.mGeneration;
++    for (size_t i = 0; i < 8; i++) {
++      target.primaries[i] = current.mPrimaries[i];
++    }
++    target.min_nits = current.mMinNits;
++    target.max_nits = current.mMaxNits;
++    target.reference_nits = current.mReferenceNits;
++    target.encoding_reference_nits = 203;
++    target.encoding_max_nits = 10000;
++    rog_dovi_output output = Output(aRecord, /* aDisplayPQ */ true);
++    const char* error = nullptr;
++    const int result =
++        MapWithCore(aDMABuf, aPlanes, record, ROG_DOVI_DESTINATION_DISPLAY_PQ,
++                    &target, output, &error);
++    if (result == 1) {
++      return Finish(result, error, output, aRecord, aSource, aRetained,
++                    /* aDisplayPQ */ true, current.mGeneration);
++    }
++    // The core produced no DISPLAY_PQ picture for this target (its output,
++    // the target or the picture): this generation maps to SDR from now on,
++    // starting with this picture, so a stream never alternates between a
++    // mapped and a declined destination and Profile 5 does not fail while
++    // SDR works.
++    for (auto& plane : output.planes) {
++      if (plane.fd >= 0) {
++        close(plane.fd);
++        plane.fd = -1;
++      }
++    }
++    mPQDeclinedGeneration = current.mGeneration;
++    MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Warning,
++                "DolbyVisionMapper: stream {}: no DISPLAY_PQ picture for "
++                "target generation {} (result {}, declines {:#x}: {}); mapping "
++                "to SDR",
++                mStreamId, current.mGeneration, result,
++                LoadDolbyVisionCore()->mLastDecline(mCore),
++                error ? error : "declined");
++  }
++  rog_dovi_output output = Output(aRecord, /* aDisplayPQ */ false);
+   const char* error = nullptr;
+-  const int result = LoadDolbyVisionCore()->mMapDMABuf(
+-      mCore, &picture, /* enhancement */ nullptr, &record,
+-      ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB, /* target */ nullptr, &output,
+-      /* flags */ 0, &error);
+-  return Finish(result, error, output, aRecord, aSource);
++  const int result =
++      MapWithCore(aDMABuf, aPlanes, record,
++                  ROG_DOVI_DESTINATION_STANDARD_SDR_SRGB, nullptr, output,
++                  &error);
++  return Finish(result, error, output, aRecord, aSource, aRetained,
++                /* aDisplayPQ */ false, 0);
++}
++
++/* static */
++uint64_t DolbyVisionMapper::MappedStreamId(layers::Image* aImage) {
++  DolbyVisionMappedImage* mapped = DolbyVisionMappedImage::From(aImage);
++  return mapped ? mapped->GetSurface()->GetStreamId() : 0;
++}
++
++/* static */
++already_AddRefed<layers::Image> DolbyVisionMapper::Remap(
++    layers::Image* aImage) {
++  DolbyVisionMappedImage* mapped = DolbyVisionMappedImage::From(aImage);
++  if (!mapped || !mapped->Retained()) {
++    return nullptr;
++  }
++  DolbyVisionMapper* mapper = mapped->Mapper();
++  DMABufSurface* surface = mapped->GetSurface();
++  const DolbyVisionStreamTarget current =
++      DolbyVisionTargets::Get(surface->GetStreamId());
++  bool displayPQ;
++  {
++    MutexAutoLock lock(mapper->mCoreMutex);
++    displayPQ = mapper->WantsDisplayPQ(current, mapped->Retained());
++  }
++  const DMABufDisplayMappedKind wanted =
++      displayPQ ? DMABufDisplayMappedKind::DisplayPQ
++                : DMABufDisplayMappedKind::StandardSdrSrgb;
++  const uint32_t generation = displayPQ ? current.mGeneration : 0;
++  if (surface->GetDisplayMappedKind() == wanted &&
++      surface->GetTargetGeneration() == generation) {
++    return nullptr;
++  }
++  // This maps a retained, older picture between the decoder's later ones on
++  // the same core mapper. The core's provider keeps per-stream state (reset
++  // on flush); it has to allow that, so a picture mapped again must be
++  // bit-identical to its first mapping for the same target. That is a
++  // runtime check of this design, not verified here.
++  RetainedInput* retained = mapped->Retained();
++  Outcome outcome = mapper->Map(
++      retained->mIsDMABuf ? &retained->mDMABuf : nullptr,
++      retained->mIsDMABuf ? nullptr : &retained->mPlanes, *mapped->Record(),
++      mapped->Source(), retained, /* aForceSdr */ false);
++  MOZ_LOG_FMT(sFFmpegVideoLog, LogLevel::Debug,
++              "DolbyVisionMapper: stream {}: picture {} mapped again: {}",
++              surface->GetStreamId(), surface->GetPictureId(),
++              outcome.mResult == Result::Mapped ? "mapped" : "not mapped");
++  if (outcome.mResult != Result::Mapped) {
++    return nullptr;
++  }
++  return outcome.mImage.forget();
++}
++
++/* static */
++already_AddRefed<layers::Image> DolbyVisionMapper::ReadbackImage(
++    layers::Image* aImage, bool* aDisplayPQ) {
++  *aDisplayPQ = false;
++  DolbyVisionMappedImage* mapped = DolbyVisionMappedImage::From(aImage);
++  if (!mapped || mapped->GetSurface()->GetDisplayMappedKind() !=
++                     DMABufDisplayMappedKind::DisplayPQ) {
++    return nullptr;
++  }
++  *aDisplayPQ = true;
++  // A DISPLAY_PQ picture always has a retained input (WantsDisplayPQ).
++  RetainedInput* retained = mapped->Retained();
++  if (!retained) {
++    return nullptr;
++  }
++  Outcome outcome = mapped->Mapper()->Map(
++      retained->mIsDMABuf ? &retained->mDMABuf : nullptr,
++      retained->mIsDMABuf ? nullptr : &retained->mPlanes, *mapped->Record(),
++      mapped->Source(), retained, /* aForceSdr */ true);
++  if (outcome.mResult != Result::Mapped) {
++    return nullptr;
++  }
++  return outcome.mImage.forget();
++}
++
++already_AddRefed<layers::Image> DolbyVisionRemapImage(layers::Image* aImage) {
++  return DolbyVisionMapper::Remap(aImage);
++}
++
++uint64_t DolbyVisionMappedStreamId(layers::Image* aImage) {
++  return DolbyVisionMapper::MappedStreamId(aImage);
++}
++
++already_AddRefed<layers::Image> DolbyVisionReadbackImage(layers::Image* aImage,
++                                                         bool* aDisplayPQ) {
++  return DolbyVisionMapper::ReadbackImage(aImage, aDisplayPQ);
+ }
+ 
+ }  // namespace mozilla
+--- a/dom/media/platforms/ffmpeg/DolbyVisionMapper.h
++++ b/dom/media/platforms/ffmpeg/DolbyVisionMapper.h
+@@ -16,9 +16,11 @@
+ #include <rog-dovi-map-1/rog-dovi-map.h>
+ 
+ #include "DolbyVisionFrameRecord.h"
++#include "DolbyVisionTargets.h"
+ #include "ImageContainer.h"
+ #include "MediaInfo.h"
+ #include "mozilla/AlreadyAddRefed.h"
++#include "mozilla/Mutex.h"
+ #include "mozilla/RefPtr.h"
+ #include "mozilla/UniquePtrExtensions.h"
+ #include "mozilla/widget/va_drmcommon.h"
+@@ -39,12 +41,17 @@ namespace mozilla {
+ // lifetime. An absent library, a different ABI, an unknown render node or a
+ // profile the core cannot map means no mapper.
+ //
+-// A mapper is used on its decoder's task queue only. It is reference
+-// counted because the images it produced keep it, and their source picture
+-// and record, alive after the decoder has gone.
++// A mapper maps its decoder's pictures on the decoder's task queue, and maps
++// a retained picture again (Remap) on a background thread; mCoreMutex makes
++// those calls one at a time, as the core requires. It is reference counted
++// because the images it produced keep it, and their source picture and
++// record, alive after the decoder has gone.
+ //
+-// This slice maps to the standard SDR destination only: a stream has no
+-// display target until the parent reports one (section 6.3, bootstrap).
++// Each picture is mapped to its stream's current destination in
++// DolbyVisionTargets (the parent's render witness, section 6.3): DISPLAY_PQ
++// with the window's target into DRM_FORMAT_ABGR2101010, or the standard SDR
++// destination into DRM_FORMAT_ABGR8888. A stream without a witness maps to
++// SDR (bootstrap).
+ class DolbyVisionMapper final {
+  public:
+   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(DolbyVisionMapper)
+@@ -104,6 +111,24 @@ class DolbyVisionMapper final {
+   static void DescribeVADescriptor(const VADRMPRIMESurfaceDescriptor& aDesc,
+                                    DMABufInput& aInput);
+ 
++  // What a mapped picture keeps so that it can be mapped again: the
++  // description of its decoded picture, valid for as long as the source image
++  // the mapped image retains (section 7). A DMABuf picture owns duplicates of
++  // its planes' fds; a host picture points into the source image's planes.
++  class RetainedInput final {
++   public:
++    NS_INLINE_DECL_THREADSAFE_REFCOUNTING(RetainedInput)
++
++    bool mIsDMABuf = false;
++    rog_dovi_dmabuf mDMABuf = {};
++    rog_dovi_planes mPlanes = {};
++    // The fds mDMABuf's planes refer to.
++    AutoTArray<UniqueFileHandle, 4> mFds;
++
++   private:
++    ~RetainedInput() = default;
++  };
++
+   // Maps a VA-API or Vulkan picture. aSource is the image an unpatched
+   // Firefox emits for this picture; the mapped image keeps it and aRecord
+   // alive for as long as it lives.
+@@ -117,6 +142,23 @@ class DolbyVisionMapper final {
+   // logged once per stream.
+   Outcome Undescribable(const char* aReason);
+ 
++  // For an image a mapper of this process produced whose destination or
++  // target generation is not its stream's current one, maps its retained
++  // picture again to the current one and returns the new image (which keeps
++  // the same source, record and retained picture). Null when aImage is not
++  // a mapped picture, is already current, has nothing retained, or the
++  // mapping does not produce a picture. Any thread; blocks while mapping.
++  static already_AddRefed<layers::Image> Remap(layers::Image* aImage);
++  // Content readback (design section 9): for a DISPLAY_PQ picture, sets
++  // *aDisplayPQ and returns the same picture mapped to the standard SDR
++  // destination, or null when none can be produced (the readback then
++  // fails; PQ code values are never read back). Null with *aDisplayPQ false
++  // for any other image. Any thread; blocks while mapping.
++  static already_AddRefed<layers::Image> ReadbackImage(layers::Image* aImage,
++                                                       bool* aDisplayPQ);
++  // The stream id of a mapped picture, or 0 for any other image.
++  static uint64_t MappedStreamId(layers::Image* aImage);
++
+   // Flush and seek: resets the core's per-stream state.
+   void Reset();
+ 
+@@ -128,7 +170,8 @@ class DolbyVisionMapper final {
+  private:
+   DolbyVisionMapper(rog_dovi_mapper* aCore,
+                     const rog_dovi_stream_config& aConfig, uint64_t aInputNode,
+-                    bool aNoBaseFallback, nsTArray<uint64_t>&& aModifiers);
++                    bool aNoBaseFallback, nsTArray<uint64_t>&& aSdrModifiers,
++                    nsTArray<uint64_t>&& aPQModifiers);
+   ~DolbyVisionMapper();
+ 
+   // DescribeVADescriptor's planes; returns why they cannot be described, or
+@@ -136,25 +179,55 @@ class DolbyVisionMapper final {
+   static const char* DescribeVAPlanes(const VADRMPRIMESurfaceDescriptor& aDesc,
+                                       rog_dovi_dmabuf& aPicture);
+   rog_dovi_picture PictureRecord(const DolbyVisionFrameRecord& aRecord) const;
+-  rog_dovi_output Output(const DolbyVisionFrameRecord& aRecord) const;
++  rog_dovi_output Output(const DolbyVisionFrameRecord& aRecord,
++                         bool aDisplayPQ) const;
++  // Maps aDMABuf or aPlanes (exactly one) to the stream's current
++  // destination, or to the SDR destination with aForceSdr. A DISPLAY_PQ
++  // output the core does not produce maps the same picture to SDR in the
++  // same call.
++  Outcome Map(const rog_dovi_dmabuf* aDMABuf, const rog_dovi_planes* aPlanes,
++              DolbyVisionFrameRecord& aRecord, layers::Image* aSource,
++              RetainedInput* aRetained, bool aForceSdr);
++  // Whether a picture with aRetained input is mapped to DISPLAY_PQ for
++  // aCurrent: only with the parent's witness, a retained input (so it can
++  // always be mapped again), the parent's ABGR2101010 modifiers, and when
++  // the core has not declined that target generation's output.
++  bool WantsDisplayPQ(const DolbyVisionStreamTarget& aCurrent,
++                      const RetainedInput* aRetained) const
++      MOZ_REQUIRES(mCoreMutex);
++  int MapWithCore(const rog_dovi_dmabuf* aDMABuf,
++                  const rog_dovi_planes* aPlanes,
++                  const rog_dovi_picture& aRecord,
++                  rog_dovi_destination aDestination,
++                  const rog_dovi_target* aTarget, rog_dovi_output& aOutput,
++                  const char** aError) MOZ_REQUIRES(mCoreMutex);
+   // The outcome of one core call that filled aOutput.
+   Outcome Finish(int aResult, const char* aError, rog_dovi_output& aOutput,
+-                 DolbyVisionFrameRecord& aRecord, layers::Image* aSource);
+-  void LogDeclines(uint32_t aDeclines);
++                 DolbyVisionFrameRecord& aRecord, layers::Image* aSource,
++                 RetainedInput* aRetained, bool aDisplayPQ,
++                 uint32_t aGeneration) MOZ_REQUIRES(mCoreMutex);
++  void LogDeclines(uint32_t aDeclines) MOZ_REQUIRES(mCoreMutex);
+ 
+   rog_dovi_mapper* const mCore;
+   const rog_dovi_stream_config mConfig;
+   const uint64_t mInputNode;
+   const uint64_t mStreamId;
+   const bool mNoBaseFallback;
+-  // Modifiers offered for the ABGR8888 SDR output: the parent's, from
+-  // gfxVars::DMABufModifiersABGR8888. Empty when the parent has none; the
+-  // core then declines the output.
+-  const nsTArray<uint64_t> mModifiers;
++  // Modifiers offered for the ABGR8888 SDR output and the ABGR2101010
++  // DISPLAY_PQ output: the parent's, from gfxVars::DMABufModifiersABGR8888
++  // and DMABufModifiersABGR2101010. Empty when the parent has none; the
++  // core then declines that output.
++  const nsTArray<uint64_t> mSdrModifiers;
++  const nsTArray<uint64_t> mPQModifiers;
++  // One core call at a time: the decoder's task queue and re-mapping.
++  Mutex mCoreMutex{"DolbyVisionMapper::mCoreMutex"};
+   // Decline reasons and not-describable pictures already logged for this
+   // stream.
+-  uint32_t mLoggedDeclines = 0;
+-  bool mLoggedNotDescribable = false;
++  uint32_t mLoggedDeclines MOZ_GUARDED_BY(mCoreMutex) = 0;
++  // The target generation whose DISPLAY_PQ output the core did not produce;
++  // that generation maps to SDR. 0 for none.
++  uint32_t mPQDeclinedGeneration MOZ_GUARDED_BY(mCoreMutex) = 0;
++  bool mLoggedNotDescribable MOZ_GUARDED_BY(mCoreMutex) = false;
+ };
+ 
+ }  // namespace mozilla
+--- a/dom/media/platforms/ffmpeg/DolbyVisionTargets.h
++++ b/dom/media/platforms/ffmpeg/DolbyVisionTargets.h
+@@ -9,8 +9,23 @@
+ 
+ #include <stdint.h>
+ 
++#include "mozilla/AlreadyAddRefed.h"
++
+ namespace mozilla {
+ 
++namespace layers {
++class Image;
++}  // namespace layers
++
++// For RemoteMediaManagerParent, without DolbyVisionMapper.h and its system
++// headers (implemented in DolbyVisionMapper.cpp): DolbyVisionMapper::Remap()
++// and DolbyVisionMapper::MappedStreamId().
++already_AddRefed<layers::Image> DolbyVisionRemapImage(layers::Image* aImage);
++uint64_t DolbyVisionMappedStreamId(layers::Image* aImage);
++// DolbyVisionMapper::ReadbackImage().
++already_AddRefed<layers::Image> DolbyVisionReadbackImage(layers::Image* aImage,
++                                                         bool* aDisplayPQ);
++
+ // The destination the parent's render witness gives one Dolby Vision stream
+ // (ROG HDR docs/FIREFOX_DOLBY_VISION.md, sections 6.2 and 6.3): DISPLAY_PQ
+ // with the window's physical target and its generation, or the standard SDR

@@ -263,6 +263,7 @@ has the remote and branch rules.
 | [Ubuntu delivery](docs/NATIVEHDR10_UBUNTU_DELIVERY.md) · [validation receipts](docs/NATIVEHDR10_VALIDATION.md) | The nativehdr10 delivery and its scoped validation |
 | [GTK frames compatibility](docs/GTK_FRAMES_COMPATIBILITY.md) | A packaging compatibility correction and its source pins |
 | [WebKitGTK native HDR video](docs/WEBKIT_NATIVE_HDR.md) · [Ubuntu packaging](packaging/webkitgtk-native-hdr/README.md) | Browser clear-video SDR destination, native HDR plane lease and GTK4-only Ubuntu packages |
+| [Firefox Dolby Vision renderer](docs/FIREFOX_DOLBY_VISION.md) · [Ubuntu packaging](packaging/firefox-dolby-vision/README.md) | Design of record for clear Profile 5 and 8 in Firefox: mapping in the decoder process with the shared mapping core; in progress. The packaging rebuilds Debian `firefox` as `1:161.0-1+rogdv1` with bundled NSS and a read-only update monitor |
 | [GTK display target](docs/GDK_DISPLAY_TARGET.md) | Proposed native preferred-target snapshot API, source pins and remaining GTK/GStreamer checks |
 | [HDR foundations](docs/QUALIFIED_HDR_FOUNDATIONS.md) | The reviewed main-targeting source batch and its provenance |
 | [Display diagnostics](docs/DISPLAY_DIAGNOSTICS.md) | The read-only inspector and Wayland colour probe |

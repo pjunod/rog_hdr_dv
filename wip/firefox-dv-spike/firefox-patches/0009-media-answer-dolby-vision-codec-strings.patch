@@ -1,0 +1,1123 @@
+Description: answer Dolby Vision codec strings from what RDD maps
+ Design section 8 of ROG HDR docs/FIREFOX_DOLBY_VISION.md. RDD reports,
+ with the codec support it sends through UpdateMediaCodecsSupported, the
+ Dolby Vision profiles it maps (MediaCodecsSupport DolbyVisionProfile5Decode
+ and DolbyVisionProfile8Decode): the intersection of the mapping core's
+ profile mask (rog_dovi_map_profiles(), once per RDD process), HEVC Main 10
+ decoding and the loaded HEVC decoder's dovi_metadata_strict option, looked
+ up on its AVClass.
+ .
+ dvh1.PP.LL / dvhe.PP.LL strings (profile 05 or 08, level 01 to 13) become
+ HEVC Main 10 tracks in MP4Decoder::GetTracksInfo, which canPlayType,
+ MediaSource.isTypeSupported and mediaCapabilities.decodingInfo share, only
+ when the module that would decode HEVC Main 10 maps that profile (for the
+ remote RDD module, what RDD reported) and the build renders it completely
+ (kDolbyVisionProfile5ReadbackImplemented for Profile 5). Synchronous answers
+ decline until RDD has reported and launch it; decodingInfo waits for the
+ report. A claimed track gets a synthesized HEVC Main 10 configuration for
+ the decoder probe. Every other codec answer is unchanged.
+Author: ROG HDR contributors <rog-hdr@invalid>
+Forwarded: not-needed
+--- a/dom/media/VideoUtils.cpp
++++ b/dom/media/VideoUtils.cpp
+@@ -731,6 +731,51 @@ bool ExtractH265CodecDetails(const nsAString& aCodec,
+   return true;
+ }
+ 
++bool ExtractDolbyVisionCodecDetails(const nsAString& aCodec,
++                                    DolbyVisionCodecDetails* aDetails) {
++  // "dvh1.PP.LL" or "dvhe.PP.LL": the sample entry, then the profile and the
++  // level as two decimal digits each, with a leading zero.
++  constexpr size_t kLength = 10;
++  if (aCodec.Length() != kLength || aCodec[4] != u'.' || aCodec[7] != u'.') {
++    return false;
++  }
++  const nsDependentSubstring entry = Substring(aCodec, 0, 4);
++  bool parameterSetsInBand;
++  if (entry.EqualsASCII("dvh1")) {
++    parameterSetsInBand = false;
++  } else if (entry.EqualsASCII("dvhe")) {
++    parameterSetsInBand = true;
++  } else {
++    return false;
++  }
++  auto twoDigits = [&aCodec](size_t aIndex) -> Maybe<uint8_t> {
++    const char16_t tens = aCodec[aIndex];
++    const char16_t units = aCodec[aIndex + 1];
++    if (tens < u'0' || tens > u'9' || units < u'0' || units > u'9') {
++      return Nothing();
++    }
++    return Some(static_cast<uint8_t>((tens - u'0') * 10 + (units - u'0')));
++  };
++  const Maybe<uint8_t> profile = twoDigits(5);
++  const Maybe<uint8_t> level = twoDigits(8);
++  if (!profile || !level) {
++    return false;
++  }
++  // Profiles 5 and 8 are the HEVC-based single-layer profiles. Profile 4 is
++  // deprecated, Profile 7 carries an enhancement layer, and the others are
++  // not HEVC.
++  if (*profile != 5 && *profile != 8) {
++    return false;
++  }
++  if (*level < 1 || *level > 13) {
++    return false;
++  }
++  aDetails->mParameterSetsInBand = parameterSetsInBand;
++  aDetails->mProfile = *profile;
++  aDetails->mLevel = *level;
++  return true;
++}
++
+ bool ExtractAV1CodecDetails(const nsAString& aCodec, uint8_t& aProfile,
+                             uint8_t& aLevel, uint8_t& aTier, uint8_t& aBitDepth,
+                             bool& aMonochrome, bool& aSubsamplingX,
+--- a/dom/media/VideoUtils.h
++++ b/dom/media/VideoUtils.h
+@@ -222,6 +222,29 @@ struct H265CodecDetails;
+ bool ExtractH265CodecDetails(const nsAString& aCodec,
+                              H265CodecDetails* aDetails);
+ 
++// The elements of a Dolby Vision codecs parameter string for an HEVC-based
++// single-layer profile ("Dolby Vision Streams Within the ISO Base Media File
++// Format", codecs parameter): "<entry>.<profile>.<level>".
++struct DolbyVisionCodecDetails {
++  // True for a dvhe sample entry (parameter sets may be in band), false for
++  // dvh1.
++  bool mParameterSetsInBand = false;
++  // bitstream_profile_ID: 5 or 8.
++  uint8_t mProfile = 0;
++  // dv_level: 1 to 13.
++  uint8_t mLevel = 0;
++};
++
++// Parses a Dolby Vision codecs parameter string of exactly the form
++// "dvh1.PP.LL" or "dvhe.PP.LL": a lower-case sample entry, then the profile
++// and the level as two decimal digits each, with nothing else. Accepts only
++// Profiles 05 and 08 (the HEVC-based single-layer profiles this build can
++// map) and levels 01 to 13. Returns false for every other string, including
++// other Dolby Vision profiles (4, 7, 9, 10, ...) and other sample entries
++// (dva1, dvav, dav1, hvc1, hev1).
++bool ExtractDolbyVisionCodecDetails(const nsAString& aCodec,
++                                    DolbyVisionCodecDetails* aDetails);
++
+ struct VideoColorSpace {
+   // Default values are set according to
+   // https://www.webmproject.org/vp9/mp4/#optional-fields
+--- /dev/null
++++ b/dom/media/gtest/TestDolbyVisionCodecSupport.cpp
+@@ -0,0 +1,195 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++// The Dolby Vision codec capability answers (docs/FIREFOX_DOLBY_VISION.md,
++// section 8, in the ROG HDR project): the codecs parameter parser, the
++// intersection a decoding process reports, and the claim a page is given.
++// Names are spelled out in full: this file shares a unified chunk.
++
++#include "H265.h"
++#include "MediaCodecsSupport.h"
++#include "VideoUtils.h"
++#include "gtest/gtest.h"
++
++namespace {
++
++constexpr uint32_t kDolbyVisionCoreProfile5 = 1u << 5;
++constexpr uint32_t kDolbyVisionCoreProfile8 = 1u << 8;
++
++bool ParseDolbyVision(const nsAString& aCodec,
++                      mozilla::DolbyVisionCodecDetails* aDetails) {
++  return mozilla::ExtractDolbyVisionCodecDetails(aCodec, aDetails);
++}
++
++}  // namespace
++
++TEST(DolbyVisionCodecSupport, ParsesProfile5And8)
++{
++  struct Case {
++    const char16_t* mCodec;
++    bool mParameterSetsInBand;
++    uint8_t mProfile;
++    uint8_t mLevel;
++  };
++  const Case cases[] = {
++      {u"dvh1.05.01", false, 5, 1},  {u"dvh1.05.06", false, 5, 6},
++      {u"dvhe.05.09", true, 5, 9},   {u"dvhe.05.13", true, 5, 13},
++      {u"dvh1.08.01", false, 8, 1},  {u"dvh1.08.06", false, 8, 6},
++      {u"dvhe.08.07", true, 8, 7},   {u"dvh1.08.10", false, 8, 10},
++      {u"dvhe.08.13", true, 8, 13},
++  };
++  for (const auto& c : cases) {
++    mozilla::DolbyVisionCodecDetails details;
++    EXPECT_TRUE(ParseDolbyVision(nsString(c.mCodec), &details))
++        << NS_ConvertUTF16toUTF8(c.mCodec).get();
++    EXPECT_EQ(details.mParameterSetsInBand, c.mParameterSetsInBand)
++        << NS_ConvertUTF16toUTF8(c.mCodec).get();
++    EXPECT_EQ(details.mProfile, c.mProfile)
++        << NS_ConvertUTF16toUTF8(c.mCodec).get();
++    EXPECT_EQ(details.mLevel, c.mLevel)
++        << NS_ConvertUTF16toUTF8(c.mCodec).get();
++  }
++}
++
++TEST(DolbyVisionCodecSupport, RejectsOtherProfilesAndEntries)
++{
++  const char16_t* const codecs[] = {
++      // Other Dolby Vision profiles: deprecated, dual layer, or not HEVC.
++      u"dvh1.00.06", u"dvh1.01.06", u"dvh1.02.06", u"dvh1.03.06",
++      u"dvh1.04.06", u"dvhe.04.06", u"dvh1.06.06", u"dvh1.07.06",
++      u"dvhe.07.06", u"dvh1.09.06", u"dvh1.10.06", u"dvh1.20.06",
++      u"dvh1.99.06",
++      // Other sample entries, including AVC- and AV1-based Dolby Vision.
++      u"dva1.09.06", u"dvav.09.06", u"dav1.10.06", u"dvh2.08.06",
++      u"hvc1.08.06", u"hev1.08.06", u"avc1.08.06",
++      // Case matters in a sample entry.
++      u"DVH1.08.06", u"Dvhe.08.06", u"dvHe.08.06"};
++  for (const char16_t* codec : codecs) {
++    mozilla::DolbyVisionCodecDetails details;
++    EXPECT_FALSE(ParseDolbyVision(nsString(codec), &details))
++        << NS_ConvertUTF16toUTF8(codec).get();
++  }
++}
++
++TEST(DolbyVisionCodecSupport, RejectsMalformedStrings)
++{
++  const char16_t* const codecs[] = {
++      u"", u"dvh1", u"dvh1.", u"dvh1.08", u"dvh1.08.", u"dvh1..08.06",
++      u"dvh1.08..06",
++      // Profile and level are two decimal digits each.
++      u"dvh1.8.6", u"dvh1.8.06", u"dvh1.08.6", u"dvh1.008.06", u"dvh1.08.006",
++      u"dvh1.0x.06", u"dvh1.08.0a", u"dvh1.+8.06", u"dvh1.08.-6",
++      u"dvh1. 8.06", u"dvh1.08. 6",
++      // Levels are 01 to 13.
++      u"dvh1.08.00", u"dvh1.08.14", u"dvh1.05.99",
++      // Nothing before, between or after the fields.
++      u"dvh1.08.06.", u"dvh1.08.06.01", u"dvh1.08.06 ", u" dvh1.08.06",
++      u"dvh1-08-06", u"dvh1_08.06", u"dvh1.08_06"};
++  for (const char16_t* codec : codecs) {
++    mozilla::DolbyVisionCodecDetails details;
++    EXPECT_FALSE(ParseDolbyVision(nsString(codec), &details))
++        << NS_ConvertUTF16toUTF8(codec).get();
++  }
++  // An embedded NUL is part of the string, not its end.
++  nsString withNul(u"dvh1.08.0");
++  withNul.Append(char16_t(0));
++  mozilla::DolbyVisionCodecDetails details;
++  EXPECT_FALSE(ParseDolbyVision(withNul, &details));
++}
++
++TEST(DolbyVisionCodecSupport, HEVCParserStillRejectsDolbyStrings)
++{
++  // A Dolby Vision string is never taken for a plain HEVC string, so a
++  // declined one stays an unknown codec, as in an unpatched Firefox.
++  const char16_t* const codecs[] = {u"dvh1.08.06", u"dvhe.08.06",
++                                    u"dvh1.05.06", u"dvhe.05.06"};
++  for (const char16_t* codec : codecs) {
++    mozilla::H265CodecDetails details;
++    EXPECT_FALSE(mozilla::ExtractH265CodecDetails(nsString(codec), &details))
++        << NS_ConvertUTF16toUTF8(codec).get();
++  }
++}
++
++TEST(DolbyVisionCodecSupport, ReportIsTheIntersection)
++{
++  const uint32_t masks[] = {
++      0,
++      kDolbyVisionCoreProfile5,
++      kDolbyVisionCoreProfile8,
++      kDolbyVisionCoreProfile5 | kDolbyVisionCoreProfile8,
++      0xFFFFFFFFu,
++      (1u << 4) | (1u << 7) | (1u << 9) | (1u << 10)};
++  const bool flags[] = {false, true};
++  for (uint32_t mask : masks) {
++    for (bool main10 : flags) {
++      for (bool strict : flags) {
++        const mozilla::media::MediaCodecsSupported support =
++            mozilla::media::MCSInfo::GetDolbyVisionDecodeSupport(mask, main10,
++                                                                 strict);
++        const bool all = main10 && strict;
++        EXPECT_EQ(support.contains(mozilla::media::MediaCodecsSupport::
++                                       DolbyVisionProfile5Decode),
++                  all && (mask & kDolbyVisionCoreProfile5))
++            << mask << " " << main10 << " " << strict;
++        EXPECT_EQ(support.contains(mozilla::media::MediaCodecsSupport::
++                                       DolbyVisionProfile8Decode),
++                  all && (mask & kDolbyVisionCoreProfile8))
++            << mask << " " << main10 << " " << strict;
++        // Never anything but the Dolby Vision entries: HEVC and every other
++        // codec's support is reported as before.
++        EXPECT_TRUE(
++            (support - mozilla::media::kMediaCodecsDolbyVisionMask).isEmpty())
++            << mask << " " << main10 << " " << strict;
++      }
++    }
++  }
++}
++
++TEST(DolbyVisionCodecSupport, Profile5WaitsForReadback)
++{
++  EXPECT_TRUE(mozilla::media::MCSInfo::IsDolbyVisionRendererComplete(8));
++  EXPECT_EQ(mozilla::media::MCSInfo::IsDolbyVisionRendererComplete(5),
++            mozilla::media::kDolbyVisionProfile5ReadbackImplemented);
++  const uint8_t otherProfiles[] = {0, 1, 2, 3, 4, 6, 7, 9, 10, 11, 255};
++  for (uint8_t profile : otherProfiles) {
++    EXPECT_FALSE(
++        mozilla::media::MCSInfo::IsDolbyVisionRendererComplete(profile))
++        << static_cast<int>(profile);
++  }
++}
++
++TEST(DolbyVisionCodecSupport, ClaimFollowsTheReport)
++{
++  using Support = mozilla::media::MediaCodecsSupport;
++  using Supported = mozilla::media::MediaCodecsSupported;
++  const Supported none{};
++  const Supported hevcOnly{Support::HEVCSoftwareDecode,
++                           Support::HEVCHardwareDecode};
++  const Supported profile8{Support::HEVCSoftwareDecode,
++                           Support::DolbyVisionProfile8Decode};
++  const Supported profile5{Support::HEVCSoftwareDecode,
++                           Support::DolbyVisionProfile5Decode};
++  const Supported both = profile8 + profile5;
++  const bool readback = mozilla::media::kDolbyVisionProfile5ReadbackImplemented;
++  auto claimed = [](uint8_t aProfile, const Supported& aReported) {
++    return mozilla::media::MCSInfo::IsDolbyVisionProfileClaimed(aProfile,
++                                                                aReported);
++  };
++
++  EXPECT_FALSE(claimed(8, none));
++  EXPECT_FALSE(claimed(8, hevcOnly));
++  EXPECT_TRUE(claimed(8, profile8));
++  EXPECT_FALSE(claimed(8, profile5));
++  EXPECT_TRUE(claimed(8, both));
++
++  EXPECT_FALSE(claimed(5, none));
++  EXPECT_FALSE(claimed(5, profile8));
++  EXPECT_EQ(claimed(5, profile5), readback);
++  EXPECT_EQ(claimed(5, both), readback);
++
++  const uint8_t otherProfiles[] = {4, 7, 9, 10};
++  for (uint8_t profile : otherProfiles) {
++    EXPECT_FALSE(claimed(profile, both)) << static_cast<int>(profile);
++  }
++}
+--- a/dom/media/gtest/moz.build
++++ b/dom/media/gtest/moz.build
+@@ -54,6 +54,7 @@ UNIFIED_SOURCES += [
+     "TestDataMutex.cpp",
+     "TestDecodedStream.cpp",
+     "TestDeviceInputTrack.cpp",
++    "TestDolbyVisionCodecSupport.cpp",
+     "TestDolbyVisionFrameRecord.cpp",
+     "TestDriftCompensation.cpp",
+     "TestFFmpegDecodeStats.cpp",
+--- a/dom/media/ipc/RemoteDecoderModule.cpp
++++ b/dom/media/ipc/RemoteDecoderModule.cpp
+@@ -135,6 +135,26 @@ RemoteDecoderModule::SupportsAsync(const SupportDecoderParams& aParams) const {
+       });
+ }
+ 
++media::MediaCodecsSupported RemoteDecoderModule::DolbyVisionSupport() const {
++  const Maybe<media::MediaCodecsSupported> reported =
++      RemoteMediaManagerChild::GetReportedSupport(mLocation);
++  if (!reported) {
++    // Nothing is known, so nothing is claimed. Launch RDD, as Supports() does
++    // for an unreported process, so that its report arrives for later
++    // queries; a synchronous answer never guesses.
++    if (mLocation == RemoteMediaIn::RddProcess) {
++      (void)RemoteMediaManagerChild::LaunchRDDProcessIfNeeded();
++    }
++    return media::MediaCodecsSupported{};
++  }
++  return *reported & media::kMediaCodecsDolbyVisionMask;
++}
++
++RefPtr<GenericNonExclusivePromise>
++RemoteDecoderModule::DolbyVisionSupportKnown() const {
++  return RemoteMediaManagerChild::EnsureCodecSupportFor(mLocation);
++}
++
+ RefPtr<RemoteDecoderModule::CreateDecoderPromise>
+ RemoteDecoderModule::AsyncCreateDecoder(const CreateDecoderParams& aParams) {
+   if (aParams.mConfig.IsAudio()) {
+--- a/dom/media/ipc/RemoteDecoderModule.h
++++ b/dom/media/ipc/RemoteDecoderModule.h
+@@ -30,6 +30,12 @@ class RemoteDecoderModule : public PlatformDecoderModule {
+   RefPtr<SupportsDecoderPromise> SupportsAsync(
+       const SupportDecoderParams& aParams) const override;
+ 
++  // The Dolby Vision entries the remote process reported, or none before it
++  // has (and then the RDD process is launched, so that its report arrives).
++  media::MediaCodecsSupported DolbyVisionSupport() const override;
++  // Resolves once the remote process has reported its codec support.
++  RefPtr<GenericNonExclusivePromise> DolbyVisionSupportKnown() const override;
++
+   RefPtr<CreateDecoderPromise> AsyncCreateDecoder(
+       const CreateDecoderParams& aParams) override;
+ 
+--- a/dom/media/ipc/RemoteMediaManagerChild.cpp
++++ b/dom/media/ipc/RemoteMediaManagerChild.cpp
+@@ -1455,6 +1455,24 @@ void RemoteMediaManagerChild::SetSupported(
+   holder.ResolveIfExists(true, __func__);
+ }
+ 
++/* static */
++Maybe<media::MediaCodecsSupported> RemoteMediaManagerChild::GetReportedSupport(
++    RemoteMediaIn aLocation) {
++  switch (aLocation) {
++    case RemoteMediaIn::GpuProcess:
++    case RemoteMediaIn::RddProcess:
++    case RemoteMediaIn::UtilityProcess_AppleMedia:
++    case RemoteMediaIn::UtilityProcess_Generic:
++    case RemoteMediaIn::UtilityProcess_WMF:
++    case RemoteMediaIn::UtilityProcess_MFMediaEngineCDM: {
++      StaticMutexAutoLock lock(sProcessSupportedMutex);
++      return sCodecSupportState[aLocation].mSupported;
++    }
++    default:
++      return Nothing();
++  }
++}
++
+ /* static */
+ RefPtr<RemoteMediaManagerChild::CodecSupportPromise>
+ RemoteMediaManagerChild::EnsureCodecSupportFor(RemoteMediaIn aLocation,
+--- a/dom/media/ipc/RemoteMediaManagerChild.h
++++ b/dom/media/ipc/RemoteMediaManagerChild.h
+@@ -11,6 +11,7 @@
+ #include "PDMFactory.h"
+ #include "PlatformEncoderModule.h"
+ #include "ipc/EnumSerializer.h"
++#include "mozilla/Maybe.h"
+ #include "mozilla/MozPromise.h"
+ #include "mozilla/PRemoteMediaManagerChild.h"
+ #include "mozilla/ipc/UtilityProcessSandboxing.h"
+@@ -63,6 +64,10 @@ class RemoteMediaManagerChild final
+   static void Init();
+   static void SetSupported(RemoteMediaIn aLocation,
+                            const media::MediaCodecsSupported& aSupported);
++  // The codec support aLocation last reported to this process, or Nothing()
++  // until it has. Can be called from any thread.
++  static Maybe<media::MediaCodecsSupported> GetReportedSupport(
++      RemoteMediaIn aLocation);
+ 
+   // Resolves with true once codec support for a location is known. The actual
+   // MediaCodecsSupported snapshot is read separately via the synchronous
+--- a/dom/media/mediacapabilities/MediaCapabilities.cpp
++++ b/dom/media/mediacapabilities/MediaCapabilities.cpp
+@@ -678,6 +678,18 @@ static bool IsWebRTCSWEncodeSmooth(const CodecType aCodec,
+   return IsSWEncodeSmooth(aCodec, aConfig);
+ }
+ 
++// True when aType's codecs include a Dolby Vision Profile 5 or 8 string,
++// whose answer comes from the decoding process's report.
++static bool HasDolbyVisionCodec(const MediaExtendedMIMEType& aType) {
++  for (const auto& codec : aType.Codecs().Range()) {
++    DolbyVisionCodecDetails details;
++    if (ExtractDolbyVisionCodecDetails(codec, &details)) {
++      return true;
++    }
++  }
++  return false;
++}
++
+ // Gets the global's event target and creates a new DOMMozPromiseRequestHolder
+ // for that target. Must be called on the global's event target. On workers,
+ // acquires a StrongWorkerRef to block shutdown while the promise is in-flight.
+@@ -927,6 +939,43 @@ already_AddRefed<Promise> MediaCapabilities::DecodingInfo(
+   // Step 3: Let p be a new Promise (already have it!)
+   // Step 4: In parallel, run the Create a MediaCapabilitiesDecodingInfo
+   //         algorithm with configuration and resolve p with its result.
++  //
++  // A Dolby Vision string is answered from the profiles the decoding process
++  // reported it maps. canPlayType and MediaSource.isTypeSupported are
++  // synchronous, so until that report has arrived they decline it, never
++  // guess. decodingInfo can wait, so it waits for the report (which launches
++  // the decoding process) and then answers from it.
++  if (aConfiguration.mVideo.WasPassed()) {
++    if (auto videoMime =
++            MakeMediaExtendedMIMEType(aConfiguration.mVideo.Value());
++        videoMime && HasDolbyVisionCodec(*videoMime)) {
++      RefPtr<DOMMozPromiseRequestHolder<GenericNonExclusivePromise>> holder;
++      RefPtr<nsISerialEventTarget> targetThread;
++      RefPtr<StrongWorkerRef> workerRef;
++      if (!GetThreadForAsyncRequest<GenericNonExclusivePromise>(
++              mParent, &holder, &targetThread, &workerRef,
++              "MediaCapabilities::DecodingInfo")) {
++        promise->MaybeRejectWithInvalidStateError(
++            "The worker is shutting down");
++        return promise.forget();
++      }
++      PDMFactory::EnsureDolbyVisionSupportKnown()
++          ->Then(targetThread, __func__,
++                 [self = RefPtr{this}, promise, aConfiguration, behavior,
++                  holder, workerRef](
++                     const GenericNonExclusivePromise::ResolveOrRejectValue&) {
++                   holder->Complete();
++                   // Without a report (the process could not report) the
++                   // answer is the same decline as before it arrives.
++                   ErrorResult rv;
++                   self->CreateMediaCapabilitiesDecodingInfo(
++                       aConfiguration, rv, promise, behavior);
++                   rv.SuppressException();
++                 })
++          ->Track(*holder);
++      return promise.forget();
++    }
++  }
+   CreateMediaCapabilitiesDecodingInfo(aConfiguration, aRv, promise, behavior);
+   return promise.forget();
+ }
+@@ -1045,6 +1094,59 @@ static uint8_t AV1SeqLevelIdxForImage(const gfx::IntSize& aImage) {
+   return kMaxParameters;
+ }
+ 
++// The HEVC base layer of a Dolby Vision Profile 5 or 8 stream of aImage at
++// aFrameRate frames per second: Main 10, Main tier, progressive frame-only
++// pictures, at the lowest level whose H.265 limits hold the picture size
++// (MaxLumaPs, Table A.8) and the luma sample rate (MaxLumaSr, Table A.9, Main
++// tier). The Dolby Vision level is not used: it bounds the
++// Dolby Vision stream's picture size and rate the same way, but the HEVC
++// level a base layer is coded at is not part of the codec string, and the
++// size and rate the page asks about are the facts the decoder is tested
++// against.
++static H265CodecDetails DolbyVisionHEVCMain10Details(const gfx::IntSize& aImage,
++                                                     double aFrameRate) {
++  struct Level {
++    uint8_t mLevelIdc;  // 30 times the level number
++    uint64_t mMaxLumaPs;
++    uint64_t mMaxLumaSr;
++  };
++  // H.265 Tables A.8 (MaxLumaPs) and A.9 (MaxLumaSr, Main tier).
++  static constexpr Level kLevels[] = {
++      {30, 36864, 552960},          {60, 122880, 3686400},
++      {63, 245760, 7372800},        {90, 552960, 16588800},
++      {93, 983040, 33177600},       {120, 2228224, 66846720},
++      {123, 2228224, 133693440},    {150, 8912896, 267386880},
++      {153, 8912896, 534773760},    {156, 8912896, 1069547520},
++      {180, 35651584, 1069547520},  {183, 35651584, 2139095040},
++      {186, 35651584, 4278190080}};
++  const uint64_t pictureSize =
++      static_cast<uint64_t>(std::max(aImage.width, 0)) *
++      static_cast<uint64_t>(std::max(aImage.height, 0));
++  const double sampleRate =
++      static_cast<double>(pictureSize) * std::max(aFrameRate, 0.0);
++  // Beyond every level's limits, the highest level is the closest claim.
++  uint8_t levelIdc = kLevels[std::size(kLevels) - 1].mLevelIdc;
++  for (const auto& level : kLevels) {
++    if (pictureSize <= level.mMaxLumaPs &&
++        sampleRate <= static_cast<double>(level.mMaxLumaSr)) {
++      levelIdc = level.mLevelIdc;
++      break;
++    }
++  }
++  H265CodecDetails details;
++  details.general_profile_space = 0;
++  details.general_tier_flag = false;
++  details.general_profile_idc = H265ProfileTierLevel::kProfileIdcMain10;
++  // general_profile_compatibility_flag[2] (Main 10), in the bit order
++  // ExtractH265CodecDetails stores: flag j at bit 31 - j.
++  details.general_profile_compatibility_flags = 1u << (31 - 2);
++  // progressive_source_flag, non_packed_constraint_flag and
++  // frame_only_constraint_flag (0xB0), left-aligned like the parsed bytes.
++  details.general_constraint_indicator_flags = uint64_t(0xB0) << 40;
++  details.general_level_idc = levelIdc;
++  return details;
++}
++
+ // Derive the decoder configuration a codec string leaves out: a common default
+ // for VP8, VP9 and AV1, and for HEVC the profile, tier and level that the
+ // string does carry.
+@@ -1079,11 +1181,18 @@ static void MaybeSynthesizeCodecConfig(VideoInfo* aInfo,
+     LOG("Synthesized default config for profile-less {} (seq_level_idx={})",
+         aInfo->mMimeType.get(), static_cast<unsigned>(op.mLevel));
+   } else if (MP4Decoder::IsHEVC(aInfo->mMimeType)) {
+-    // The track exists only because one of the codecs parsed as HEVC, so the
+-    // loop always finds it.
++    // The track exists only because one of the codecs parsed as HEVC or as
++    // Dolby Vision, so the loop always finds it.
+     for (const auto& codec : aContainer.ExtendedType().Codecs().Range()) {
+       H265CodecDetails details;
+-      if (!ExtractH265CodecDetails(codec, &details)) {
++      DolbyVisionCodecDetails dolbyVision;
++      if (ExtractDolbyVisionCodecDetails(codec, &dolbyVision)) {
++        // The string names the Dolby Vision profile, not the HEVC base
++        // layer's; Profiles 5 and 8 are HEVC Main 10.
++        details = DolbyVisionHEVCMain10Details(
++            aInfo->mImage,
++            aContainer.ExtendedType().GetFramerate().valueOr(0.0));
++      } else if (!ExtractH265CodecDetails(codec, &details)) {
+         continue;
+       }
+       aInfo->mExtraData = H265::CreateExtraData(details, aInfo->mImage);
+@@ -1105,6 +1214,20 @@ void MediaCapabilities::CreateNonWebRTCDecodingInfo(
+     MOZ_ASSERT(aVideoContainer.isSome(),
+                "configuration is valid and supported");
+     auto videoTracks = DecoderTraits::GetTracksInfo(*aVideoContainer);
++    if (videoTracks.IsEmpty() &&
++        HasDolbyVisionCodec(aVideoContainer->ExtendedType())) {
++      // The Dolby Vision answer follows the decoding process's report, and a
++      // report refreshed since the support check above no longer claims this
++      // profile: the type is unsupported, not malformed.
++      MediaCapabilitiesDecodingInfo info;
++      info.mSupported = false;
++      info.mSmooth = false;
++      info.mPowerEfficient = false;
++      LOG("Dolby Vision profile no longer reported: {} -> {}", aConfiguration,
++          info);
++      aPromise->MaybeResolve(std::move(info));
++      return;
++    }
+     // If the MIME type does not imply a codec, the string MUST
+     // also have one and only one parameter that is named codecs with a value
+     // describing a single media codec. Otherwise, it MUST contain no
+--- a/dom/media/mediasource/test/mochitest.toml
++++ b/dom/media/mediasource/test/mochitest.toml
+@@ -232,6 +232,8 @@ support-files = [
+ 
+ ["test_ChangeWhileWaitingOnMissingData_mp4.html"]
+ 
++["test_DolbyVisionCodecStrings.html"]
++
+ ["test_DrainOnMissingData_mp4.html"]
+ 
+ ["test_EndedEvent.html"]
+--- /dev/null
++++ b/dom/media/mediasource/test/test_DolbyVisionCodecStrings.html
+@@ -0,0 +1,109 @@
++<!DOCTYPE html>
++<html>
++<head>
++<title>Dolby Vision codec strings: one answer for every capability API</title>
++<script src="/tests/SimpleTest/SimpleTest.js"></script>
++<link rel="stylesheet" type="text/css" href="/tests/SimpleTest/test.css" />
++</head>
++<body>
++<script class="testbody" type="text/javascript">
++"use strict";
++
++// canPlayType, MediaSource.isTypeSupported and mediaCapabilities.decodingInfo
++// answer a Dolby Vision codecs string from one decision: the profiles the RDD
++// process reported that it maps, and this build rendering them completely.
++// The harness cannot set what RDD reports, so this test checks what holds on
++// every machine: once the report has arrived, Profile 8 gets the same answer
++// from every API, and only when HEVC Main 10 plays; Profile 5 (no readback
++// rule yet), every other profile and every malformed string are declined
++// everywhere.
++
++SimpleTest.waitForExplicitFinish();
++
++const DECLINED = [
++  // Profile 5 waits for the readback rule.
++  "dvh1.05.06", "dvhe.05.06", "dvh1.05.09",
++  // Profiles this build never maps.
++  "dvh1.04.06", "dvhe.04.06", "dvh1.07.06", "dvhe.07.06", "dvh1.09.06",
++  "dvav.09.05", "dva1.09.05", "dav1.10.06",
++  // Malformed.
++  "dvh1.8.6", "dvh1.08.6", "dvh1.08", "dvh1.08.06.01", "dvh1.08.00",
++  "dvh1.08.14", "DVH1.08.06", "dvh1.0x.06",
++];
++
++const PROFILE8 = ["dvh1.08.06", "dvhe.08.06", "dvh1.08.10", "dvhe.08.01"];
++
++// An HEVC Main 10 string: a claimed Dolby Vision string implies it plays.
++const HEVC_MAIN10 = 'video/mp4; codecs="hvc1.2.4.L153.B0"';
++
++function mp4(codec) {
++  return `video/mp4; codecs="${codec}"`;
++}
++
++async function decodingInfo(type, contentType) {
++  const info = await navigator.mediaCapabilities.decodingInfo({
++    type,
++    video: {
++      contentType,
++      width: 1920,
++      height: 1080,
++      bitrate: 10000000,
++      framerate: 24,
++    },
++  });
++  return info.supported;
++}
++
++async function answers(codec) {
++  const type = mp4(codec);
++  const video = document.createElement("video");
++  return {
++    canPlayType: video.canPlayType(type),
++    isTypeSupported: MediaSource.isTypeSupported(type),
++    file: await decodingInfo("file", type),
++    mediaSource: await decodingInfo("media-source", type),
++  };
++}
++
++(async () => {
++  // For a Dolby Vision string, decodingInfo waits for the decoding process
++  // to report its codec support (launching it if needed) before it answers,
++  // while canPlayType and isTypeSupported decline until that report has
++  // arrived. Wait for it first, so every answer below comes from the same
++  // report. On a build that claims Profile 8, this also runs decodingInfo's
++  // decoder probe with the synthesized HEVC Main 10 configuration.
++  const firstAnswer = await decodingInfo("file", mp4("dvh1.08.06"));
++  info(`dvh1.08.06 decodingInfo once reported: ${firstAnswer}`);
++  const hevcMain10Decodes = await decodingInfo("file", HEVC_MAIN10);
++  info(`HEVC Main 10 decodingInfo: ${hevcMain10Decodes}`);
++
++  for (const codec of DECLINED) {
++    const a = await answers(codec);
++    is(a.canPlayType, "", `canPlayType declines ${codec}`);
++    ok(!a.isTypeSupported, `isTypeSupported declines ${codec}`);
++    ok(!a.file, `decodingInfo (file) declines ${codec}`);
++    ok(!a.mediaSource, `decodingInfo (media-source) declines ${codec}`);
++  }
++
++  const hevcMain10 =
++    document.createElement("video").canPlayType(HEVC_MAIN10) != "";
++  for (const codec of PROFILE8) {
++    const a = await answers(codec);
++    const claimed = a.isTypeSupported;
++    info(`${codec}: ${JSON.stringify(a)}`);
++    is(a.canPlayType, claimed ? "probably" : "",
++       `canPlayType agrees with isTypeSupported for ${codec}`);
++    is(a.file, claimed,
++       `decodingInfo (file) agrees with isTypeSupported for ${codec}`);
++    is(a.mediaSource, claimed,
++       `decodingInfo (media-source) agrees with isTypeSupported for ${codec}`);
++    if (claimed) {
++      ok(hevcMain10, `${codec} is claimed only where HEVC Main 10 plays`);
++    }
++  }
++
++  SimpleTest.finish();
++})();
++</script>
++</body>
++</html>
+--- a/dom/media/mp4/MP4Decoder.cpp
++++ b/dom/media/mp4/MP4Decoder.cpp
+@@ -93,6 +93,20 @@ nsTArray<UniquePtr<TrackInfo>> MP4Decoder::GetTracksInfo(
+       tracks.AppendElement(std::move(trackInfo));
+       continue;
+     }
++    // A Dolby Vision string names an HEVC Main 10 stream that this build
++    // presents mapped, so it is a track only for a profile the decoding
++    // process maps and this build renders completely. Any other Dolby Vision
++    // string stays an unknown codec, as it was before Dolby Vision support.
++    DolbyVisionCodecDetails dolbyVision;
++    if (isVideo && ExtractDolbyVisionCodecDetails(codec, &dolbyVision) &&
++        PDMFactory::IsDolbyVisionProfileClaimed(dolbyVision.mProfile)) {
++      auto trackInfo =
++          CreateTrackInfoWithMIMETypeAndContainerTypeExtraParameters(
++              "video/hevc"_ns, aType);
++      trackInfo->GetAsVideoInfo()->mColorDepth = gfx::ColorDepth::COLOR_10;
++      tracks.AppendElement(std::move(trackInfo));
++      continue;
++    }
+     if (StaticPrefs::media_hevc_enabled() && IsH265CodecString(codec)) {
+       auto trackInfo =
+           CreateTrackInfoWithMIMETypeAndContainerTypeExtraParameters(
+--- a/dom/media/platforms/MediaCodecsSupport.cpp
++++ b/dom/media/platforms/MediaCodecsSupport.cpp
+@@ -141,6 +141,51 @@ bool MCSInfo::SupportsHardwareDecode(
+       aSupportedCodecs.contains(GetCodecDefinition(aCodec).hwDecodeSupport));
+ }
+ 
++/* static */
++MediaCodecsSupported MCSInfo::GetDolbyVisionDecodeSupport(
++    uint32_t aCoreProfileMask, bool aHEVCMain10Decodes,
++    bool aHEVCStrictDolbyVisionRecords) {
++  MediaCodecsSupported support;
++  if (!aHEVCMain10Decodes || !aHEVCStrictDolbyVisionRecords) {
++    return support;
++  }
++  if (aCoreProfileMask & (1u << 5)) {
++    support += MediaCodecsSupport::DolbyVisionProfile5Decode;
++  }
++  if (aCoreProfileMask & (1u << 8)) {
++    support += MediaCodecsSupport::DolbyVisionProfile8Decode;
++  }
++  return support;
++}
++
++/* static */
++bool MCSInfo::IsDolbyVisionRendererComplete(uint8_t aProfile) {
++  switch (aProfile) {
++    case 5:
++      return kDolbyVisionProfile5ReadbackImplemented;
++    case 8:
++      return true;
++    default:
++      return false;
++  }
++}
++
++/* static */
++bool MCSInfo::IsDolbyVisionProfileClaimed(
++    uint8_t aProfile, const MediaCodecsSupported& aReported) {
++  if (!IsDolbyVisionRendererComplete(aProfile)) {
++    return false;
++  }
++  switch (aProfile) {
++    case 5:
++      return aReported.contains(MediaCodecsSupport::DolbyVisionProfile5Decode);
++    case 8:
++      return aReported.contains(MediaCodecsSupport::DolbyVisionProfile8Decode);
++    default:
++      return false;
++  }
++}
++
+ #ifdef MOZ_WIDGET_ANDROID
+ DecodeSupportSet MCSInfo::GetMediaCodecDecodeSupportForColorDepth(
+     const MediaCodec& aCodec, const DecodeSupportSet& aSupport,
+--- a/dom/media/platforms/MediaCodecsSupport.h
++++ b/dom/media/platforms/MediaCodecsSupport.h
+@@ -56,13 +56,19 @@ using MediaCodecSet = EnumSet<MediaCodec, uint64_t>;
+ // don't support HW audio decode/encode, but they are included
+ // for debug purposes / check for erroneous PDM return values.
+ // Example: MediaCodecsSupport::AACSoftwareDecode
++//
++// The Dolby Vision entries are not codecs of their own: a Dolby Vision
++// stream decodes as HEVC. Each says that the decoding process maps that
++// profile's pictures for display; see MCSInfo::GetDolbyVisionDecodeSupport().
+ enum class MediaCodecsSupport : int {
+ #define X(name)                                                       \
+   SW_DECODE(name), HW_DECODE(name), SW_ENCODE(name), HW_ENCODE(name), \
+       LACK_HW_EXTENSION(name),
+   CODEC_LIST
+ #undef X
+-      SENTINEL
++      DolbyVisionProfile5Decode,
++  DolbyVisionProfile8Decode,
++  SENTINEL
+ };
+ 
+ // Enumset containing per-codec SW/HW support
+@@ -71,15 +77,32 @@ using MediaCodecsSupported = EnumSet<MediaCodecsSupport, uint64_t>;
+ // Whether the platform supports a DRM scheme. Unknown until it is queried.
+ enum class DrmSchemeSupport : uint8_t { Unknown, Unsupported, Supported };
+ 
+-// All decode related entries, including the lack of HW extension entries.
++// All decode related entries, including the lack of HW extension entries
++// and the Dolby Vision entries.
+ inline constexpr MediaCodecsSupported kMediaCodecsDecodeMask = {
+ #define X(name)                                                             \
+   MediaCodecsSupport::SW_DECODE(name), MediaCodecsSupport::HW_DECODE(name), \
+       MediaCodecsSupport::LACK_HW_EXTENSION(name),
+     CODEC_LIST
+ #undef X
++        MediaCodecsSupport::DolbyVisionProfile5Decode,
++    MediaCodecsSupport::DolbyVisionProfile8Decode,
++};
++
++// The Dolby Vision entries only.
++inline constexpr MediaCodecsSupported kMediaCodecsDolbyVisionMask = {
++    MediaCodecsSupport::DolbyVisionProfile5Decode,
++    MediaCodecsSupport::DolbyVisionProfile8Decode,
+ };
+ 
++// Dolby Vision Profile 5 has no base layer to fall back to, so this build may
++// tell a page that it plays only once content readback of a display-mapped
++// picture (drawImage, WebGL upload, captureStream) returns that picture's SDR
++// mapping (docs/FIREFOX_DOLBY_VISION.md, section 9, in the ROG HDR project).
++// That readback rule is not implemented yet. The patch that implements it
++// sets this to true; nothing else declines Profile 5 codec strings.
++inline constexpr bool kDolbyVisionProfile5ReadbackImplemented = false;
++
+ // All encode related entries.
+ inline constexpr MediaCodecsSupported kMediaCodecsEncodeMask = {
+ #define X(name) \
+@@ -241,6 +264,27 @@ class MCSInfo final {
+     return aSupportedCodecs & kMediaCodecsEncodeMask;
+   }
+ 
++  // The Dolby Vision entries a decoding process reports at startup: the
++  // intersection of the profiles the mapping core maps (aCoreProfileMask, bit
++  // n for Profile n, from rog_dovi_map_profiles()), an HEVC Main 10 decoder
++  // being present, and that HEVC decoder publishing the strict per-picture
++  // Dolby Vision record (it has the dovi_metadata_strict option). Only
++  // Profiles 5 and 8 have entries; no other profile is ever reported.
++  static MediaCodecsSupported GetDolbyVisionDecodeSupport(
++      uint32_t aCoreProfileMask, bool aHEVCMain10Decodes,
++      bool aHEVCStrictDolbyVisionRecords);
++
++  // True when this build presents every picture of a Dolby Vision aProfile
++  // stream that the decoding process maps: Profile 8 always, Profile 5 once
++  // kDolbyVisionProfile5ReadbackImplemented, any other profile never.
++  static bool IsDolbyVisionRendererComplete(uint8_t aProfile);
++
++  // True when a page may be told that Dolby Vision aProfile plays: the
++  // decoding process reported that profile in aReported, and this build's
++  // renderer for it is complete.
++  static bool IsDolbyVisionProfileClaimed(uint8_t aProfile,
++                                          const MediaCodecsSupported& aReported);
++
+   // Returns true if SW/HW decode enum for a given codec is present in the args.
+   static bool SupportsSoftwareDecode(
+       const MediaCodecsSupported& aSupportedCodecs, const MediaCodec& aCodec);
+--- a/dom/media/platforms/PDMFactory.cpp
++++ b/dom/media/platforms/PDMFactory.cpp
+@@ -504,6 +504,32 @@ DecodeSupportSet PDMFactory::Supports(
+   return current->Supports(aParams, aDiagnostics);
+ }
+ 
++already_AddRefed<PlatformDecoderModule> PDMFactory::GetDolbyVisionModule()
++    const {
++  if (mEMEPDM) {
++    return nullptr;
++  }
++  // Dolby Vision Profiles 5 and 8 are 10-bit HEVC streams, so the module
++  // that would decode them is the one that decodes HEVC Main 10.
++  UniquePtr<TrackInfo> hevc = CreateTrackInfoWithMIMEType("video/hevc"_ns);
++  if (!hevc || !hevc->GetAsVideoInfo()) {
++    return nullptr;
++  }
++  hevc->GetAsVideoInfo()->mColorDepth = gfx::ColorDepth::COLOR_10;
++  return GetDecoderModule(SupportDecoderParams(*hevc), nullptr);
++}
++
++media::MediaCodecsSupported PDMFactory::DolbyVisionSupport() const {
++  RefPtr<PlatformDecoderModule> module = GetDolbyVisionModule();
++  return module ? module->DolbyVisionSupport() : media::MediaCodecsSupported{};
++}
++
++RefPtr<GenericNonExclusivePromise> PDMFactory::DolbyVisionSupportKnown() const {
++  RefPtr<PlatformDecoderModule> module = GetDolbyVisionModule();
++  return module ? module->DolbyVisionSupportKnown()
++                : GenericNonExclusivePromise::CreateAndResolve(true, __func__);
++}
++
+ RefPtr<PDMSupportsDecoderPromise> PDMFactory::SupportsAsync(
+     const SupportDecoderParams& aParams) const {
+   if (mEMEPDM) {
+@@ -963,6 +989,11 @@ media::MediaCodecsSupported PDMFactory::Supported(bool aForceRefresh) {
+           cd.codec,
+           PDMFactorySupport::IsTypeSupported(nsCString(cd.mimeTypeString)));
+     }
++    // Dolby Vision pictures are mapped in RDD only; every other process
++    // reports exactly what it did before.
++    if (XRE_IsRDDProcess()) {
++      supported += PDMFactorySupport::DolbyVisionSupport();
++    }
+ #ifdef MOZ_WIDGET_ANDROID
+     if (AndroidDecoderModule::IsJavaDecoderModuleAllowed()) {
+       supported += AndroidDecoderModule::GetSupportedCodecs();
+@@ -1039,5 +1070,20 @@ bool PDMFactory::AllDecodersAreRemote() {
+          StaticPrefs::media_rdd_wav_enabled();
+ }
+ 
++/* static */
++bool PDMFactory::IsDolbyVisionProfileClaimed(uint8_t aProfile) {
++  // The module that would decode the stream answers: in a content process
++  // the remote module of the process HEVC goes to, with what that process
++  // reported (none before it has, never a guess); a module that decodes
++  // HEVC without mapping (FFmpeg in this process, say) answers none.
++  return media::MCSInfo::IsDolbyVisionProfileClaimed(
++      aProfile, PDMFactorySupport::DolbyVisionSupport());
++}
++
++/* static */
++RefPtr<GenericNonExclusivePromise> PDMFactory::EnsureDolbyVisionSupportKnown() {
++  return PDMFactorySupport::DolbyVisionSupportKnown();
++}
++
+ #undef PDM_INIT_LOG
+ }  // namespace mozilla
+--- a/dom/media/platforms/PDMFactory.h
++++ b/dom/media/platforms/PDMFactory.h
+@@ -54,6 +54,14 @@ class PDMFactory final {
+   RefPtr<PDMSupportsDecoderPromise> SupportsAsync(
+       const SupportDecoderParams& aParams) const;
+ 
++  // The Dolby Vision entries of the module that would decode an HEVC Main 10
++  // stream (PlatformDecoderModule::DolbyVisionSupport()), or none.
++  media::MediaCodecsSupported DolbyVisionSupport() const;
++  // Resolves once that module's DolbyVisionSupport() answers from what its
++  // decoding process reported
++  // (PlatformDecoderModule::DolbyVisionSupportKnown()).
++  RefPtr<GenericNonExclusivePromise> DolbyVisionSupportKnown() const;
++
+   // Strictest support query: actually creates the decoder that would handle
+   // aParams, initializes it, and reports support reflecting whether that
+   // decoder is hardware-accelerated. Whereas SupportsAsync() trusts the
+@@ -85,6 +93,16 @@ class PDMFactory final {
+ 
+   static bool AllDecodersAreRemote();
+ 
++  // True when a page may be told that Dolby Vision aProfile plays: the module
++  // that would decode HEVC Main 10 maps that profile (for a remote module, its
++  // process reported so), and this build renders it completely
++  // (MCSInfo::IsDolbyVisionProfileClaimed()). Synchronous and never a guess:
++  // false until the decoding process has reported to this process.
++  static bool IsDolbyVisionProfileClaimed(uint8_t aProfile);
++  // Resolves once IsDolbyVisionProfileClaimed() answers from the decoding
++  // process's report; for asynchronous callers (mediaCapabilities).
++  static RefPtr<GenericNonExclusivePromise> EnsureDolbyVisionSupportKnown();
++
+   // For GTests
+   class MOZ_RAII AutoForcePDM {
+    public:
+@@ -103,6 +121,9 @@ class PDMFactory final {
+   void CreateContentPDMs();
+   void CreateDefaultPDMs();
+ 
++  // The module that would decode an HEVC Main 10 stream, or null.
++  already_AddRefed<PlatformDecoderModule> GetDolbyVisionModule() const;
++
+   // Startup the provided PDM and add it to our list if successful.
+   bool StartupPDM(already_AddRefed<PlatformDecoderModule> aPDM,
+                   bool aInsertAtBeginning = false);
+--- a/dom/media/platforms/PDMFactorySupport.cpp
++++ b/dom/media/platforms/PDMFactorySupport.cpp
+@@ -115,6 +115,27 @@ media::DecodeSupportSet PDMFactorySupport::IsSupported(
+   return support->Supports(aParams, aDiagnostics);
+ }
+ 
++/* static */
++media::MediaCodecsSupported PDMFactorySupport::DolbyVisionSupport() {
++  RefPtr<PDMFactorySupport> support = Instance();
++  if (!support) {
++    // Past `AppShutdownConfirmed`; report unsupported.
++    return media::MediaCodecsSupported{};
++  }
++  return support->mFactory->DolbyVisionSupport();
++}
++
++/* static */
++RefPtr<GenericNonExclusivePromise> PDMFactorySupport::DolbyVisionSupportKnown() {
++  RefPtr<PDMFactorySupport> support = Instance();
++  if (!support) {
++    // Past `AppShutdownConfirmed`; DolbyVisionSupport() answers none.
++    return GenericNonExclusivePromise::CreateAndReject(
++        NS_ERROR_ILLEGAL_DURING_SHUTDOWN, __func__);
++  }
++  return support->mFactory->DolbyVisionSupportKnown();
++}
++
+ /* static */
+ RefPtr<PDMSupportsDecoderPromise> PDMFactorySupport::IsSupportedAsync(
+     const SupportDecoderParams& aParams) {
+--- a/dom/media/platforms/PDMFactorySupport.h
++++ b/dom/media/platforms/PDMFactorySupport.h
+@@ -45,6 +45,13 @@ class PDMFactorySupport final {
+   static media::DecodeSupportSet IsSupported(
+       const SupportDecoderParams& aParams,
+       DecoderDoctorDiagnostics* aDiagnostics);
++  // The Dolby Vision entries of this process's HEVC Main 10 decoder module
++  // (PDMFactory::DolbyVisionSupport()); empty past `AppShutdownConfirmed`.
++  static media::MediaCodecsSupported DolbyVisionSupport();
++  // Resolves once DolbyVisionSupport() answers from what the decoding process
++  // reported (PDMFactory::DolbyVisionSupportKnown()); rejects past
++  // `AppShutdownConfirmed`.
++  static RefPtr<GenericNonExclusivePromise> DolbyVisionSupportKnown();
+ 
+   // Asynchronous variant of `IsSupported`. Resolves once the module that would
+   // handle `aParams` can report accurate (hardware-inclusive) support; for
+--- a/dom/media/platforms/PlatformDecoderModule.h
++++ b/dom/media/platforms/PlatformDecoderModule.h
+@@ -460,6 +460,23 @@ class PlatformDecoderModule {
+                                                     __func__);
+   }
+ 
++  // The Dolby Vision profiles whose pictures this module maps for display
++  // when it decodes their HEVC streams, as MediaCodecsSupport
++  // DolbyVisionProfile*Decode entries
++  // (MCSInfo::GetDolbyVisionDecodeSupport()). None unless a module overrides
++  // it; a module that proxies to a remote process answers with what that
++  // process reported, and none before it has. A module without them still
++  // decodes a Dolby Vision stream's HEVC base layer as ordinary HEVC.
++  virtual media::MediaCodecsSupported DolbyVisionSupport() const { return {}; }
++
++  // Resolves once DolbyVisionSupport() answers from what the decoding
++  // process reported: at once, unless the module waits for a remote process
++  // to report. Rejects if that process cannot report; DolbyVisionSupport()
++  // then answers none.
++  virtual RefPtr<GenericNonExclusivePromise> DolbyVisionSupportKnown() const {
++    return GenericNonExclusivePromise::CreateAndResolve(true, __func__);
++  }
++
+  protected:
+   PlatformDecoderModule() = default;
+   virtual ~PlatformDecoderModule() = default;
+--- a/dom/media/platforms/ffmpeg/DolbyVisionMapper.cpp
++++ b/dom/media/platforms/ffmpeg/DolbyVisionMapper.cpp
+@@ -352,6 +352,12 @@ bool DolbyVisionMapper::HasNoBaseFallback(const DolbyVisionConfig& aConfig) {
+   return aConfig.mProfile == 5;
+ }
+ 
++/* static */
++uint32_t DolbyVisionMapper::ProfileMask() {
++  const DolbyVisionCore* core = LoadDolbyVisionCore();
++  return core ? core->mProfileMask : 0;
++}
++
+ /* static */
+ already_AddRefed<DolbyVisionMapper> DolbyVisionMapper::Create(
+     const DolbyVisionConfig& aConfig, uint64_t aInputNode) {
+--- a/dom/media/platforms/ffmpeg/DolbyVisionMapper.h
++++ b/dom/media/platforms/ffmpeg/DolbyVisionMapper.h
+@@ -67,6 +67,11 @@ class DolbyVisionMapper final {
+   // base, so its base layer is never shown.
+   static bool HasNoBaseFallback(const DolbyVisionConfig& aConfig);
+ 
++  // The profiles the core maps on DMABufRenderNode() (bit n for Profile n),
++  // from the process's single rog_dovi_map_profiles() call; loads the core
++  // on first use. 0 when the core is not installed or not usable.
++  static uint32_t ProfileMask();
++
+   // The mapper of one stream, or null when the core is not installed or not
+   // usable, or cannot map aConfig's profile. aInputNode is the render node of
+   // the GPU that produces the stream's DMABuf pictures, or 0 when the
+--- a/dom/media/platforms/ffmpeg/FFmpegDecoderModule.h
++++ b/dom/media/platforms/ffmpeg/FFmpegDecoderModule.h
+@@ -310,6 +310,48 @@ class FFmpegDecoderModule : public PlatformDecoderModule {
+     return supports;
+   }
+ 
++#ifdef FFMPEG_DOLBY_VISION_MAPPER
++  // Dolby Vision pictures are mapped in the RDD process only
++  // (docs/FIREFOX_DOLBY_VISION.md, section 8, in the ROG HDR project). The
++  // answer intersects the profiles the mapping core maps, this module
++  // decoding HEVC Main 10, and the loaded HEVC decoder having the
++  // dovi_metadata_strict option on its AVClass.
++  media::MediaCodecsSupported DolbyVisionSupport() const override {
++    if (!XRE_IsRDDProcess()) {
++      return media::MediaCodecsSupported{};
++    }
++    UniquePtr<TrackInfo> hevc = CreateTrackInfoWithMIMEType("video/hevc"_ns);
++    if (!hevc || !hevc->GetAsVideoInfo()) {
++      return media::MediaCodecsSupported{};
++    }
++    hevc->GetAsVideoInfo()->mColorDepth = gfx::ColorDepth::COLOR_10;
++    const bool main10 =
++        !Supports(SupportDecoderParams(*hevc), nullptr).isEmpty();
++    const bool strict =
++        main10 &&
++        FFmpegVideoDecoder<V>::HEVCDecoderHasDolbyVisionStrictOption(mLib);
++    // Loads the core and runs rog_dovi_map_profiles() once per process; not
++    // needed when the decoder cannot give the core a record anyway.
++    // TODO: measure what this synchronous call (Vulkan device creation) adds
++    // to RDD startup (docs/FIREFOX_DOLBY_VISION.md, section 10).
++    const uint32_t mask = strict ? DolbyVisionMapper::ProfileMask() : 0;
++    const media::MediaCodecsSupported support =
++        media::MCSInfo::GetDolbyVisionDecodeSupport(mask, main10, strict);
++    MOZ_LOG_FMT(
++        sPDMLog, LogLevel::Info,
++        "FFmpeg Dolby Vision: HEVC Main 10 {}, dovi_metadata_strict {}, core "
++        "profile mask {:#x}: Profile 5 {}, Profile 8 {}",
++        main10 ? "decodes" : "absent", strict ? "present" : "absent", mask,
++        support.contains(media::MediaCodecsSupport::DolbyVisionProfile5Decode)
++            ? "mapped"
++            : "not mapped",
++        support.contains(media::MediaCodecsSupport::DolbyVisionProfile8Decode)
++            ? "mapped"
++            : "not mapped");
++    return support;
++  }
++#endif
++
+  protected:
+   bool SupportsColorDepth(
+       gfx::ColorDepth aColorDepth,
