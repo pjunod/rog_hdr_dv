@@ -18,9 +18,13 @@ attached the previous picture's state.
 Replace the last-NAL rule with one locator shared by both modes. It
 accepts exactly one layer-0, temporal-id-0 RPU after the picture's last
 VCL NAL unit (any layer), followed only by layer-0 NAL units that may
-start the next access unit: VPS, SPS, PPS, AUD and prefix SEI. Those
-trailing NAL units are still decoded by the normal NAL loop. A packet
-without a VCL NAL unit, and extradata, carry no RPU.
+start the next access unit: VPS, SPS, PPS, AUD and prefix SEI. Per H.265
+7.4.2.4.4 these are the non-VCL types that may begin an access unit
+before its first VCL NAL unit (an AUD first; VPS, SPS, PPS and prefix SEI
+before the first slice). The observed stream uses VPS, SPS and PPS; AUD
+and prefix SEI are covered by synthetic tests. Those trailing NAL units
+are still decoded by the normal NAL loop. A packet without a VCL NAL
+unit, and extradata, carry no RPU.
 
 The RPU is still parsed in the pre-scan before any slice is decoded, so
 frame threads observe it as before. Strict mode stays fail-closed: any
@@ -28,8 +32,22 @@ type-62 NAL unit the locator does not accept (a second RPU, an RPU before
 the last VCL NAL unit, an RPU on another layer or temporal sub-layer, or
 an RPU followed by EOS, EOB, filler, suffix SEI, type 63 or a reserved or
 unspecified type) flushes the Dolby context and drops the raw RPU of the
-access unit. Default mode keeps its existing behaviour when no RPU is
-located.
+access unit.
+
+Behaviour changes relative to +rogdv4.2 besides the located RPU:
+
+- Two type-62 NAL units where the second ended the packet: 4.2 used the
+  last one; this patch uses none, so in default mode the previous
+  picture's state attaches.
+- An RPU ending a packet that has no VCL NAL unit: 4.2 took it and kept
+  it for the next picture; this patch ignores it in default mode and, in
+  strict mode, flushes the Dolby context. The strict-mode flush of such
+  an orphan RPU is new.
+
+Otherwise default mode keeps its behaviour when no RPU is located.
+
+An RPU followed by EOS or EOB is still rejected, as in 4.2; this
+limitation is lifted by the following patch.
 
 Bump the package revision to +rogdv4.3.
 ---

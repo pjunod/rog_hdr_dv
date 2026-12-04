@@ -84,5 +84,224 @@
   "real parameter-set value change across the RPU boundary",
   "multi-layer MV-HEVC",
   "cause of cold-start drops shared with plain HEVC (outside the Dolby path)"
- ]
+ ],
+ "strict_reject_evidence": {
+  "method": "one packet of the Profile 5 stream edited in memory before the decoder; picture, next good picture and all other frames compared with an unedited decode of the same build; first 60 packets; threads 1 and frame threading",
+  "sources": {
+   "4.3": "tree 03d649018ed522b6d65bac1364eb26e9b92bf2c3 (installed +rogdv4.3)",
+   "4.4": "tree 5a0506b3ae855bef6348498e42db042cdf388d4a (patch 0018, source only)"
+  },
+  "value_legend": {
+   "none": "no Dolby metadata and no RPU buffer",
+   "own RPU": "RPU buffer equals the packet's own RPU and metadata equals the unedited decode",
+   "marker": "strict marker present"
+  },
+  "cases": {
+   "a: second RPU after the RPU": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "b: RPU before the last VCL NAL unit": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "c: RPU with nuh_layer_id 1": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "d: RPU with temporal_id 1": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "e1: suffix SEI (40) after the RPU": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "e2: reserved type 41 after the RPU": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "f: type-62 NAL removed from a picture": {
+    "4.3_strict": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "g: packet holding only an unrelated RPU inserted before a good packet": {
+    "4.3_strict": {
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "next_good_picture": "own RPU"
+    }
+   },
+   "h: EOS (36) after the RPU": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "own RPU, marker",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "own RPU",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "i: EOS then EOB (37) after the RPU": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "own RPU, marker",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "own RPU",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "k: packet holding only VPS/SPS/PPS inserted before a good packet": {
+    "4.3_strict": {
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "next_good_picture": "own RPU"
+    }
+   }
+  },
+  "threads_identical": true,
+  "other_frames_changed": 0,
+  "luma_changed": 0,
+  "finding_4_3": "Strict mode published the previous picture's Dolby metadata, without an RPU buffer or strict marker, for a picture whose packet had no type-62 NAL unit. Present since the strict mode was added (also in 4.2). Fixed in 0018 (+rogdv4.4).",
+  "difference_4_3_to_4_4": [
+   "case f strict: previous picture metadata -> none",
+   "cases h and i (EOS, EOS+EOB after the RPU): rejected -> own RPU in both modes"
+  ],
+  "full_stream_4_4_source": {
+   "strict": "6314/6314 frames with RPU buffer, metadata and marker",
+   "default": "6314/6314 frames with own RPU",
+   "identical_to_4_3": true,
+   "threads": "1 and frame threading identical"
+  },
+  "not_shown": "case k (parameter-set-only packet) shows no change at the next picture; this stream's RPUs were not shown to depend on the previous RPU, so the absence of a flush there is established by code, not by an observable reference failure"
+ }
 }

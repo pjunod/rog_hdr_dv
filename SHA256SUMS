@@ -377,4 +377,5 @@ f6056daff301093e7bf892c7c8e699a78a00a408f77f5bc8ab366d76cc53cfb4  patches/ubuntu
 b91d3320722f45d7cf4547e7766f0f02c65bf35e1ba31416b989d11664c0002a  patches/ubuntu-webkitgtk-native-hdr/0016-skia-release-gl-resources-with-their-own-context-current.patch
 33ce416be139b89e760c06b7b996ea2f5577ab54aa006d4bcbc940649f596fdb  patches/ubuntu-webkitgtk-native-hdr/0017-tests-make-the-focused-image-colour-regressions-build.patch
 8156af903e351c3d0c9341c1960aab858590f16d936e2a2ba2b4a9da91785617  patches/ubuntu-network-manager-suspend/0001-keep-network-filesystem-devices-up-through-suspend.patch
-9cb9124f89aedaa3242ce5a53f36d06605de979977f11b17278ffe27046d6c46  patches/ubuntu-ffmpeg-system-dv/0017-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch
+2b07b14bbfbe222a82fc2d637d47c2ba8763509ed3b107b67d5c05e6c018ede9  patches/ubuntu-ffmpeg-system-dv/0017-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch
+9d1d233f7dd59562526dd96af0d85d418e0e23b01d186704cceceebb243ff047  patches/ubuntu-ffmpeg-system-dv/0018-publish-no-strict-metadata-for-a-picture-without-its-RPU.patch

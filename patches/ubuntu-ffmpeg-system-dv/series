@@ -15,3 +15,4 @@
 0015-derive-augmented-library-dependencies-from-the-package-version.patch
 0016-require-public-target-api-v2-sdk-contract.patch
 0017-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch
+0018-publish-no-strict-metadata-for-a-picture-without-its-RPU.patch
