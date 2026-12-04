@@ -1,0 +1,35 @@
+From 076841b1f3612f44c84d252bc5c8bc9b7dc63d6f Mon Sep 17 00:00:00 2001
+From: ROG HDR contributors <rog-hdr@invalid>
+Date: Fri, 4 Dec 2026 10:40:21 -0500
+Subject: [PATCH] Use an ABI-specific libplacebo minimum for libavfilter
+
+The private SDK shlibs entry pins its exact package revision. Resolve the libplacebo.so.360rog1 import through the existing source shlibs override with the verified minimum from the signed ROG feed. Keep exact dependencies within the rebuilt FFmpeg package set.
+---
+ debian/changelog               | 7 +++++++
+ debian/rog-system-dv.shlibs.in | 1 +
+ 2 files changed, 8 insertions(+)
+
+diff --git a/debian/changelog b/debian/changelog
+index 2654eac..2820c3e 100644
+--- a/debian/changelog
++++ b/debian/changelog
+@@ -1,3 +1,10 @@
++ffmpeg (7:8.1.2-2ubuntu2+rogdv4.5) stonking; urgency=medium
++
++  * Generate libavfilter's libplacebo dependency with a minimum version
++    for the deployed 360rog1 ABI so compatible revisions can update.
++
++ -- ROG HDR contributors <rog-hdr@invalid>  Fri, 04 Dec 2026 15:40:21 +0000
++
+ ffmpeg (7:8.1.2-2ubuntu2+rogdv4.4) stonking; urgency=medium
+ 
+   * Publish no Dolby metadata in strict mode for a picture whose access
+diff --git a/debian/rog-system-dv.shlibs.in b/debian/rog-system-dv.shlibs.in
+index 216148e..607c562 100644
+--- a/debian/rog-system-dv.shlibs.in
++++ b/debian/rog-system-dv.shlibs.in
+@@ -2,3 +2,4 @@ libavcodec 62 libavcodec62 (= @DEB_VERSION@)
+ libavformat 62 libavformat62 (= @DEB_VERSION@)
+ libavutil 60 libavutil60 (= 7:8.1.2-2ubuntu2)
+ libdv-provider 1 librog-dv-provider1 (>= 1.0.0+private20261107-4)
++libplacebo 360rog1 libplacebo-rog1-360 (>= 1.0.0+private20261107-4+depfix1)

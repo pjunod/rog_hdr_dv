@@ -1,5 +1,12 @@
 # Status — what is working and what remains
 
+**December 4, 2026 — Firefox system FFmpeg packaging.**
+The `+rogdv4.5` source sets an ABI-specific minimum for libavfilter's
+libplacebo 360rog1 dependency. The Firefox decoder and TrueHD MAT source
+remain at the reviewed `+rogdv4.4` implementation. The native package
+cohort and signed delivery are pending.
+[Packaging patch](../patches/ubuntu-ffmpeg-system-dv/0020-use-an-ABI-specific-libplacebo-minimum-for-libavfilter.patch).
+
 **December 3, 2026 — authored FLAC channel layouts.**
 The GStreamer Good candidate reads valid FLAC channel-mask metadata before
 negotiating PCM. This preserves the side-surround positions declared by a
