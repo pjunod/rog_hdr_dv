@@ -108,6 +108,14 @@ Two causes remain:
   - Steady 30 fps commit-to-arm is about 3 ms above v12's. The hold (fence to ioctl) is unchanged at a median of 4.5 ms. The extra time is in the GPU composite: 6.2 ms against 3.9 ms for both v12 and the same-boot stock. 0007 changes only when the KMS thread commits; the cause is not established.
   - The probe case did not run: the launcher looked for libmutter-clutter in the wrong directory. No probe was attached.
   - The decoder differs from the v12 run, so absolute numbers compare only within a same-boot pair.
+- **Review of v13 (independent agent, code plus a v12/v13 replay harness).** No blocking defect.
+  - The steering is a stable first-order loop that leaves a 3e offset for a steady estimate error e.
+  - Slots that are steered out of range fall into the existing re-phase.
+  - phase_us is never stale, and C truncation adds at most a few µs.
+  - Trade-offs:
+    - a quarter of the content-time jitter now reaches the slots, so maximum slack rises slightly (2.43 against 2.10 ms in simulation) and pull-in and push-out fire more often;
+    - the `bias` test's upper bound is margin + 4e where margin + 3e would be exact;
+    - the `startup` test ties the lead to content time, the loop's own reference, which is the most favourable case for the steering.
 
 **Revision 12 (2026-12-04): fixes for the review of v11; 0007 and 0009 change, and 0000–0006 and 0008 are byte-identical.**
 - Finding 1 (mitigated, not fixed): every content update on the lock path releases the pending update's synthesized hold before it gets its own target, so a merged update carries the new slot or none. Slots lie at most `interval − 1 ms − 1 ms margin` ahead (`get_max_slack()`), not one full interval. The merge still replaces the held frame's plane assignment. If the next update is ready before the held one posts, the held frame is still not shown. The cap leaves only about 0.5–1.5 ms against the render-time spread. Such drops are not counted.
