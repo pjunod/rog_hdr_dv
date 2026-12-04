@@ -1,17 +1,106 @@
 # Status — what is working and what remains
 
+**November 29, 2026 — packaged WebKitGTK DTS channel labels verified.**
+GStreamer bad12 maps the DTS core three-front, two-surround layout to
+side surrounds. The exact decoder passed WebKitGTK 5.1 and stereo checks.
+The paired Showtime repack preserves application data and replaces exact
+cross-source dependencies with compatible minimum versions. APT simulated
+six upgrades with no additions or removals. The installed candidate pair
+passed a private GstPlay pause, subtitle switch, and subsequent seek test.
+The signed Aptly snapshot and the ROG's ordinary upgrade changed exactly
+those six packages. The existing APT marks and holds were preserved.
+[Candidate hashes and test results](../evidence/gstreamer-dts-showtime-candidate-20261129.json).
+
+**November 28, 2026 — the ROG switched to the authenticated Aptly HTTPS feed.**
+The signed baseline contains 78 verified archives. APT kept the existing
+version for all 61 covered installed packages and proposed zero runtime
+changes. Only the config package was installed. mpv remains at 0.42 `+rogdv5.8`,
+and EasyEffects remains at `+rog3`. The previous source and pin are saved for recovery.
+The three unconfirmed ASUS utilities stay installed outside the feed.
+[Cutover and publication details](PACKAGE_DELIVERY.md).
+
+**November 28, 2026 — WebKit and Showtime pass the installed recovery suite.**
+The final package set includes WebKit `+rogdv9`, GTK `+rogdv7` and
+Showtime `+rogdv5.18+depfix1` with matching GStreamer packages. Showtime
+waits for current tracks before applying the default subtitle selection.
+Attribution and caption acceptance passed, with exact restoration across
+all 921,600 viewport pixels. All twelve fresh browser cases and 54 phases
+passed independent replay in the launch boot. Installation audit and
+rollback rehearsal passed, and all owned test processes were reaped.
+[Final installed runtime receipt](../evidence/ubuntu-installed-frozen-runtime-20261128-v21.json).
+
+The managed APT registry publishes all 33 verified archives across nine
+recovery families. A signed index refresh matched each hash. All 27 installed
+members stayed at priority 999 and an ordinary upgrade selected zero
+recovery changes, including in the isolated registry-outage simulation.
+The signed source monitor flagged a separate NetworkManager rebase.
+[Publication and update protection](../evidence/ubuntu-update-protection-20261128.json).
+
+**November 28, 2026 — DTS-HD MA software fallback keeps PCM continuous.**
+With the private matbench2 mpv package and the corrected Cinema launcher,
+an active muxed HLS title preserved eight-channel PCM sample for sample
+across a route policy update. In the monitor-driven bench run, 132,096
+frames matched and the same process returned to bit-exact DTS-HD MA
+passthrough. The attended HDMI check is deferred.
+[Cause, patch and controls](SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
+
+The reviewed `matbench3` package also kept PCM when the selected sink
+advertised AC-3 but could not carry DTS-HD. Both monitored runs matched
+133,120 eight-channel frames across the policy update, and each restored
+bit-exact DTS-HD output in the same process. The installed 5.8 package
+remains available for its outstanding measurement.
+[Final candidate receipt](../evidence/mpv-dts-pcm-landing-20261128.json).
+
+**November 28, 2026 — TrueHD MAT drain passed in private Debian packages.**
+The new FFmpeg and mpv source pins replay cleanly. The private prototype
+recovered 128 of 128 Atmos access units and all 1,869,792 bytes of a
+longer TrueHD stream through Cinema. The existing mpv 5.9 binary with
+the prototype FFmpeg library recovered 120 Atmos access units. The
+combined prototype passed TrueHD seek and pause/resume and the AC-3
+route-switch regression. Release packaging, Plurx server selection,
+and receiver testing remain open. [Source and coverage](SYSTEM_DOLBY_VISION.md#truehd-mat-at-end-of-stream).
+
+The private amd64 mpv and standard FFmpeg packages built and installed together.
+The installed pair recovered both TrueHD streams and DTS-HD MA byte for byte.
+DTS-HD PCM matched all eight channels and AC-3 switched to PCM once in the
+same process. [Paired package receipt](../evidence/media-cinema-truehd-debian-20261128.json).
+
+**November 28, 2026 — mpv PipeWire PCM fallback passed at startup and during playback.**
+Patch 0013 handles encoded startup and patch 0014 reopens audio when the
+active encoded link is removed. Forced startup AC-3 and TrueHD produced the
+expected PCM channel matrix. In a private graph, one running AC-3 title
+switched to the PCM-only default and reached EOF in the same process. The
+old sink received no additional bytes after PCM resumed. The 5.9 binary
+packages built and installed in a private runtime container. Its mpv
+preserved bit-exact AC-3 and switched to PCM in the same process. The
+project package is local. Real-title Cinema and receiver checks remain open.
+[Binary and transport receipt](../evidence/mpv-pipewire-debian-binary-20261128.json). [Source and coverage](SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
+
+**November 27, 2026 — package delivery through APT is expanding.**
+Forgejo delivers Mutter, libdisplay-info, mpv `+rogdv5.8` and plurx Player
+`0.5.7-1` to the ROG. The delivery manifest, publisher, pin generator and
+config package landed after review and the fast lane. An isolated Aptly
+1.6.2 rehearsal published the 19 interim packages as two signed snapshots
+and verified the resulting index. The baseline import, project CI
+publishing and ROG migration remain open.
+[Design, phases and decisions](PACKAGE_DELIVERY.md).
+
 **November 27, 2026 — the renderer tells a full enhancement layer from a minimal one; installed.**
 plurx Player's EL pill could say FEL or MEL only after the server's whole-title
 scan, although the renderer decides per frame. Patch 0012 of `mpv-fel-system-dv`
 (`+rogdv5.8`) adds `enhancement-layer-nlq-active` to `native-dovi-target-state`:
 libplacebo's own NLQ decision for the presented, composed frame (true: FEL;
-false: MEL). In private-compositor runs, one MEL title to end of file and the FEL
-and other MEL title through 71% and 84% each reported only their own kind, so plurx Player 0.5.7's pill follows
-the level and keeps the server's scan as a cross-check. `+rogdv5.8` was built on
+false: MEL). On private Weston, Gran Turismo (MEL) reached EOF. Avatar (FEL)
+and Can't Hardly Wait (MEL) reported their initial kind through the last
+samples at 71% and 84%, with zero reported drops. That coverage was accepted
+for release validation on November 29. The two tails remain unmeasured.
+plurx Player 0.5.7's pill follows the live level and keeps the server's
+whole-title scan as a cross-check. `+rogdv5.8` was built on
 the ROG; its relations and files equal the installed `+rogdv5.7+depfix2`. It was
 installed on the ROG through the project APT channel (forge Debian registry),
-not with dpkg; audit and verify are clean, rollback is `+rogdv5.7+depfix2`, and
-the attended visual check is the owner's.
+not with dpkg; audit and verify are clean, rollback is `+rogdv5.7+depfix2`.
+plurx Player 0.5.7-1 followed through the same channel (rollback 0.5.6-1). The
+attended visual check is the owner's.
 [Design and limits](SYSTEM_DOLBY_VISION.md#one-system-mpv-for-native-launchers)
 · [Receipt](../evidence/mpv-el-nlq-level-20261127.json).
 
@@ -21,7 +110,7 @@ Showtime, with no error. NVDEC chose CUDA memory from the GTK Dolby mapper's
 answer to a Dolby-marked query. The PGS renderer (`dvdspu`) then asked
 downstream without a filter, got only identity memory, refused the caps and
 renegotiated forever. The earlier entry's "subtitle overlay refuses the
-caps" was wrong. Plugins-bad `+rogdv11` (series patch 0019) makes `dvdspu`,
+caps" was wrong. Plugins-bad `+rogdv11` (series patch 0021) makes `dvdspu`,
 `assrender` and `dvbsuboverlay` pass their overlay caps as the query filter,
 as `textoverlay` already does; the mapper is unchanged. With those plugins,
 Gran Turismo and a second MEL title started and mapped (stock: never
@@ -120,6 +209,146 @@ relations and files match `+rogdv5.5`, and rollback is `+rogdv5.5`
 ([install receipt](../evidence/mpv-rogdv56-install-20261125.json)). In the owner's
 attended re-check on `+rogdv5.6`, a session re-created by a seek kept the EL pill. [Observation, cause and limits](DV_FALLBACK_REPRODUCTION.md#owner-attended-session-re-creation--the-el-pill-not-the-mapping).
 
+**November 20, 2026 — Ubuntu update recovery: colour/subtitle correction installed; runtime acceptance in progress.**
+Since November 25–26 the MEL and PGS releases above installed bad `+rogdv11`,
+the GTK Dolby plugin `0.1.0+rogdv11` and payload-identical repacks of the sink
+(`+depfix2`) and Showtime (`+depfix3`) that carry their exact pins; WebKit,
+JavaScriptCore and the base and good families are unchanged. Those repacks
+are now a recorded recipe step ([consumer pin re-releases](UBUNTU_APT_REPOSITORY.md#consumer-pin-re-releases)):
+both installed files verify as the qualified payload with the generated
+control. The re-scoped 33-package bundle passes the publisher's family and
+version validation; publication still waits for runtime acceptance.
+The first combined caption/target acceptance attempt failed on two distinct
+causes: a caption mask that chose its core by alpha alone, although the glyphs
+use subpixel antialiasing, and a one-code first-presentation difference after
+the mapper that is not yet attributed ([details](UBUNTU_UPDATE_RECOVERY.md#ordinary-video-colour-correction-after-restoration)).
+On November 26 a source-derived caption mask v2, a staged attribution
+diagnostic and new browser seek-reference times (start 3/2 s) were designed.
+On November 27 all three were implemented, independently reviewed and frozen.
+Review moved the attribution diagnostic's anomalous capture to the seek
+presentation and moved the p7 still case from 0.5 s to 2 s. The 0.5 s p7
+still picture is now uncovered
+([corrections](RUNTIME_ACCEPTANCE_CORRECTIONS.md)).
+
+**November 27 test window: invalid GPU environment.** The frozen runners were first
+re-bound to the installed packages (bad family and GTK Dolby at rogdv11, plus
+the sink and Showtime pin repacks). That re-freeze changed only paths, pins
+and versions.
+- **Both Showtime runs stopped on the first frame of the Profile 5 file.** The
+  mapper reported its generic "mapping failed" error, so the first-picture
+  test was invalid and was correctly not rerun.
+- **The browser cohort exposed three harness defects, now fixed.** The
+  controller left the closed GNOME session directory in place, the paired
+  session holder did not match its runner, and the corrected runtime path
+  exceeded WebKit's proxy socket limit.
+- **The browser's first case then played no on-screen frames.** The painter's
+  first mapper render never completed.
+
+A temporary diagnostics build named the first-render failures. Showtime
+reported `VK_ERROR_INITIALIZATION_FAILED` during device creation. The browser
+reported `VK_ERROR_OUT_OF_DEVICE_MEMORY`. Concurrent measurements occupied
+about 10.8 GiB of the 12 GiB GPU. The window supplies no runtime acceptance.
+The owner chose to restore the frozen `rogdv11` package set and rerun once
+the GPU is free. The rollback passed the package audit and verification.
+The reviewed rerun controller used freeze r4, fresh run names and before/after
+GPU observations. [Run history](RUNTIME_ACCEPTANCE_CORRECTIONS.md#november-27-runs).
+
+**November 28 frozen rerun: runtime acceptance remains open.** The GPU was
+clear at launch and all three phases ran in the same boot. The attribution
+runner captured its sequence, but the evaluator rejected a 31 ns timestamp
+difference between the original and fresh Showtime instances. At 616 nits
+their mapper pixel hashes matched. The caption run recovered the original
+mapper frame, but 8,544 of 921,600 viewport pixels changed by one RGB10 code
+after caption restore. The browser stopped on the first Profile 5 case before
+its explicit seek. The page's playback-quality counter stayed at zero while
+its frame callback reported 49 presented frames. The remaining eleven browser
+cases were unattempted. All owned supervisors reaped their children.
+[Same-boot results](RUNTIME_ACCEPTANCE_CORRECTIONS.md#november-28-frozen-rerun).
+
+The browser counter reset was reproduced with two GStreamer sinks, and the
+corrected fixture passed that check on the lab. The first case then stopped
+at its source-restoration proof because the decoder continued reading ahead.
+The Showtime timestamp difference came from a relative MPRIS seek. The
+staged `+rogdv5.16` package exposes the track identifier needed for an
+absolute seek. The build and exact APT simulations passed. In a private
+candidate run both seeks reached the exact timestamp, and the frozen
+evaluator attributed the viewport difference to GTK client state changed
+by the target round trip. A full-redraw diagnostic then eliminated the
+entire delta and matched normal A2, isolating GTK's damage-dependent path.
+A private GTK diagnostic then applied nearest sampling to the unit-grid
+resolve and reproduced the 8,544-pixel difference. A separate private
+correction changed how GTK computes rectangle coverage and eliminated
+8,543 of the 8,544 one-code differences with normal damage tracking. A
+same-boot readback and render trace identified the sole draw covering the
+remaining pixel at `(667, 40)` as the first-pass PQ-to-linear video
+conversion. The focused correction uses the physical Vulkan pixel center
+for eligible draws. All six active 616-nit viewport captures then matched
+byte for byte with normal damage tracking. The installed run followed.
+
+The full installed rerun captured all seven Showtime presentations with
+exact viewport restoration. It failed when Showtime selected a subtitle
+before the new URI reported its tracks. All twelve fresh browser cases
+and 54 phases passed independent replay in the launch boot.
+[Installed run receipt](../evidence/ubuntu-installed-frozen-runtime-20261128-v20.json).
+
+The paired browser cohort passed all twelve cases and 54 phases on
+November 28. The final window captured four clip cases and independently
+replayed eight retained cases in the same boot. The evaluator verified
+the package and reference pins and clean teardown. The full three-phase
+run at that stage still failed its Showtime caption check.
+[Focused follow-up](RUNTIME_ACCEPTANCE_CORRECTIONS.md#focused-follow-up).
+
+The earlier eight-package follow-up installed WebKit/JavaScriptCore
+`2.52.6-1ubuntu1.1+rogdv9`, the five bad-family packages
+`1.28.6-1ubuntu1+rogdv10`, and Showtime `50.0-2+rogdv5.15`.
+Forward and inverse simulations passed with eight changes and no removals;
+root sealing, package audit, owner-session preservation and unchanged APT
+configuration passed. [Sanitized installation receipt](../evidence/ubuntu-colour-subtitle-install-20261120.json).
+
+The v9 shader correction qualifies 25 focused native cases: 23 retained
+passes plus corrected P010 and affected NV12 GPU passes with unchanged
+assertions. Six normal WebKit packages and eleven normal GStreamer bad outputs
+built. Only GstPlay changes among 178 compared runtime ELFs; its real public
+API regression reproduces the old paused-subtitle failure and passes against
+the correction. Showtime's exact dependency pins move coherently with bad v10;
+its application/resources are byte identical. Fresh WebKit source replay
+matches 34,395 paths and modes. The original twenty-eight-case v8 captures
+remain intact. All ten installed-browser core cases now qualify, retaining
+seven initial passes and correcting only three capture analyses without
+recapture. The source/seek transition cohort has its own same-boot evaluation.
+Normal Showtime
+also removes and restores a paused subtitle with exact image restoration and
+unchanged mapped-video samples. Detailed caption geometry/colour and HDR-target
+acceptance are still in progress. [Bounded core qualification](../evidence/ubuntu-browser-core-20261120.json).
+Complete runtime and optical acceptance are not inferred from these results.
+
+The exact thirteen-package recovery transaction passed: WebKit/JavaScriptCore
+`2.52.6-1ubuntu1.1+rogdv8`, eight GStreamer base packages
+`1.28.7-1+rogdv4.ubuntu0.2`, good `1.28.7-1ubuntu0.1+rogdv4`, GTK sink
+`0.15.2-1ubuntu2+rogdv5.8` and Showtime `50.0-2+rogdv5.14`.
+The owner session and unrelated package marks were preserved. The complete
+public bundle contains 33 packages across nine families; development/GIR
+companions outside the installed subset remain publication-only.
+
+Authenticated Ubuntu security changes are retained. The base derivative's
+version ordering was corrected without weakening source-declared ABI minima;
+all non-NOTE allocated sections of 49 base ELFs and 300 runtime files
+match the tested cohort. Consumer payloads are byte identical, with
+only exact dependency controls changed. The policy fast lane now qualifies
+70 methods cumulatively (66 retained plus four final passes on `0a1dd85`).
+The earlier 17 GStreamer cases, 24 API assertions and nineteen native WebKit
+cases retain their actual tested versions and limits. Scoped priority-999
+preferences protect the installed fallback; the existing Mutter 15 local
+exception remains. Publication and final installed Showtime acceptance are
+pending. Both installed ordinary-image controls passed once: F16 A/B import
+and a single failed import retaining A before source-bound SHM recovery to B.
+Their actual WebProcess engine was i915; NVIDIA-specific and optical coverage
+remain unclaimed. The browser matrix has a retained P5 clipped capture; P7
+acceptance is correcting the harness's raw-PTS/media-timeline conversion.
+The November 15 browser results below remain historical `+rogdv7`
+evidence. [Recovery and limits](UBUNTU_UPDATE_RECOVERY.md) ·
+[Sanitized install receipt](../evidence/ubuntu-recovery-install-20261120.json).
+
 **November 20, 2026 — fractional HDR source fixtures source-qualified.** The
 existing [IQ stimulus pipeline](IMAGE_QUALITY_STIMULI.md) carries exact
 24000/1001, 30000/1001 and 60000/1001 through Y4M headers, versioned manifests,
@@ -146,7 +375,7 @@ capture or optical/display acceptance. No parked algorithm or runtime install
 is enabled by this validation-only follow-up. Earlier runtime evidence below
 retains its original date and limits.
 
-**Updated November 17, 2026 (UTC and Eastern).**
+**November 17 historical checkpoint (UTC and Eastern).**
 Latest: a normal catalog Play selected live HLS through fresh
 `vod_index_pending` recovery. An actual Lua OSC timeline click replaced the
 session; passive normal HTTP responses directly accepted sequence 1 on the
@@ -1186,7 +1415,7 @@ Mutter and matching amd64/i386 library packaging.
 | General colour quality | Audit complete; input defects fixed (nativehdr5); HLG and BT.2390 highlight mapping (nativehdr6); gamut compression (nativehdr7); all reviewed with fast lanes passed | Output characterization (contract defined; needs a measurement, see [HDR mapping](HDR_MAPPING.md#output-characterization--defined-deferred-until-measured)), SDR/HDR consistency and cross-application checks; optical verification (the owner's visual check passed) |
 | Exact-panel tuning | Four factory profiles inspected privately | Obtain measurement equipment and measure this unit, then implement the [output-characterization contract](HDR_MAPPING.md#output-characterization--defined-deferred-until-measured) |
 | Applications | Shared platform path first | Qualify independent consumers; Plurx integration belongs in its separate repository |
-| Browser Dolby Vision | WebKitGTK is patched to put the shared Dolby mapper at the head of its page video sink ([browser change](WEBKIT_NATIVE_HDR.md)). Firefox: in progress. Design of record: [Firefox Dolby Vision renderer](FIREFOX_DOLBY_VISION.md). Stock 161 baseline recorded; a spike mapping core matched the GTK mapper on the Profile 8.1 chart to within half a 10-bit code; the Firefox build waits on a build host. Ubuntu packaging recipe and update monitor written ([recipe](../packaging/firefox-dolby-vision/README.md)). Firefox 161 `+rogdv1` built and installed on lab5 (2026-12-03); dvh1/dvhe 05 and 08 report supported in the desktop session. FFmpeg `+rogdv4.3` (candidate, unreviewed; series patch 0017) fixes the Profile 5 drop of the picture before each keyframe: dvhe streams carry the next keyframe's parameter sets after the RPU. Installed with the owner present; Firefox played Profile 5 for 476 frames (20 s) with 0 dropped and Profile 8.1 without drops after a cold start (plain HEVC shows the same cold-start drops, so they are outside the Dolby path); Profile 7 output identical to 4.2; mpv and GStreamer decoded the test files without errors. Review found that strict mode passed the previous picture's metadata to a picture without its own RPU (since patch 0005; Firefox declines such frames); the installed `+rogdv4.3` still has this defect. Series patch 0018 fixes it as `+rogdv4.4`: source prepared, package not built. After a picture without an accepted RPU, strict mode publishes nothing until a self-contained RPU arrives. This is by design and untested, because the test stream's RPUs do not reference earlier ones. The Firefox build on lab5 contains wip series patches 0001–0014 ([receipt](../evidence/ffmpeg-rogdv43-rpu-locator.json)). Pixel and HDR-surface acceptance open. Chromium: scoped only | **To do, not started:** a Chromium renderer. Scope, costs and the check to make first are in [Chromium renderer](SYSTEM_DOLBY_VISION.md#chromium-renderer--to-do-not-started) |
+| Browser Dolby Vision | WebKitGTK is patched to put the shared Dolby mapper at the head of its page video sink ([browser change](WEBKIT_NATIVE_HDR.md)). Firefox: in progress. Design of record: [Firefox Dolby Vision renderer](FIREFOX_DOLBY_VISION.md). Stock 161 baseline recorded; a spike mapping core matched the GTK mapper on the Profile 8.1 chart to within half a 10-bit code; the Firefox build waits on a build host. Ubuntu packaging recipe and update monitor written ([recipe](../packaging/firefox-dolby-vision/README.md)). Firefox 161 `+rogdv1` built and installed on lab5 (2026-12-03); dvh1/dvhe 05 and 08 report supported in the desktop session. FFmpeg `+rogdv4.3` (candidate, unreviewed; built from the pre-MAT 17-patch series, where the locator was patch 0017; it is patch 0018 after the MAT patch) fixes the Profile 5 drop of the picture before each keyframe: dvhe streams carry the next keyframe's parameter sets after the RPU. Installed with the owner present; Firefox played Profile 5 for 476 frames (20 s) with 0 dropped and Profile 8.1 without drops after a cold start (plain HEVC shows the same cold-start drops, so they are outside the Dolby path); Profile 7 output identical to 4.2; mpv and GStreamer decoded the test files without errors. Review found that strict mode passed the previous picture's metadata to a picture without its own RPU (since patch 0005; Firefox declines such frames); the installed `+rogdv4.3` still has this defect. Series patch 0019 fixes it as `+rogdv4.4` (full 19-patch series): source prepared, package not built. After a picture without an accepted RPU, strict mode publishes nothing until a self-contained RPU arrives. This is by design and untested, because the test stream's RPUs do not reference earlier ones. The Firefox build on lab5 contains wip series patches 0001–0014 ([receipt](../evidence/ffmpeg-rogdv43-rpu-locator.json)). Pixel and HDR-surface acceptance open. Chromium: scoped only | **To do, not started:** a Chromium renderer. Scope, costs and the check to make first are in [Chromium renderer](SYSTEM_DOLBY_VISION.md#chromium-renderer--to-do-not-started) |
 | GTK Dolby mapper GPU | **Open finding (2026-11-27).** The GTK Dolby mapper renders on the discrete GPU by default, including for Intel-decoded video. Cause: libplacebo default device selection. Effect: a half-code rounding difference versus Intel (bit-identical when both use the same GPU) and discrete-GPU power use during playback. Not changed by the Firefox work; a fix needs its own acceptance and the owner's decision. [Design note](FIREFOX_DOLBY_VISION.md#45-extraction-acceptance) | Owner decision on whether to move the GTK stack to the decoding GPU |
 
 The owner has no colourimeter or spectrophotometer yet and is open to obtaining

@@ -1,5 +1,10 @@
 # Software delivery — current install and rollback handoff
 
+The ROG now uses the authenticated Aptly HTTPS feed for managed project
+packages. See [the November 28 cutover](PACKAGE_DELIVERY.md) for the current
+source, verification, and publication path. The older runtime and Forgejo
+observations below retain their original scope.
+
 Installed-release update 2026-11-09; earlier observations below retain their dates. This is a software
 handoff, not a new display trial, optical measurement or Dolby certification.
 The [APT guide](UBUNTU_APT_REPOSITORY.md), [operations](OPERATIONS.md) and

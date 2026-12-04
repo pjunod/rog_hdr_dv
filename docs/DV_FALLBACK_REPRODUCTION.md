@@ -114,7 +114,7 @@ CUDA memory with the overlay meta ("caps have dvdspu meta 0"), refused the
 caps and renegotiated forever. Playback never started and no error was
 posted.
 
-[Patch 0019](../patches/ubuntu-gst-plugins-bad-rpu/0019-subtitle-renderers-ask-downstream-with-the-overlay-caps-as-filter.patch)
+[Patch 0021](../patches/ubuntu-gst-plugins-bad-rpu/0021-subtitle-renderers-ask-downstream-with-the-overlay-c.patch)
 makes `dvdspu`, `assrender` and `dvbsuboverlay` pass their overlay caps as the
 filter and test the answer for emptiness, as `textoverlay` (plugins-base)
 already does. For a peer that follows the caps-query rules the decision is
@@ -131,8 +131,10 @@ starting to mapped. A FEL title without a default subtitle track and an
 HDR10 title with one played as before. The release, installed on the ROG
 in an owner-attended window, holds the five installed plugins-bad binaries at `+rogdv11` and a metadata-only Showtime
 repack (`+depfix3`) carrying their exact pins. The installed `rogdv10` holds a
-paused-subtitle change that this repository's series does not, so `rogdv11`
-was built from that installed source plus patch 0019.
+paused-subtitle change from the [Ubuntu update recovery](UBUNTU_UPDATE_RECOVERY.md)
+branch, so `rogdv11` was built from that installed source plus this change.
+In the series it follows that pair as patch 0021, with 0022 recording the
+`+rogdv11` version; the receipt's "patch 0019" is its number when first merged.
 
 Limits: negotiation and mapper decisions, not pixels. No run measured a
 drawn subtitle; the owner reported seeing subtitles over the second MEL

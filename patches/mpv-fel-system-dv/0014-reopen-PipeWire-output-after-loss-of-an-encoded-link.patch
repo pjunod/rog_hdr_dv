@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex Agent <codex-agent@invalid>
+Date: Sat, 28 Nov 2026 05:38:05 -0500
+Subject: [PATCH] ao_pipewire: reopen output after loss of an encoded link
+
+Keep the registry listener for encoded playback after initialization. When the output link is removed, reopen against the active route so a PCM-only route uses the existing decoder fallback.
+---
+ audio/out/ao_pipewire.c | 48 +++++++++++++++++++++++++++++------------
+ 1 file changed, 34 insertions(+), 14 deletions(-)
+
+diff --git a/audio/out/ao_pipewire.c b/audio/out/ao_pipewire.c
+index 925c9e0..0a3f97f 100644
+--- a/audio/out/ao_pipewire.c
++++ b/audio/out/ao_pipewire.c
+@@ -69,6 +69,9 @@ struct priv {
+     struct pw_thread_loop *loop;
+     struct pw_stream *stream;
+     struct pw_core *core;
++    struct pw_registry *link_registry;
++    struct spa_hook link_listener;
++    uint32_t encoded_link_id;
+     struct spa_hook stream_listener;
+     struct spa_hook core_listener;
+     enum init_state init_state;
+@@ -333,6 +336,11 @@ static void uninit(struct ao *ao)
+     struct priv *p = ao->priv;
+     if (p->loop)
+         pw_thread_loop_stop(p->loop);
++    if (p->link_registry) {
++        spa_hook_remove(&p->link_listener);
++        pw_proxy_destroy((struct pw_proxy *)p->link_registry);
++        p->link_registry = NULL;
++    }
+     spa_hook_remove(&p->stream_listener);
+     spa_zero(p->stream_listener);
+     if (p->stream)
+@@ -576,19 +584,38 @@ static void on_link_global(void *data, uint32_t id, uint32_t permissions,
+     struct priv *p = ao->priv;
+     uint32_t output_node;
+ 
+-    if (p->init_state != INIT_STATE_NONE || !props ||
++    if (!props ||
+         strcmp(type, PW_TYPE_INTERFACE_Link) != 0 ||
+         !spa_atou32(spa_dict_lookup(props, PW_KEY_LINK_OUTPUT_NODE), &output_node, 10) ||
+         output_node != pw_stream_get_node_id(p->stream))
+         return;
+ 
+-    p->init_state = INIT_STATE_SUCCESS;
+-    pw_thread_loop_signal(p->loop, false);
++    p->encoded_link_id = id;
++    if (p->init_state == INIT_STATE_NONE) {
++        p->init_state = INIT_STATE_SUCCESS;
++        pw_thread_loop_signal(p->loop, false);
++    }
++}
++
++static void on_link_removed(void *data, uint32_t id)
++{
++    struct ao *ao = data;
++    struct priv *p = ao->priv;
++
++    if (id != p->encoded_link_id)
++        return;
++
++    p->encoded_link_id = SPA_ID_INVALID;
++    // The old route no longer carries the encoded stream. Reopening on the
++    // current route negotiates passthrough again or takes the PCM fallback.
++    MP_VERBOSE(ao, "Encoded PipeWire link removed; reopening audio output.\n");
++    ao_request_reload(ao);
+ }
+ 
+ static const struct pw_registry_events link_registry_events = {
+     .version = PW_VERSION_REGISTRY_EVENTS,
+     .global = on_link_global,
++    .global_remove = on_link_removed,
+ };
+ 
+ static int init(struct ao *ao)
+@@ -689,17 +716,14 @@ static int init(struct ao *ao)
+     if (ao->init_flags & AO_INIT_EXCLUSIVE)
+         flags |= PW_STREAM_FLAG_EXCLUSIVE;
+ 
+-    struct pw_registry *link_registry = NULL;
+-    struct spa_hook link_listener = {0};
+     if (af_fmt_is_spdif(ao->format)) {
++        p->encoded_link_id = SPA_ID_INVALID;
+         // A latency notification can precede the session manager's decision.
+         // Wait for a link from this stream or an explicit stream error.
+-        link_registry = pw_core_get_registry(p->core, PW_VERSION_REGISTRY, 0);
+-        if (!link_registry ||
+-            pw_registry_add_listener(link_registry, &link_listener,
++        p->link_registry = pw_core_get_registry(p->core, PW_VERSION_REGISTRY, 0);
++        if (!p->link_registry ||
++            pw_registry_add_listener(p->link_registry, &p->link_listener,
+                                      &link_registry_events, ao) < 0) {
+-            if (link_registry)
+-                pw_proxy_destroy((struct pw_proxy *)link_registry);
+             pw_thread_loop_unlock(p->loop);
+             goto error;
+         }
+@@ -709,10 +733,6 @@ static int init(struct ao *ao)
+         wait_for_init_done(ao);
+ 
+     bool initialized = p->init_state == INIT_STATE_SUCCESS;
+-    if (link_registry) {
+-        spa_hook_remove(&link_listener);
+-        pw_proxy_destroy((struct pw_proxy *)link_registry);
+-    }
+     pw_thread_loop_unlock(p->loop);
+ 
+     if (!initialized)

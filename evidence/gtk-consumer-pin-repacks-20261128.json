@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "date": "2026-11-28",
+  "scope": "Offline verification of the GTK 4.24.1+ds-1+rogdv7 consumer package candidates",
+  "gtk_runtime": "4.24.1+ds-1+rogdv7",
+  "dolby_mapper_and_core": "0.1.0+rogdv11",
+  "packages": {
+    "gstreamer1.0-gtk4": {
+      "canonical_source_version": "0.15.2-1ubuntu2+rogdv5.8",
+      "input_version": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
+      "input_sha256": "16c7a76da28d084f9703915645f3ec17703d2bed92b740f7228b6b9bafafe41b",
+      "version": "0.15.2-1ubuntu2+rogdv5.8+depfix4",
+      "sha256": "71c3182296032863d040a4b3cf32f8fc6ea07c08c12938720639a85cd5537a35",
+      "updated_exact_dependencies": ["libgtk-4-1"]
+    },
+    "showtime": {
+      "canonical_source_version": "50.0-2+rogdv5.16",
+      "input_version": "50.0-2+rogdv5.16",
+      "input_sha256": "fc9aada5374d1eb827b7ef158068a059d8f4c19ba4c5f339db43c4474a0556a0",
+      "version": "50.0-2+rogdv5.16+depfix1",
+      "sha256": "efde9bb2edb0b18ad7dfa8f38aeae4347f22f004379b2d8801cb438f7b00a700",
+      "updated_exact_dependencies": ["libgtk-4-1", "gstreamer1.0-gtk4"],
+      "source_modules_sha256": {
+        "mpris.py": "28a4b0bf40e9533e9b0761f50d7ece183cf1477622036e3b969bcde5e5278137",
+        "play.py": "7c3d62a10e8aac354dc77f0fe195e44570afc0359b1bd56daebc488d0008cc85"
+      }
+    }
+  },
+  "checks": {
+    "only_version_and_specified_exact_dependency_fields_changed": true,
+    "original_compressed_payload_and_debian_binary_ar_records_preserved": true,
+    "maintainer_scripts_and_other_control_members_preserved": true,
+    "repeated_archive_serialization_equal": true,
+    "public_repack_helper_reproduced_both_recorded_archives": true,
+    "installation_or_runtime_qualification_in_scope": false
+  }
+}

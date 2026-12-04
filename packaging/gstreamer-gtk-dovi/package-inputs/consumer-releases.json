@@ -1,0 +1,179 @@
+{
+  "schema": 1,
+  "releases": {
+    "rust-gst-plugin-gtk4": {
+      "package": "gstreamer1.0-gtk4",
+      "architecture": "amd64",
+      "base": {
+        "version": "0.15.2-1ubuntu2+rogdv5.8",
+        "deb_sha256": "4c168c9ff8b5011fca9e818401eb5b3d7c888102481ee2887c780423239f67f4"
+      },
+      "release": {
+        "version": "0.15.2-1ubuntu2+rogdv5.8+depfix4",
+        "deb_sha256": "71c3182296032863d040a4b3cf32f8fc6ea07c08c12938720639a85cd5537a35",
+        "input": {
+          "version": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
+          "deb_sha256": "16c7a76da28d084f9703915645f3ec17703d2bed92b740f7228b6b9bafafe41b"
+        },
+        "archive_method": "control-member-xz",
+        "pins": {
+          "libgtk-4-1": "4.24.1+ds-1+rogdv7"
+        },
+        "receipt": "evidence/gtk-consumer-pin-repacks-20261128.json"
+      },
+      "history": [
+        {
+          "base": {
+            "version": "0.15.2-1ubuntu2+rogdv5.8",
+            "deb_sha256": "4c168c9ff8b5011fca9e818401eb5b3d7c888102481ee2887c780423239f67f4"
+          },
+          "release": {
+            "version": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
+            "deb_sha256": "16c7a76da28d084f9703915645f3ec17703d2bed92b740f7228b6b9bafafe41b",
+            "receipt": "evidence/gtk-dovi-mel-20261125.json",
+            "pins": {
+              "gstreamer1.0-gl": "1.28.7-1+rogdv4.ubuntu0.2",
+              "gstreamer1.0-gtk-dovi": "0.1.0+rogdv11",
+              "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
+              "gstreamer1.0-libav": "1.28.7-1+rogdv1",
+              "gstreamer1.0-plugins-bad": "1.28.6-1ubuntu1+rogdv11",
+              "gstreamer1.0-plugins-base": "1.28.7-1+rogdv4.ubuntu0.2",
+              "gstreamer1.0-plugins-extra": "1.28.6-1ubuntu1+rogdv11",
+              "gstreamer1.0-plugins-good": "1.28.7-1ubuntu0.1+rogdv4",
+              "libgstgtk-dovi-core0": "0.1.0+rogdv11",
+              "libgstreamer-gl1.0-0": "1.28.7-1+rogdv4.ubuntu0.2",
+              "libgstreamer-plugins-base1.0-0": "1.28.7-1+rogdv4.ubuntu0.2",
+              "libgtk-4-1": "4.24.1+ds-1+rogdv6"
+            }
+          }
+        }
+      ]
+    },
+    "showtime": {
+      "package": "showtime",
+      "architecture": "all",
+      "base": {
+        "version": "50.0-2+rogdv5.18",
+        "deb_sha256": "aae75b967dc6f595765f33179c8a987343839642d5d9892dae8b6e2612af602d",
+        "build_pins": {
+          "libgtk-4-1": "4.24.1+ds-1+rogdv6",
+          "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
+          "gstreamer1.0-gtk-dovi": "0.1.0+rogdv11",
+          "gstreamer1.0-gl": "1.28.7-1+rogdv4.ubuntu0.2",
+          "gstreamer1.0-plugins-good": "1.28.7-1ubuntu0.1+rogdv4",
+          "gstreamer1.0-plugins-base": "1.28.7-1+rogdv4.ubuntu0.2",
+          "gstreamer1.0-plugins-bad": "1.28.6-1ubuntu1+rogdv11",
+          "gstreamer1.0-plugins-extra": "1.28.6-1ubuntu1+rogdv11",
+          "gstreamer1.0-libav": "1.28.7-1+rogdv1"
+        }
+      },
+      "release": {
+        "version": "50.0-2+rogdv5.18+depfix2",
+        "deb_sha256": "b9c7c1ca546f8a365d12680cc64c6bca7917717c6ce3b477ed62f77ca7bbe131",
+        "input": {
+          "version": "50.0-2+rogdv5.18+depfix1",
+          "deb_sha256": "b715ab3c935f74c7645bb1c21ae5058d699b83676dc57ce86865f0cdd98b07dd"
+        },
+        "archive_method": "control-member-xz",
+        "pins": {
+          "gstreamer1.0-gl": "1.28.7-1+rogdv4.ubuntu0.2",
+          "gstreamer1.0-gtk-dovi": "0.1.0+rogdv11",
+          "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix4",
+          "gstreamer1.0-libav": "1.28.7-1+rogdv1",
+          "gstreamer1.0-plugins-bad": "1.28.6-1ubuntu1+rogdv11",
+          "gstreamer1.0-plugins-base": "1.28.7-1+rogdv4.ubuntu0.2",
+          "gstreamer1.0-plugins-extra": "1.28.6-1ubuntu1+rogdv11",
+          "gstreamer1.0-plugins-good": "1.28.7-1ubuntu0.1+rogdv4",
+          "libgtk-4-1": "4.24.1+ds-1+rogdv7"
+        },
+        "minimum_pins": [
+          "gstreamer1.0-gl",
+          "gstreamer1.0-gtk-dovi",
+          "gstreamer1.0-gtk4",
+          "gstreamer1.0-libav",
+          "gstreamer1.0-plugins-bad",
+          "gstreamer1.0-plugins-base",
+          "gstreamer1.0-plugins-extra",
+          "gstreamer1.0-plugins-good",
+          "libgtk-4-1"
+        ],
+        "receipt": "evidence/gstreamer-dts-showtime-candidate-20261129.json"
+      },
+      "history": [
+        {
+          "base": {
+            "version": "50.0-2+rogdv5.18",
+            "deb_sha256": "aae75b967dc6f595765f33179c8a987343839642d5d9892dae8b6e2612af602d",
+            "build_pins": {
+              "libgtk-4-1": "4.24.1+ds-1+rogdv6",
+              "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
+              "gstreamer1.0-gtk-dovi": "0.1.0+rogdv11",
+              "gstreamer1.0-gl": "1.28.7-1+rogdv4.ubuntu0.2",
+              "gstreamer1.0-plugins-good": "1.28.7-1ubuntu0.1+rogdv4",
+              "gstreamer1.0-plugins-base": "1.28.7-1+rogdv4.ubuntu0.2",
+              "gstreamer1.0-plugins-bad": "1.28.6-1ubuntu1+rogdv11",
+              "gstreamer1.0-plugins-extra": "1.28.6-1ubuntu1+rogdv11",
+              "gstreamer1.0-libav": "1.28.7-1+rogdv1"
+            }
+          },
+          "release": {
+            "version": "50.0-2+rogdv5.18+depfix1",
+            "deb_sha256": "b715ab3c935f74c7645bb1c21ae5058d699b83676dc57ce86865f0cdd98b07dd",
+            "archive_method": "control-member-xz",
+            "pins": {
+              "libgtk-4-1": "4.24.1+ds-1+rogdv7",
+              "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix4"
+            },
+            "receipt": "evidence/showtime-subtitle-startup-20261128.json"
+          }
+        },
+        {
+          "base": {
+            "version": "50.0-2+rogdv5.16",
+            "deb_sha256": "fc9aada5374d1eb827b7ef158068a059d8f4c19ba4c5f339db43c4474a0556a0",
+            "build_pins": {
+              "libgtk-4-1": "4.24.1+ds-1+rogdv6",
+              "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
+              "gstreamer1.0-gtk-dovi": "0.1.0+rogdv11"
+            }
+          },
+          "release": {
+            "version": "50.0-2+rogdv5.16+depfix1",
+            "deb_sha256": "efde9bb2edb0b18ad7dfa8f38aeae4347f22f004379b2d8801cb438f7b00a700",
+            "archive_method": "control-member-xz",
+            "pins": {
+              "libgtk-4-1": "4.24.1+ds-1+rogdv7",
+              "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix4"
+            },
+            "receipt": "evidence/gtk-consumer-pin-repacks-20261128.json"
+          }
+        },
+        {
+          "base": {
+            "version": "50.0-2+rogdv5.15",
+            "deb_sha256": "42959e402aeee52a0bccc2e62dfb4f77ab0ac211e93cf0232cf9a6e69292e928"
+          },
+          "release": {
+            "version": "50.0-2+rogdv5.15+depfix3",
+            "deb_sha256": "be5cfd380c0f8a7c6f77da53ea79b72af79747e2449227ad53ac9789a07985f5",
+            "receipt": "evidence/showtime-pgs-subtitles-20261126.json",
+            "pins": {
+              "gstreamer1.0-gl": "1.28.7-1+rogdv4.ubuntu0.2",
+              "gstreamer1.0-gtk-dovi": "0.1.0+rogdv11",
+              "gstreamer1.0-gtk4": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
+              "gstreamer1.0-libav": "1.28.7-1+rogdv1",
+              "gstreamer1.0-plugins-bad": "1.28.6-1ubuntu1+rogdv11",
+              "gstreamer1.0-plugins-base": "1.28.7-1+rogdv4.ubuntu0.2",
+              "gstreamer1.0-plugins-extra": "1.28.6-1ubuntu1+rogdv11",
+              "gstreamer1.0-plugins-good": "1.28.7-1ubuntu0.1+rogdv4",
+              "libgstgtk-dovi-core0": "0.1.0+rogdv11",
+              "libgstreamer-gl1.0-0": "1.28.7-1+rogdv4.ubuntu0.2",
+              "libgstreamer-plugins-base1.0-0": "1.28.7-1+rogdv4.ubuntu0.2",
+              "libgtk-4-1": "4.24.1+ds-1+rogdv6"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

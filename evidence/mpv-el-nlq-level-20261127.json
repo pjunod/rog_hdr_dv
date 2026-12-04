@@ -16,31 +16,42 @@
       "libmpv2_0.42.0-0ubuntu0+rogdv5.8_amd64.deb": "f1e56b99ec5a3da2b8167d5614fc2b96f96bfc09e0e8ca9b870b61d4f6de40ef",
       "libmpv-dev_0.42.0-0ubuntu0+rogdv5.8_amd64.deb": "2ef3d690eb62bd6ce62ef505df3431f72793d498429d76188be7f7f94e1768d6"
     },
-    "revisions": "Rebuilt after review in a fresh container with the same script and inputs. The first build (tree 716effd) lacked the attached-layer condition; the measurement ran on it. That condition can only turn true into false for a frame composed from a zero residual without an attached layer. Every measured FEL frame reported true and had its layer attached and sampled (with an active NLQ and no layer, composition would have been false), and every MEL frame reported false either way, so the results carry over."
+    "revisions": "Rebuilt after review in a fresh container with the same script and inputs. The first build (tree 716effd) lacked the attached-layer condition and produced these logs. In the reported composed FEL state, active NLQ required the attached layer to be sampled. Both MEL notifications reported inactive NLQ, which stays false under the added condition."
   },
   "measurement": {
     "method": "The uninstalled candidate binary (unpacked package) on a private headless Weston 16 with the physical-target fixture (616 cd/m2 target), with plurx Player's video options (--vo=gpu-next --gpu-api=vulkan --hwdec=auto-safe --target-colorspace-hint=yes) plus --no-audio --untimed --framedrop=no and a read-ahead cache. A Lua observer recorded every notified change of native-dovi-target-state with estimated-frame-number, and progress every 10 s. Nothing installed; the owner's session untouched.",
     "titles": [
       {
         "title": "FEL title (Avatar: Fire and Ash, 2025, remux)",
-        "status": "paused at the owner's request (NAS bandwidth test for plurxd playback) after frames 0-200472 of about 283900 (71%)",
-        "result": "composed=true, nlq-active=true from frame 0; no change notified in that span"
+        "status": "partial: last progress sample at estimated frame 200472 (8361.353 s of 11840.704 s, about 71%); 0 reported drops",
+        "result": "composed=true, nlq-active=true from frame 0; no change notified in that span",
+        "log_sha256": "958865dc918fbf371f9a7c43746375e224725751ea63ec8c23ce1f44a107bcf7",
+        "log_member": "out/whole-fel-avatar.jsonl"
       },
       {
         "title": "MEL title A (Gran Turismo, 2023, remux)",
-        "status": "complete: end-of-file after 193049 frames (pts 8051.75 s of 8056.05 s), 0 dropped",
-        "result": "composed=true, nlq-active=false from frame 0; no change notified in the whole title"
+        "status": "complete: EOF recorded; last progress sample at estimated frame 193049 (8051.752 s of 8056.048 s); 0 reported drops",
+        "result": "composed=true, nlq-active=false from frame 0; no change notified in the whole title",
+        "log_sha256": "8ce7601b69beb093691f516502877e789025ab72710bb117e80d700e43361947",
+        "log_member": "out/whole-mel-gt.jsonl"
       },
       {
         "title": "MEL title B (Can't Hardly Wait, 1998, remux)",
-        "status": "paused at the owner's request after frames 0-120960 of about 144560 (84%)",
-        "result": "composed=true, nlq-active=false from frame 1 (the first notification); no change notified in that span"
+        "status": "partial: last progress sample at estimated frame 120960 (5045.082 s of 6029.343 s, about 84%); 0 reported drops",
+        "result": "composed=true, nlq-active=false from frame 1 (the first notification); no change notified in that span",
+        "log_sha256": "fe76f3c838f8e43b9a191c739c65118731e8a246b011a6e079d03d61b6bf6782",
+        "log_member": "out/whole-mel-chw.jsonl"
       }
     ],
-    "rule": "One MEL title complete and the other two titles at 71% (FEL) and 84% (MEL) showed no frame of the other kind, so the pill follows the live level; no per-title latch or sustain rule is needed. A change of kind in the remaining spans would reopen the rule."
+    "rule": "The pill follows the presented frame’s live NLQ level and retains the server’s whole-title classification as a cross-check. A disagreement is shown on the pill and both values appear in Info. The observed stable spans support this rule for release validation.",
+    "closeout": {
+      "date": "2026-11-29",
+      "result": "Release validation accepted with one complete MEL title and two substantial partial runs. The two paused players were retired and the private measurement session was stopped. The two tails remain unmeasured."
+    },
+    "log_archive": "Compact original JSONL logs retained with effort E-9BCCCD3DED."
   },
   "limits": [
-    "Notifications coalesce: a flip shorter than one property dispatch can be missed. The server's complete-title scan, which reads every RPU, is the independent cross-check the player keeps.",
+    "Notifications can coalesce and miss a brief change. The server's complete-title scan independently reads every RPU and remains a cross-check.",
     "libplacebo's identity test also requires vdr_in_max = 2^coef_log2_denom; the plurx server's does not, so they can disagree on that edge.",
     "Private compositor; no optical measurement; not an attended visual check."
   ],
@@ -50,6 +61,14 @@
     "procedure": "apt-get -s showed 1 upgraded, 0 removed; after apt-get update, apt-cache policy mpv showed candidate +rogdv5.8 at priority 999 from the registry; installed with apt-get install --only-upgrade mpv.",
     "result": "dpkg-query reports mpv 0.42.0-0ubuntu0+rogdv5.8 from stonking (no longer a local package); dpkg --audit and dpkg -V mpv clean. A running mpv kept the old binary until restart; nothing else was upgraded or restarted.",
     "rollback": "~/work/claude-apt-mpv-rogdv58/rollback-mpv_0.42.0-0ubuntu0+rogdv5.7+depfix2_amd64.deb on the ROG, whose md5sums match the files that were installed.",
+    "attended_check": "pending (owner)"
+  },
+  "player_install": {
+    "package": "plurx-player 0.5.7-1 (noirr/plurx 8ac726fc, release plurx-player-v0.5.7), sha256 585475e96b01ec312d566b6fb3c35459d9461b9366da9bebea8007322d5ce0d1",
+    "route": "Published by the delivery effort E-96C3E3B252 to the forge Debian registry (pjunod/debian, stonking/main); SHA-256 verified on the Mac and the ROG.",
+    "procedure": "apt-get -s showed 1 upgraded, 0 removed; after apt-get update the candidate was 0.5.7-1 from the registry; installed with apt-get install --only-upgrade plurx-player.",
+    "result": "apt lists plurx-player 0.5.7-1 and mpv +rogdv5.8 from stonking, neither local; dpkg --audit and dpkg -V clean.",
+    "rollback": "the retained plurx-player 0.5.6-1 package on the ROG, whose md5sums match what was installed.",
     "attended_check": "pending (owner)"
   }
 }

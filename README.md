@@ -18,9 +18,22 @@ repository owns the operating-system display work.
 > check. Nothing here is upstream yet, and no colour accuracy is claimed
 > without an optical measurement of the panel.
 
-## What works today (2026-11-17)
+## Current recovery (2026-11-20)
 
-GTK `+rogdv6`, WebKit `+rogdv7` and Showtime `+rogdv5.13` are installed.
+The current-Ubuntu-source security recovery and eight-package colour/subtitle
+follow-up are installed: WebKit9, bad10 and matching Showtime5.15, with no
+removals and the desktop session kept open. Both earlier ordinary-image
+import/recovery controls passed. The new YUV GPU and paused-subtitle API
+regressions pass; refreshed browser and normal-player capture acceptance are
+in progress.
+Scoped APT preferences preserve the patched families, while source monitoring
+reports pending security rebuilds.
+[Update recovery](docs/UBUNTU_UPDATE_RECOVERY.md) records the confirmed cause,
+the package-management fix and the remaining deployment checks.
+
+## Historical qualified baseline (2026-11-17)
+
+That baseline installed GTK `+rogdv6`, WebKit `+rogdv7` and Showtime `+rogdv5.13`.
 On the measured P3 chart GNOME Web and Image Viewer agree within one PQ10
 code. The first item-7 range, chroma, scaling and cadence-source captures now
 have bounded digital diagnostics; the damage-driven stream cannot establish
@@ -67,11 +80,11 @@ the fix and retains Ubuntu security policies; see the
 | HLG, highlight mapping, gamut compression | **Installed** | The compositor maps highlights to the panel and compresses out-of-gamut colour toward it |
 | HDR targets on external CTA monitors and native SDR panels | **Installed** (in `nativehdr10`) | Not yet tried on an external monitor |
 | Night Light in HDR, per-monitor overrides | **Installed** (since `nativehdr10`, now installed `nativehdr15`; post-login visual acceptance pending) | October 15 warm HDR/SDR observations and persistence accepted; no post-update acceptance inferred |
-| Ubuntu packages | **APT repository** (2026-10-27) | Rebuilt from Ubuntu's current source whenever Ubuntu updates it; one command sets a machine up ([APT repository](docs/UBUNTU_APT_REPOSITORY.md)) |
+| Ubuntu packages | **Aptly HTTPS feed active** | The ROG source switch preserved all runtime versions. New runtime releases use the central publisher after qualification. [Package delivery](docs/PACKAGE_DELIVERY.md) |
 | Private package output retention | **Implemented** | Exclusive durable run directories preserve future source/build/rollback outputs without destructive reuse; existing nativehdr13 original-record recovery is separate ([retention](docs/UBUNTU_APT_REPOSITORY.md#private-source-and-recovery-output-retention)) |
 | Dolby Vision display mapping | **Reference comparison on four titles** | The private CM v4.0 and CM v2.9 implementation achieved mean ΔE_ITP of 0.0036–0.0055 on selected frames at 600 cd/m². At the firmware-declared panel target, the staged mpv window had mean ΔE ITP 0.651 and p95 1.274 on one full-raster chart, after decoding the window’s reference-white gain. Optical calibration remains open. |
 | Shared Dolby Vision playback and export | **mpv Wayland and FFmpeg Intel export verified** | Normal Ubuntu mpv and FFmpeg’s libplacebo filter consume per-frame metadata through the same target-aware renderer. [Packages, commands and qualification](docs/SYSTEM_DOLBY_VISION.md) |
-| GStreamer per-picture RPU transport | **Staged GNOME playback; native FEL candidate digitally qualified** | Software, Intel VA and NVIDIA preserve picture-owned metadata. The uninstalled NVIDIA/GTK Profile 7 candidate paired 140 enhancement pictures and preserved the same mapped picture across seek in a private GPU compositor. All 18 normal candidate packages built; full-rate playback, rebuilt-client runtime checks and deployment remain open. [Source, controls and limits](docs/GSTREAMER_DOLBY_RECONSTRUCTION.md#profile-7-native-source-and-digital-qualification) |
+| GStreamer per-picture RPU transport | **Installed baseline; security rebase staged** | Core/mapper `+rogdv10`, bad plugins `+rogdv9`, sink `+rogdv5.7` and Showtime `+rogdv5.13` are installed. Current-source base/good security rebuilds passed focused native checks. The matching sink and Showtime packages built; fresh browser acceptance awaits WebKit restoration. Historical FEL controls, full-film and every-frame limits remain distinct ([recovery](docs/UBUNTU_UPDATE_RECOVERY.md), [native source and controls](docs/GSTREAMER_DOLBY_RECONSTRUCTION.md#profile-7-native-source-and-digital-qualification)). |
 | GtkVideo per-view Dolby Vision | **Normal +4 packages digitally qualified** | Profile 5 retained its paused source across target changes, independent views and source replacement on default Vulkan. Optional SDK absence preserves SDR startup. [View binding and evidence](docs/GDK_DISPLAY_TARGET.md#gtkvideo-owns-the-view-target) |
 | Dolby Vision playback | **Installed; bounded playback checks** | The earlier uninstalled 1× whole-feature run reached regular EOS in the retained virtual-HDR fixture. Plurx Player 0.5.1 has bounded P7/seek/text-subtitle checks and one November 17 agent-issued normal live OSC replacement with direct control receipts and resumed mapping. Full-film, every-frame RPU/drop and optical acceptance remain open ([current scope](docs/STATUS.md)). |
 | Panel calibration | **Not started** | Needs a colourimeter; the [procedure](docs/PANEL_MEASUREMENT.md) is defined |
@@ -91,6 +104,15 @@ now agrees within one PQ10 code. Appearance alone is not optical acceptance.
 [Status](docs/STATUS.md) is the authoritative, dated version of this table.
 The [i915 VRR diagnosis](docs/I915_VRR_FASTSET.md) explains the retained
 page-flip fix and the outstanding hardware checks.
+
+The system mpv source candidate falls back to PCM when PipeWire cannot
+link encoded startup or loses the active encoded link during playback.
+It also retains the PCM decoder after a native fallback while the selected
+route cannot carry the playing track’s encoded format.
+[Private bench results and package status](docs/SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
+
+The paired FFmpeg and mpv TrueHD EOF source changes restored the final MAT
+burst in private Cinema playback. [Source replay and qualification](docs/SYSTEM_DOLBY_VISION.md#truehd-mat-at-end-of-stream).
 
 ## How the pieces fit
 
@@ -232,6 +254,8 @@ has the remote and branch rules.
 
 | Document | Answers |
 |---|---|
+| [Runtime acceptance corrections](docs/RUNTIME_ACCEPTANCE_CORRECTIONS.md) | Why the November 20 caption/target attempt failed, the corrected caption mask, the first-presentation attribution diagnostic and the new seek-reference times |
+| [Package delivery](docs/PACKAGE_DELIVERY.md) | The design that delivers every project package from one APT repository (aptly, snapshots, one publisher); phases and decisions; the manifest, publisher, pins and `rog-apt-config` in [`packaging/delivery/`](packaging/delivery/) |
 | [APT repository](docs/UBUNTU_APT_REPOSITORY.md) | Installing the HDR desktop packages on a machine, and how they follow Ubuntu's updates |
 | [Software install/rollback handoff](docs/SOFTWARE_DELIVERY.md) | Current package/source hashes, recovery boundaries and retained versus remaining acceptance |
 | [Tiling animation ownership](docs/TILING_ANIMATION_OWNERSHIP.md) | Installed nativehdr2 target errors; additive nativehdr3 API correction built, target activation pending; historical offline evidence retained |

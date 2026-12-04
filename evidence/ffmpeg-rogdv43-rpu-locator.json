@@ -1,8 +1,9 @@
 {
  "schema": 1,
- "status": "candidate installed on lab5 with the owner present; reviewed in PR 96; superseded in source by patch 0018 (+rogdv4.4), which will replace it after build and an owner-approved install",
+ "status": "candidate installed on lab5 with the owner present; reviewed in PR 96; superseded in source by patch 0019 (+rogdv4.4), which will replace it after build and an owner-approved install",
  "version": "7:8.1.2-2ubuntu2+rogdv4.3",
- "patch": "patches/ubuntu-ffmpeg-system-dv/0017-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch",
+ "patch": "patches/ubuntu-ffmpeg-system-dv/0018-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch",
+ "built_from_series": "The +rogdv4.3 package was built from the pre-MAT 17-patch series (0001-0016 plus the locator as patch 0017, tree 03d649018ed522b6d65bac1364eb26e9b92bf2c3). In the current series the locator follows the MAT patch as 0018 with identical patch bytes; with the MAT patch the tree is eb1089d1838cdec6570d104428c0203705467545.",
  "public_FFmpeg_source_tree": "03d649018ed522b6d65bac1364eb26e9b92bf2c3",
  "cause": "Dolby RPUs were accepted only as the last NAL of a packet; dvhe streams carry the next IRAP's VPS/SPS/PPS after the RPU, so the picture before each keyframe lost (strict) or inherited stale (default) metadata.",
  "profile5_clip": {
@@ -91,7 +92,7 @@
   "method": "one packet of the Profile 5 stream edited in memory before the decoder; picture, next good picture and all other frames compared with an unedited decode of the same build; first 60 packets; threads 1 and frame threading",
   "sources": {
    "4.3": "tree 03d649018ed522b6d65bac1364eb26e9b92bf2c3 (installed +rogdv4.3)",
-   "4.4": "tree 5a0506b3ae855bef6348498e42db042cdf388d4a (patch 0018, source only)"
+   "4.4": "tree 5a0506b3ae855bef6348498e42db042cdf388d4a (pre-MAT series plus the strict patch, source only; tested). The 19-patch series with the MAT patch (strict patch 0019) is tree 98fa0ab321e95166cd38c5b57f468089849a75b5 and differs only in libavformat/spdifenc.c."
   },
   "value_legend": {
    "none": "no Dolby metadata and no RPU buffer",
@@ -293,7 +294,7 @@
   "threads_identical": true,
   "other_frames_changed": 0,
   "luma_changed": 0,
-  "finding_4_3": "Strict mode published the previous picture's Dolby metadata, without an RPU buffer or strict marker, for a picture whose packet had no type-62 NAL unit. Present since the strict mode was added (also in 4.2). Fixed in 0018 (+rogdv4.4).",
+  "finding_4_3": "Strict mode published the previous picture's Dolby metadata, without an RPU buffer or strict marker, for a picture whose packet had no type-62 NAL unit. Present since the strict mode was added (also in 4.2). Fixed in patch 0019 (+rogdv4.4).",
   "difference_4_3_to_4_4": [
    "case f strict: previous picture metadata -> none",
    "cases h and i (EOS, EOS+EOB after the RPU): rejected -> own RPU in both modes"

@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   fast-lane:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'lab' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -30,6 +30,25 @@ jobs:
         # The WebKit packaging tests replay the real debhelper sequence.
         if: ${{ inputs.test_target == 'all' || contains(inputs.test_target, 'test_webkit_ubuntu_packaging') }}
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends debhelper dh-sequence-gir
+      - name: Fetch pinned Showtime source fixture
+        if: ${{ inputs.test_target == 'all' || contains(inputs.test_target, 'test_showtime_overlay_packaging') }}
+        shell: bash
+        run: |
+          read -r url digest < <(python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = json.loads(Path("packaging/gstreamer-gtk-dovi/package-inputs/provenance.json").read_text())["showtime"]
+          print(source["orig_archive_url"], source["orig_archive_sha256"])
+          PY
+          )
+          fixture=$(mktemp -d "$RUNNER_TEMP/showtime-source.XXXXXXXX")
+          curl --fail --silent --show-error --location --proto '=https' --max-time 30 \
+            --output "$fixture/source.tar.xz" "$url"
+          printf '%s  %s\n' "$digest" "$fixture/source.tar.xz" | sha256sum --check
+          tar -xJf "$fixture/source.tar.xz" -C "$fixture" \
+            showtime-50.0/showtime/play.py showtime-50.0/showtime/mpris.py \
+            showtime-50.0/showtime/widgets/window.py showtime-50.0/showtime/widgets/options.py
+          printf 'SHOWTIME_PINNED_PLAY=%s\n' "$fixture/showtime-50.0/showtime/play.py" >> "$GITHUB_ENV"
       - name: Selected Python checks
         if: ${{ always() && inputs.test_target != 'none' }}
         env:
