@@ -1,7 +1,8 @@
-From 7c411a33074fa2a65d1187de9853c37b683b02fd Mon Sep 17 00:00:00 2001
+From 8218e14cdb966ebf3a362e83a5937ac6ff39ca74 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Thu, 3 Dec 2026 15:57:52 -0500
-Subject: [PATCH] native: Reuse framebuffers instead of creating one per frame
+Subject: [PATCH 0/7] native: Reuse framebuffers instead of creating one per
+ frame
 
 Each frame presented on a native onscreen created a KMS framebuffer
 (ADDFB2) and removed it again (CLOSEFB) when the frame was replaced. This
@@ -411,10 +412,10 @@ index b454cb7..83ff49a 100644
                                                struct gbm_bo    *shared_bo,
                                                MetaEglGpuSlot    gpu_slot,
 diff --git a/src/backends/native/meta-onscreen-native.c b/src/backends/native/meta-onscreen-native.c
-index 1e35a03..f09c488 100644
+index c762f1c..55bc0e5 100644
 --- a/src/backends/native/meta-onscreen-native.c
 +++ b/src/backends/native/meta-onscreen-native.c
-@@ -144,6 +144,10 @@ struct _MetaOnscreenNative
+@@ -145,6 +145,10 @@ struct _MetaOnscreenNative
    struct {
      struct gbm_surface *surface;
  
@@ -425,7 +426,7 @@ index 1e35a03..f09c488 100644
      struct {
        struct gbm_bo *gbm;
        MetaDrmBufferGbm *buffer_gbm;
-@@ -1713,6 +1717,79 @@ swap_buffers_with_damage (CoglOnscreen    *onscreen,
+@@ -1733,6 +1737,79 @@ swap_buffers_with_damage (CoglOnscreen    *onscreen,
      }
  }
  
@@ -505,7 +506,7 @@ index 1e35a03..f09c488 100644
  static MetaDrmBufferGbm *
  lock_front_buffer (MetaOnscreenNative  *onscreen_native,
                     GError             **error)
-@@ -1728,16 +1805,23 @@ lock_front_buffer (MetaOnscreenNative  *onscreen_native,
+@@ -1748,16 +1825,23 @@ lock_front_buffer (MetaOnscreenNative  *onscreen_native,
        MetaRendererNative *renderer_native = renderer_gpu_data->renderer_native;
        MetaDrmBufferFlags buffer_flags = META_DRM_BUFFER_FLAG_NONE;
        MetaDeviceFile *render_device_file;
@@ -533,7 +534,7 @@ index 1e35a03..f09c488 100644
      }
    else
      {
-@@ -3866,6 +3950,7 @@ meta_onscreen_native_dispose (GObject *object)
+@@ -3891,6 +3975,7 @@ meta_onscreen_native_dispose (GObject *object)
  
    G_OBJECT_CLASS (meta_onscreen_native_parent_class)->dispose (object);
  

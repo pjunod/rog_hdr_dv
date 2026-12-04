@@ -17,7 +17,9 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
    - Repeats send no frame feedback.
    - New content without a target, a mode set, VRR off and CRTC teardown all cancel pending repeats.
 
-6. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat1`, which sorts above the installed `+nativehdr17` and below the next registry revision. It also declares the four new test exports, because `debian/rules` runs `dpkg-gensymbols` at check level 4 and would otherwise fail, as Ubuntu108 did. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
+6. **`kms/impl-device`, cadence lock (revision 9).** Under VRR, steady content updates without a client target get a target presentation time on a phase-locked grid once their render fence has signalled. The existing deadline timer then holds them to that slot. A pure controller in `meta-kms-utils` estimates the interval from ready times, moves the phase later when a frame is late, and pulls it back toward a 1 ms slack margin. Stalls, rate changes and client targets unlock it.
+
+7. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat1`, which sorts above the installed `+nativehdr17` and below the next registry revision. It also declares the four new test exports, because `debian/rules` runs `dpkg-gensymbols` at check level 4 and would otherwise fail, as Ubuntu108 did. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
 
 ## Revision 2 (2026-12-02): repeat only colliding content
 
@@ -82,6 +84,12 @@ Two causes remain:
 - The version is `+vrrrepeat7`. It supersedes v6, which was not measured, and includes v6's gbm_bo lifetime fix.
 - The window adds 50, 59.94 and 60 Hz cases.
 - **Measured (Dec 4):** it met the owner's four criteria and missed the coordinator-added 25 fps collision gate (16.4%); see [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
+
+**Revision 9 (2026-12-04): phase-locked presentation (new 0006; the changelog moves to 0007).**
+- **Cause [measured, stock trace, FFmpeg +rogdv4.4].** At 30 fps, client commits are even, but the shell's GPU composite takes 3.81 / 5.13 / 6.70 ms (p5 / p50 / p95). The KMS thread commits 0.1 ms after the render fence, so that spread reaches the flip. The kernel's synchronous framebuffer bind (0.86 / 1.85 / 2.82 ms on stock) is already gone with 0000 (0.04 / 0.06 / 0.12 ms on v8). commit_work to arm remains at 0.59 / 1.26 / 1.98 ms on v8.
+- **Fix:** 0006 holds steady VRR content to its slot, so the GPU composite time no longer moves the flip. It adds up to about 1 ms plus the render-time spread of latency, for steady VRR content only.
+- **Not yet measured:** the controller's unit tests pass under a stubbed macOS build only. Neither the Mutter build nor the Lab5 window has run yet.
+- The version is `+vrrrepeat9`.
 
 **Revision 8 (review fixes; no change to cadence logic):**
 - 0005: `meta_kms_discard_pending_page_flips()` now flushes the KMS thread's callbacks before it returns. The repeat assignment's buffer reference is released on the main thread. When onscreens were rebuilt, that release could run after `gbm_surface_destroy()` and release a gbm_bo to a freed surface.

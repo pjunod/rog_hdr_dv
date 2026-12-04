@@ -1,7 +1,7 @@
-From 5f4710f4bf2f6ab2e46f90a63a176982a1c8460b Mon Sep 17 00:00:00 2001
+From 3275ed78c4b003d15e09d1092c0b69a3db2abf26 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:09:33 -0500
-Subject: [PATCH 2/5] kms/utils: Add helpers placing VRR frame repeats
+Subject: [PATCH 2/7] kms/utils: Add helpers placing VRR frame repeats
 
 Add a pure helper that, given the presentation time of a content update,
 the content interval, the number of flips per content update and the time
@@ -280,10 +280,10 @@ index b354590..8993d91 100644
 +                                            int            n_intervals,
 +                                            int64_t        max_refresh_interval_us);
 diff --git a/src/tests/kms-utils-unit-tests.c b/src/tests/kms-utils-unit-tests.c
-index 90e6102..e835244 100644
+index eab3a93..5305412 100644
 --- a/src/tests/kms-utils-unit-tests.c
 +++ b/src/tests/kms-utils-unit-tests.c
-@@ -390,6 +390,215 @@ meta_test_kms_vrr_frame_repeat_limits (void)
+@@ -392,6 +392,215 @@ meta_test_kms_vrr_frame_repeat_limits (void)
      }
  }
  
@@ -499,7 +499,7 @@ index 90e6102..e835244 100644
  static void
  init_kms_utils_tests (void)
  {
-@@ -403,6 +612,14 @@ init_kms_utils_tests (void)
+@@ -405,6 +614,14 @@ init_kms_utils_tests (void)
                     meta_test_kms_vrr_frame_repeat_rates);
    g_test_add_func ("/backends/native/kms/vrr-frame-repeat/limits",
                     meta_test_kms_vrr_frame_repeat_limits);
