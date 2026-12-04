@@ -1,0 +1,110 @@
+{
+ "schema": 1,
+ "title": "Firefox Dolby Vision presentation on lab5, unlocked and composited (2026-12-04)",
+ "host": "lab5",
+ "software": {
+  "firefox": "1:161.0-1+rogdv1 (wip series 0001-0014)",
+  "libavcodec62/libavformat62": "7:8.1.2-2ubuntu2+rogdv4.4"
+ },
+ "display": "internal panel, colour mode 1 (HDR); window target 0.0004-616 cd/m2, reference 203 (WaylandColorTarget)",
+ "session": {
+  "procedure": "fleet controller's unattended window: normal logout at a locked-idle boundary, one-shot GDM autologin with the GDM config restored and checksum-verified, idle inhibitor for the pass, relock afterwards (owner directive 2026-12-04)",
+  "state_every_run": "seat0 Wayland session active, LockedHint=no, IdleHint=no",
+  "window_composited": "every run received thousands of wl_callback done events and per-frame wl_surface commits (WAYLAND_DEBUG=client)"
+ },
+ "profile_prefs": {
+  "base": "test profile with gfx.color_management.hdr=true (not the Linux upstream default false)",
+  "ac3_runs_add": [
+   "gfx.wayland.hdr=true",
+   "gfx.webrender.compositor.force-enabled=true"
+  ]
+ },
+ "playback": [
+  {
+   "run": "b8t-1",
+   "content": "plain HEVC control (cold)",
+   "total_frames": 137,
+   "dropped": 7,
+   "frame_callbacks": 3840
+  },
+  {
+   "run": "b8t-2",
+   "content": "plain HEVC control",
+   "total_frames": 138,
+   "dropped": 4,
+   "frame_callbacks": 4337
+  },
+  {
+   "run": "b8t-3",
+   "content": "plain HEVC control",
+   "total_frames": 140,
+   "dropped": 7,
+   "frame_callbacks": 4817
+  },
+  {
+   "run": "p8t-1",
+   "content": "Profile 8.1 chart",
+   "total_frames": 120,
+   "dropped": 14,
+   "frame_callbacks": 5351
+  },
+  {
+   "run": "p8t-2",
+   "content": "Profile 8.1 chart",
+   "total_frames": 116,
+   "dropped": 8,
+   "frame_callbacks": 4601
+  },
+  {
+   "run": "p8t-3",
+   "content": "Profile 8.1 chart",
+   "total_frames": 120,
+   "dropped": 15,
+   "frame_callbacks": 4910
+  },
+  {
+   "run": "p5l",
+   "content": "Profile 5 clip, 20 s",
+   "total_frames": 458,
+   "dropped": 6,
+   "frame_callbacks": 19797
+  },
+  {
+   "run": "ac3-p8t",
+   "content": "Profile 8.1, AC-3 prefs",
+   "total_frames": 218,
+   "dropped": 4,
+   "frame_callbacks": 10434
+  },
+  {
+   "run": "ac3-p5t",
+   "content": "Profile 5, AC-3 prefs",
+   "total_frames": 217,
+   "dropped": 5,
+   "frame_callbacks": 9815
+  }
+ ],
+ "playback_notes": [
+  "These are the first Firefox counts taken while frames were presented. All earlier counts in evidence/ffmpeg-rogdv43-rpu-locator.json were decode-only and showed 0 dropped; presented playback drops frames on every content, including plain HEVC.",
+  "Profile 8.1 on the base-prefs route dropped 8-15 of about 120 frames per run, against 4-7 of about 138 for plain HEVC. With the AC-3 prefs (native compositor) Profile 8.1 dropped 4 of 218 and Profile 5 5 of 217. The cause of the drops is not diagnosed.",
+  "Profile 5 dropped 6 of 458 over 20 s on the base-prefs route."
+ ],
+ "ac3_hdr_destination": {
+  "pq_description": "wp_color_manager_v1 parametric description: primaries named 6 (BT.2020), transfer named 11 (ST 2084 PQ), luminances 0, 10000, 203, no mastering block; set on a dedicated video subsurface with set_image_description",
+  "buffers": "10-bit DRM_FORMAT_ABGR2101010 (AB30) dmabufs created per frame: 235 (Profile 8.1) and 234 (Profile 5) in the AC-3 runs; 128 and 477 in the base-prefs Profile 8.1 and Profile 5 runs",
+  "native_layer": "NativeLayerWaylandExternal::AttachExternalImage ran per frame (240 and 239 log lines in the AC-3 runs)",
+  "witness": "DolbyVisionWitness: stream -> DISPLAY_PQ generation 1, once per stream, for Profile 8.1 and Profile 5",
+  "provider_target": "dv-provider mapped with target peak 616 after starting at 100, matching the window target",
+  "negatives": "none of 'without a PQ description', 'cannot be described', 'no parametric'",
+  "base_prefs_route": "the base-prefs Profile 8.1 and Profile 5 runs also set the same BT.2020/PQ description and used AB30 buffers and target peak 616 (their logs lacked the witness module)",
+  "plain_hevc_control": "stock Firefox HDR10 path: a PQ description with the stream's mastering metadata (max CLL 1000, max FALL 400), no AB30 buffers"
+ },
+ "ac3_assessment": "HDR-destination half observed: the mapped Profile 8.1 and Profile 5 pictures reach the compositor as 10-bit buffers on a subsurface described as BT.2020/PQ for the display target, attached directly as an external native layer. 'No second tone map by Firefox' is supported structurally (buffers are attached, not sampled by WebRender) but not by pixels; that is AC-2's comparison. Not yet shown: the SDR-destination half, and the HDR half with gfx.color_management.hdr at its upstream default.",
+ "not_verified": [
+  "pixels (AC-2)",
+  "SDR destination (AC-3 second half)",
+  "Dolby path with gfx.color_management.hdr=false, the design's stated configuration",
+  "cause of the presented-playback drops, including plain HEVC"
+ ],
+ "private_material": "raw WAYLAND_DEBUG and MOZ_LOG output stays in private agent storage (archive sha256 0ec0bb12710868ed7d524df6ead9d9648d3a3dc312d74f686c63b6bb28d211b7); no logs are in Git"
+}
