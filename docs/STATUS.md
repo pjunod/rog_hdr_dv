@@ -1,5 +1,13 @@
 # Status — what is working and what remains
 
+**December 3, 2026 — NetworkManager security rebase staged.**
+Ubuntu's signed `1.58.1-1ubuntu3.1` source keeps the Whoopsie policy
+removal. The existing suspend patch replays onto that source as
+`1.58.1-1ubuntu3.1+rogsleep2`. Package qualification covers the daemon,
+TUI and both library architectures. Installation requires a coordinated
+window for the NetworkManager restart.
+[Package delivery](PACKAGE_DELIVERY.md).
+
 **November 29, 2026 — packaged WebKitGTK DTS channel labels verified.**
 GStreamer bad12 maps the DTS core three-front, two-surround layout to
 side surrounds. The exact decoder passed WebKitGTK 5.1 and stereo checks.

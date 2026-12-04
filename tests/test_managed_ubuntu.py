@@ -163,7 +163,7 @@ class ManagedPolicyTests(unittest.TestCase):
             managed.validate_bundle([{'Package': 'mpv', 'Source': 'mpv'}], data)
         self.assertEqual(managed.reviewed_version('mpv', data['mpv']), '0.41.0-2ubuntu5')
         self.assertEqual(managed.reviewed_version('gnome-shell-ubuntu-extensions', data['gnome-shell-ubuntu-extensions']), '51.26.10.6ubuntu')
-        self.assertEqual(managed.reviewed_version('network-manager', data['network-manager']), '1.58.1-1ubuntu3')
+        self.assertEqual(managed.reviewed_version('network-manager', data['network-manager']), '1.58.1-1ubuntu3.1')
 
     @unittest.skipUnless(shutil.which('dpkg'), 'requires Debian comparator')
     def test_separate_playback_source_drift_is_actionable(self):

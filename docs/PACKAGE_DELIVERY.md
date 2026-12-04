@@ -363,7 +363,7 @@ publisher enforces it, not the offline check.
 - **ABI-named sources.** `libplacebo-rog1-360`, `libplacebo-rog387` and the two `librog-dv-provider` libraries are each their own source, named after the binary. Each ABI is therefore a separate entry, and a new ABI needs a manifest entry before it can be published. Old ABI names are never removed automatically; retiring one is a manifest change plus an explicit `aptly repo remove`.
 - **Versioned names accumulate.** The same applies to `libmutter-51-0` when Mutter moves to 52, and to kernels.
 - **`+depfix` repacks** give binaries versions that differ from their source's (`binary_versions`). They retire as phase 4 rebuilds each source.
-- **NetworkManager.** Before cutover, Ubuntu proposed `1.58.1-1ubuntu3.1` over `+rogsleep1` for parts of the family. The signed baseline selects the installed versions. The newer Ubuntu base still needs a reviewed rebase.
+- **NetworkManager.** The signed baseline selects the installed `+rogsleep1` suite. The `+rogsleep2` source replay preserves Ubuntu's security change and the existing suspend patch. Qualify the daemon, TUI and both library architectures as one cohort. The ROG upgrade requires a coordinated window because the package restarts the daemon and can migrate Netplan connection files.
 
 ## Decisions
 

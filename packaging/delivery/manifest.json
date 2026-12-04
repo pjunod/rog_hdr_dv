@@ -720,7 +720,7 @@
       "multiarch_same": [
         "libnm0"
       ],
-      "note": "The ROG has patched network-manager, network-manager-tui and libnm0 on both architectures. Ubuntu has a newer security base awaiting a source rebase.",
+      "note": "The ROG has the patched daemon, TUI and both libnm0 architectures. The 1.58.1-1ubuntu3.1 security rebase is staged for package qualification.",
       "coherent_release": true
     }
   ],

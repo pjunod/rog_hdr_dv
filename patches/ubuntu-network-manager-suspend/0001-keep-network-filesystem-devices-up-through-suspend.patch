@@ -1,42 +1,31 @@
-From 8c9269bf355763d4ec8eea31ba114ce88cb852ff Mon Sep 17 00:00:00 2001
+From aa11d1021d75692365c514377b4b9a4ea00e2aff Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
-Date: Mon, 16 Nov 2026 08:00:00 +0000
-Subject: [PATCH] keep devices carrying a network filesystem up through suspend
+Date: Thu, 3 Dec 2026 20:35:10 -0500
+Subject: [PATCH] Keep devices carrying a network filesystem up through suspend
 
-NetworkManager takes managed hardware devices down when the system
-prepares to sleep, before the kernel freezes user tasks. A task blocked
-in a buffered read of a hard NFS or SMB mount then waits on a page lock
-that only the outstanding READ can release; with the transport gone it
-never freezes and the kernel refuses to suspend (-EBUSY).
-
-Treat a device that routes to the server of a mounted network
-filesystem like a Wake-on-LAN device: skip it before sleep and re-check
-it on wake. The links such a device depends on (VLAN parent, bridge
-or bond ports) are kept too. Version 1.58.1-1ubuntu3+rogsleep1.
+Rebase the existing suspend patch onto Ubuntu stonking-security 1.58.1-1ubuntu3.1. Retain the upstream removal of the unnecessary Whoopsie D-Bus access and preserve the existing NetworkManager device policy.
 ---
- debian/changelog                              |   8 +
+ debian/changelog                              |   6 +
  ...ilesystem-devices-up-through-suspend.patch | 191 ++++++++++++++++++
  debian/patches/series                         |   1 +
  src/core/nm-manager.c                         | 129 +++++++++++-
- 4 files changed, 328 insertions(+), 1 deletion(-)
+ 4 files changed, 326 insertions(+), 1 deletion(-)
  create mode 100644 debian/patches/Keep-network-filesystem-devices-up-through-suspend.patch
 
 diff --git a/debian/changelog b/debian/changelog
-index 1341bec..ce2b06d 100644
+index e36b09e..298a843 100644
 --- a/debian/changelog
 +++ b/debian/changelog
-@@ -1,3 +1,11 @@
-+network-manager (1.58.1-1ubuntu3+rogsleep1) stonking; urgency=medium
+@@ -1,3 +1,9 @@
++network-manager (1.58.1-1ubuntu3.1+rogsleep2) stonking; urgency=medium
 +
-+  * Keep devices carrying a network filesystem, or a link it depends on, up
-+    through suspend, so tasks blocked on NFS/SMB I/O can freeze (ROG suspend
-+    failure).
++  * Rebase the network-filesystem suspend fix onto the Ubuntu security release.
 +
-+ -- Claude Agent <claude-agent@invalid>  Mon, 16 Nov 2026 02:00:24 +0000
++ -- HDR Engineering <hdr-engineering@users.noreply.github.com>  Thu, 03 Dec 2026 20:35:00 -0500
 +
- network-manager (1.58.1-1ubuntu3) stonking; urgency=low
+ network-manager (1.58.1-1ubuntu3.1) stonking-security; urgency=medium
  
-   * Merge from Debian unstable. Remaining changes:
+   * SECURITY UPDATE: Whoopsie D-Bus policy granting excessive privileges
 diff --git a/debian/patches/Keep-network-filesystem-devices-up-through-suspend.patch b/debian/patches/Keep-network-filesystem-devices-up-through-suspend.patch
 new file mode 100644
 index 0000000..d2a9db4
@@ -235,10 +224,10 @@ index 0000000..d2a9db4
 +     if (priv->power_monitor) {
 +         g_signal_handlers_disconnect_by_func(priv->power_monitor, sleeping_cb, self);
 diff --git a/debian/patches/series b/debian/patches/series
-index 13e7d1f..880d0a9 100644
+index 78e53dd..f879b6d 100644
 --- a/debian/patches/series
 +++ b/debian/patches/series
-@@ -10,3 +10,4 @@ netplan/0001-netplan-Adopt-buildsystems-for-Netplan-integration.patch
+@@ -9,3 +9,4 @@ netplan/0001-netplan-Adopt-buildsystems-for-Netplan-integration.patch
  netplan/0002-netplan-make-use-of-libnetplan-for-YAML-backend.patch
  netplan/0003-Allow-the-NetworkManager-daemon-to-write-to-lib-netp.patch
  netplan/keyfile-update-test-for-expected-netplan-output.patch
