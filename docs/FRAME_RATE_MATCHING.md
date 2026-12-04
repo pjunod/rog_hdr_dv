@@ -556,3 +556,38 @@ Measured holds for dmabuf fullscreen (Dec 4; stock from the same boot):
   - CPU pressure peaked at 25% during the v10 30 fps case (stock 2%), with no cause established;
   - the tool's own compositor-path matcher still pairs few execbuffers, so the stage numbers above come from mpv's Wayland log;
   - Plurx and windowed playback were not re-measured.
+
+**Revision 11: adversarial-review fixes [measured, same boot, FFmpeg +rogdv4.4, tool 62b9981; G1–G5 unchanged].** An independent review of v10 found five defects:
+- an update off the cadence that merged into a held update inherited its slot. That dropped a frame or delayed it by one interval, and a 25 to 60 Hz change could freeze for about 80 ms;
+- any steady fullscreen VRR client could lock, games included;
+- 0007 changed the deadline rule for client commit-timing targets too;
+- an unlock left a pending synthesized target;
+- there was no atomic or monotonic-clock gate.
+
+Revision 11 fixes them:
+- the lock reads frame-clock dispatch times, i.e. the client's commit pace, and locks only when they stay within 1 ms;
+- outliers are posted at once and release any held slot;
+- the deadline override applies only to the lock's own slots, and `meta_kms_crtc_determine_deadline()` is stock again;
+- unlocks clear synthesized targets;
+- the lock requires the atomic path, a monotonic clock and an update without CRTC property changes.
+
+All gates passed:
+
+| Rate | Within 1 ms, stock → v11 | Other gate |
+|---|---|---|
+| 24 fps | 12.1% → 83.1% | collision band 0.66% |
+| 25 fps | 35.6% → 84.7% | held > period + 12%: 0.31% |
+| 30 fps | 45.1% → 92.6% | held > period + 12%: 0% |
+| 60 fps | 43.9% → 88.4% | held > period + 12%: 0.62% |
+
+- **Errors:** the per-rate and candidate-window journals were clean. Stock packages and GDM were restored, and the seat was relocked.
+- **The hold engages.** At 30 fps the previous i915 fence led the atomic ioctl by at least 0.5 ms for 1530 of 1534 frames (stock 18 of 1530), with a median lead of 4.65 ms (stock 0.09).
+- **Cost:** the median client-commit-to-arm latency rose by 2.6 / 3.7 / 4.3 / 4.5 ms at 24 / 25 / 30 / 60 fps, against 0.6–2.7 ms for v10. [inferred, not separately measured] Slots are now phased from the client's commit times, so the grid likely sits behind the slowest composite in the window. That would be the latency the lock trades for an even cadence, and it is bounded by about one render-time spread plus the margins.
+- **CPU pressure:** the peak "some" values were 2.2–2.7% on both stock and v11. The 25% seen during v10 did not recur.
+- **Evidence limits:**
+  - one run per rate on one boot;
+  - MUTTER_DEBUG was off, so the outlier and push-out counts were not collected;
+  - cursor-only updates merged into a held update still wait up to that slot's slack;
+  - pull-in can move a slot closer to a pending repeat;
+  - steady non-video content could still lock;
+  - Plurx and windowed playback were not re-measured.

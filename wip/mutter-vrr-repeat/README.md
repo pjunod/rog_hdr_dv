@@ -107,6 +107,7 @@ Two causes remain:
   - Finding 8: kms-utils unit cases cover outliers, push-out, the jitter window and unlocks, and mutation checks kill each guard.
 - **Left as documented limits.** Finding 3: cursor-only updates still merge and wait at most one slot's slack. Finding 7. Content steadier than 1 ms that is not video could still lock.
 - The version is `+vrrrepeat11`. No new exported symbols.
+- **Measured (Dec 4):** all pre-registered gates passed. Within 1 ms: 83–93% at 24/25/30/60 fps (stock 12–45%), for +2.6–4.5 ms median latency; see [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
 
 **Revision 10 (2026-12-04): 0007 makes the deadline honour 0006's targets; the changelog moves to 0008.**
 - **Cause [measured, two probe-only 30 fps runs on v9].**
