@@ -979,8 +979,8 @@
       "component": "ubuntu-gst-plugins-good-dovi",
       "base_commit": "3b885453eb48ba92afb374e6445ce2853dfe32af",
       "base_tree": "c82eb36cbfd3367a4c350956c86322c1be29bd98",
-      "candidate_commit": "e8edea528a5972c7c8d47c9578f6fe1c9abc52b2",
-      "candidate_tree": "e29a2bb043b862ddd6c64cbe45c4c31488cb9f99",
+      "candidate_commit": "0e8344b3f7a5cb4bddb4e818f80d6ed03a9fd71a",
+      "candidate_tree": "aafd8cf3479522a9bddf2a124cdddcdf6d8ed121",
       "source_origin": {
         "kind": "ubuntu-source-package",
         "package": "gst-plugins-good1.0",
@@ -1020,10 +1020,11 @@
         "0007-debian-version-the-filter-forwarding-deinterlacer.patch",
         "0008-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch",
         "0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch",
-        "0010-flacdec-preserve-authored-channel-positions.patch"
+        "0010-flacdec-preserve-authored-channel-positions.patch",
+        "0011-debian-retain-the-adaptive-HLS-crypto-backend.patch"
       ],
-      "patch_count": 10,
-      "candidate_status": "The next GStreamer Good build interprets authored FLAC channel masks before PCM negotiation, retaining default order for missing or inconsistent masks. The in-tree regression uses a synthetic six-channel fixture to verify tags, fallback and unchanged samples. The prior installed rogdv4 source remains the rollback pin, including Ubuntu RTP channel-count security fixes. Normal Debian build and signed package qualification are pending.",
+      "patch_count": 11,
+      "candidate_status": "The next GStreamer Good build interprets authored FLAC channel masks before PCM negotiation, retaining default order for missing or inconsistent masks. The in-tree regression uses a synthetic six-channel fixture to verify tags, fallback and unchanged samples. Debian packaging explicitly retains the installed adaptive HLS libgcrypt backend. The prior installed rogdv4 source remains the rollback pin, including Ubuntu RTP channel-count security fixes. Normal Debian build and signed package qualification are pending.",
       "previous_candidate_commit": "a77b312a829f9896d2fb0b246cb0017e085aea6b",
       "previous_candidate_tree": "ae1db6c29a9e547172bc7693ec698b9b5ade03dd",
       "candidate_package_version": "1.28.7-1ubuntu0.1+rogdv5",

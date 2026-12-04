@@ -8,3 +8,4 @@
 0008-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch
 0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch
 0010-flacdec-preserve-authored-channel-positions.patch
+0011-debian-retain-the-adaptive-HLS-crypto-backend.patch
