@@ -530,3 +530,29 @@ Measured holds for dmabuf fullscreen (Dec 4; stock from the same boot):
 - **The lock never engaged.** The commit still follows the render fence by 0.12 ms, so no frame was held. The gains over stock come from 0000 and 0005.
 - **The controller itself works.** Replayed offline on the recorded ready times, it locks within 8 frames, with targets 33.33 ms ±0.12 ms apart. The fault is in how the KMS thread reaches it. A uprobe-only diagnostic window on the same packages was requested to find it.
 - **Evidence limit.** The rate-dependent GPU composite time dropped on v9 (p50 5.4 → 3.9 ms) for a reason not yet established.
+
+**Why vrrrepeat9's lock never held a frame [measured, two probe-only 30 fps runs on v9].** User-space probes on the exported lock function and on libdrm `drmWaitVBlank`, plus KMS-thread syscalls, showed the sequence on every frame:
+- the lock assigned a target (1,188 of 1,196 calls), 2.1 / 3.9 / 16.5 ms (p5 / p50 / p95) after the update became ready;
+- `drmWaitVBlank` returned 0 (all 1,288 calls);
+- `timerfd_settime` armed the deadline timer;
+- the atomic commit followed about 30 µs later in the same wake.
+
+`meta_kms_crtc_determine_deadline()`'s VRR path applies a target only beyond its estimate of one refresh after the last vertical blank. Otherwise an update with no cursor motion is posted as soon as possible. That estimate lay at or beyond every target. Revision 10 adds 0007, which honours a target whose deadline is still ahead; the kernel already keeps a flip from cutting short the refresh in progress.
+
+**vrrrepeat10 [measured, same boot, FFmpeg +rogdv4.4, tool 62b9981; the G1–G5 gates were pre-registered for v9 and reused unchanged]. All gates passed:**
+
+| Rate | Within 1 ms, stock → v10 | Other gate |
+|---|---|---|
+| 24 fps | 12.8% → 79.2% | collision band 0.08% |
+| 25 fps | 28.7% → 85.1% | held > period + 12%: 0.55% |
+| 30 fps | 39.1% → 89.6% | held > period + 12%: 0.07% |
+| 60 fps | 42.5% → 88.3% | held > period + 12%: 0.56% |
+
+- **Errors:** the scoped journal and lifecycle checks were clean. Stock packages and GDM were restored.
+- **The hold engages.** At 30 fps the commit now follows the render fence by 0.91 / 3.27 / 7.67 ms (stock 0.07 / 0.10 / 0.46), and 100% of v10 frames lead by at least 0.5 ms (stock 1.3%). The previous-vblank-to-arm interval narrowed from 29.8–36.6 to 31.8–34.2 ms (p5–p95).
+- **Cost:** the median client-commit-to-arm latency rose by 0.6 / 0.5 / 2.4 / 2.7 ms (24 / 25 / 30 / 60 fps). At 30 fps the p95 is 15.9 ms against 10.6 ms on stock.
+- **Evidence limits:**
+  - one run per rate on one boot;
+  - CPU pressure peaked at 25% during the v10 30 fps case (stock 2%), with no cause established;
+  - the tool's own compositor-path matcher still pairs few execbuffers, so the stage numbers above come from mpv's Wayland log;
+  - Plurx and windowed playback were not re-measured.

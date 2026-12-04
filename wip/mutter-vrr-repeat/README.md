@@ -93,7 +93,8 @@ Two causes remain:
   - The atomic commit nevertheless followed 0.08 ms after ready, in the same KMS-thread wake. On each frame drmWaitVBlank succeeded (all 1,288 calls) and timerfd_settime armed the deadline timer for a time already due.
   - In `meta_kms_crtc_determine_deadline()` the VRR path applies a target only beyond one refresh after the last vertical blank, so that estimate lay at or beyond each target. With no cursor motion the update was then posted as soon as possible.
 - **Fix:** 0007 honours a target whose deadline is still ahead. The kernel already keeps a flip from cutting short the refresh in progress.
-- The version is `+vrrrepeat10`. Not yet built or measured.
+- The version is `+vrrrepeat10`.
+- **Measured (Dec 4):** all pre-registered gates passed. Within 1 ms: 79–90% at 24/25/30/60 fps (stock 13–42%). See [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
 
 **Revision 9 (2026-12-04): phase-locked presentation (new 0006; the changelog moves to 0007).**
 - **Cause [measured, stock trace, FFmpeg +rogdv4.4].** At 30 fps, client commits are even, but the shell's GPU composite takes 3.81 / 5.13 / 6.70 ms (p5 / p50 / p95). The KMS thread commits 0.1 ms after the render fence, so that spread reaches the flip. The kernel's synchronous framebuffer bind (0.86 / 1.85 / 2.82 ms on stock) is already gone with 0000 (0.04 / 0.06 / 0.12 ms on v8). commit_work to arm remains at 0.59 / 1.26 / 1.98 ms on v8.
