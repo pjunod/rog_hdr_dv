@@ -1,4 +1,4 @@
-From 3e7bb1141286b0f443e21ed5a0e2aa0b859293f5 Mon Sep 17 00:00:00 2001
+From 97d7cee2a8140c27b0cd81872436facd4cfd90f0 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Fri, 4 Dec 2026 01:20:49 -0500
 Subject: [PATCH 8/9] kms/impl-device: Hold synthesized VRR targets the
@@ -31,10 +31,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 23 insertions(+)
 
 diff --git a/src/backends/native/meta-kms-impl-device.c b/src/backends/native/meta-kms-impl-device.c
-index 6b6bb49..c299f87 100644
+index 62baf67..f5074ef 100644
 --- a/src/backends/native/meta-kms-impl-device.c
 +++ b/src/backends/native/meta-kms-impl-device.c
-@@ -2149,6 +2149,29 @@ ensure_deadline_timer_armed (MetaKmsImplDevice *impl_device,
+@@ -2155,6 +2155,29 @@ ensure_deadline_timer_armed (MetaKmsImplDevice *impl_device,
        return FALSE;
      }
  

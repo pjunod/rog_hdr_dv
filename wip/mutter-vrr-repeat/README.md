@@ -23,7 +23,7 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
 
 8. **`kms/impl-device`, synthesized targets (revision 11).** Only for targets assigned by the cadence lock: the deadline timer holds the update until its slot. This applies even when `meta_kms_crtc_determine_deadline()`'s estimate, one refresh after the last vertical blank, lies beyond the slot. Client targets keep the stock rule.
 
-9. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat11`, which sorts above the installed `+nativehdr17`. It also declares the test exports in the symbols file, because `debian/rules` runs `dpkg-gensymbols` at check level 4. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
+9. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat12`, which sorts above the installed `+nativehdr17`. It also declares the test exports in the symbols file, because `debian/rules` runs `dpkg-gensymbols` at check level 4. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
 
 ## Revision 2 (2026-12-02): repeat only colliding content
 
@@ -88,6 +88,21 @@ Two causes remain:
 - The version is `+vrrrepeat7`. It supersedes v6, which was not measured, and includes v6's gbm_bo lifetime fix.
 - The window adds 50, 59.94 and 60 Hz cases.
 - **Measured (Dec 4):** it met the owner's four criteria and missed the coordinator-added 25 fps collision gate (16.4%); see [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
+
+**Revision 12 (2026-12-04): fixes for the review of v11; 0007 and 0009 change, and 0000–0006 and 0008 are byte-identical.**
+- Finding 1 (mitigated, not fixed): every content update on the lock path releases the pending update's synthesized hold before it gets its own target, so a merged update carries the new slot or none. Slots lie at most `interval − 1 ms − 1 ms margin` ahead (`get_max_slack()`), not one full interval. The merge still replaces the held frame's plane assignment. If the next update is ready before the held one posts, the held frame is still not shown. The cap leaves only about 0.5–1.5 ms against the render-time spread. Such drops are not counted.
+- Finding 2: the lock step uses the second-largest lead of the measuring window and is capped at the same bound. The pull-in window is seeded with the actual slack at lock and re-phase.
+- Finding 3: `reset_frame_repeats()` unlocks through `unlock_content_cadence()`, which releases a pending synthesized target.
+- Finding 4: a non-content update merged into a pending update keeps the pending update's KMS ready time. This also applies to pending updates that are not held.
+- Finding 5: new unit cases push-out, spike and latency. far-ahead checks the exact bound, and rate-change adds lead spikes while measuring. 21/21 pass under a stub build of `meta-kms-utils.c`. Reverting the far-ahead bound, the lock cap, the slack seed or the robust lead each fails at least one case. Findings 1, 3 and 4 live in `meta-kms-impl-device.c`, which the stub build does not compile, so they have only a syntax check and review. The full Mutter build runs on the build host.
+- The version is `+vrrrepeat12`.
+- **Review of v12 (independent agent, code only).** No blocking defect.
+  - Finding 1 above is a mitigation.
+  - Push-out can place a slot up to 0.5 ms past the slack bound.
+  - 0008 arms at target − vblank, where stock uses target − (vblank + evasion), so flips land a constant 1.3–2 ms after the slot.
+  - The ready-time change and the release-before-merge path were judged correct, and the slack arithmetic has no overflow or off-by-one.
+  - Nothing in 0000–0009 acts before outputs exist, so the start-up "No modes available" is not plausibly caused by the series. A connector-probe race at session hand-off is suspected, not established.
+- **Measured (Dec 4):** all pre-registered gates passed on the single corrected attempt. Within 1 ms: 80–93% at 24/25/30/60 fps (stock 13–45%). The median latency is +2.5–4.4 ms, below v11 at every rate. The 30 fps p95 latency is 27.4 ms (stock 8.4 ms) and is not explained yet; see [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
 
 **Revision 11 (2026-12-04): adversarial-review fixes to revision 10; 0006 is new, 0007 replaces 0006, 0008 replaces 0007, and the changelog moves to 0009.**
 - **Review of v10 (independent agent, against the code).**
