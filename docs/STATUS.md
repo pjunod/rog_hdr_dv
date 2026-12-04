@@ -1,5 +1,13 @@
 # Status — what is working and what remains
 
+**December 3, 2026 — ASUS utility baseline recovered.**
+The original 0.2.0 release contains all three Debian packages and their
+corresponding source. All three archives match the ROG's installed file
+checksums and package scripts. The signed Aptly snapshot adds the same
+runtime archives. The ROG selected all three at version 0.2.0 after upgrading
+only `rog-apt-config` to 1.2.
+[Package delivery](PACKAGE_DELIVERY.md).
+
 **November 29, 2026 — packaged WebKitGTK DTS channel labels verified.**
 GStreamer bad12 maps the DTS core three-front, two-surround layout to
 side surrounds. The exact decoder passed WebKitGTK 5.1 and stereo checks.
@@ -16,7 +24,7 @@ The signed baseline contains 78 verified archives. APT kept the existing
 version for all 61 covered installed packages and proposed zero runtime
 changes. Only the config package was installed. mpv remains at 0.42 `+rogdv5.8`,
 and EasyEffects remains at `+rog3`. The previous source and pin are saved for recovery.
-The three unconfirmed ASUS utilities stay installed outside the feed.
+The three ASUS utilities remained outside the feed at that cutover.
 [Cutover and publication details](PACKAGE_DELIVERY.md).
 
 **November 28, 2026 — WebKit and Showtime pass the installed recovery suite.**

@@ -8,9 +8,8 @@ The source-only cutover on November 28 published 78 archives and confirmed
 that all 61 covered installed versions stayed exact APT candidates. The
 only package installed was `rog-apt-config` 1.0. The live upgrade
 simulation proposed zero package changes. The earlier Forgejo source and
-pin were retained for rollback. The three ASUS utilities of unconfirmed
-origin remain installed outside this feed. The first live runtime upgrade
-is a separate qualified release.
+pin were retained for rollback. That initial snapshot excluded the three
+ASUS utilities while their original release was being located.
 
 ## Goal
 
@@ -243,12 +242,15 @@ binaries from their release definitions:
 | `rog_hdr_dv` | 3: Mutter, libdisplay-info, `rog-apt-config` | 24, including two kernels |
 | `plurx` | 0 | 1: `plurx-player` |
 | `rog_audio` | 0 | 1: `rog-audio-easyeffects` |
+| `asus-rog` | 0 | 1: `asus-rog` |
 
 Mutter and libdisplay-info are the only sources CI builds today. Everything else installed on the ROG was built by hand, so it stays `imported` until phase 4.
 
-The asus-rog tools are `unconfirmed`. Their source and owning project
-are still open. The vendor packages, and bzip2 (a
-stock Ubuntu build), are `excluded`.
+The original `asus-rog` 0.2.0 release owns the battery, firmware refresh and
+tools binaries. The release checksums, Debian source and installed package
+payload were verified before admission. Publish all three together with
+`rog-apt-config` 1.2 so the client selects them from the signed feed.
+The vendor packages and stock Ubuntu bzip2 are excluded.
 
 ### Publishing
 
