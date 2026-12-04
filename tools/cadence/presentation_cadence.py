@@ -48,6 +48,8 @@ OPTIONAL_EVENTS = (
     # When a client buffer's render or decode fence signals, so a content
     # commit's ioctl-to-arm wait can be split into fence wait and the rest
     "dma_fence/dma_fence_signaled",
+    # When a fence is emitted (a GPU submission got its fence), optional
+    "dma_fence/dma_fence_emit",
     # When i915 queues a nonblocking commit's work item and when a worker
     # starts it, so worker scheduling is told apart from waits inside it
     "workqueue/workqueue_queue_work",
@@ -58,6 +60,7 @@ OPTIONAL_EVENTS = (
     "sched/sched_wakeup",
 )
 KMS_COMM = "KMS thread"
+SHELL_COMM = "gnome-shell"
 COMMIT_WORK = "intel_atomic_commit_work"
 # The workqueue events stay unfiltered: xe and i915 both export
 # intel_atomic_commit_work, and a symbol filter resolves to whichever kallsyms
@@ -68,12 +71,17 @@ COMMIT_WORK = "intel_atomic_commit_work"
 # Framebuffer create and remove ioctls, to tell a new framebuffer per commit
 # (and so a new display page table to bind each time) from a reused one
 FB_IOCTL_CMDS = {"c06864b8": "addfb2", "c00464af": "rmfb", "c00864d0": "closefb"}
+# i915 execbuffer ioctls: GPU submissions, to see when the compositor renders
+EXEC_IOCTL_CMDS = {"40406469": "execbuffer2", "c0406469": "execbuffer2_wr"}
 OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": " || ".join(
                         f"cmd == 0x{cmd}" for cmd in
-                        [ATOMIC_IOCTL_CMD[2:]] + list(FB_IOCTL_CMDS)),
+                        [ATOMIC_IOCTL_CMD[2:]] + list(FB_IOCTL_CMDS)
+                        + list(EXEC_IOCTL_CMDS)),
                     "sched/sched_switch":
-                        f'prev_comm == "{KMS_COMM}" || next_comm == "{KMS_COMM}"',
-                    "sched/sched_wakeup": f'comm == "{KMS_COMM}"'}
+                        f'prev_comm == "{KMS_COMM}" || next_comm == "{KMS_COMM}"'
+                        f' || prev_comm == "{SHELL_COMM}" || next_comm == "{SHELL_COMM}"',
+                    "sched/sched_wakeup":
+                        f'comm == "{KMS_COMM}" || comm == "{SHELL_COMM}"'}
 # Event triggers written after the event is enabled. A stacktrace trigger
 # makes the kernel print the call stack right after each matching event, which
 # shows the function the thread slept in. Removed again when the capture ends.
@@ -266,6 +274,53 @@ def parse_trace_fences(lines):
             if found:
                 fences.append((float(match["ts"]), found["driver"], found["timeline"]))
     return sorted(fences)
+
+
+def parse_trace_fences_full(lines):
+    """(time, driver, timeline, context, seqno) of every dma_fence_signaled event."""
+    fences = []
+    for line in lines:
+        match = LINE.match(line)
+        if match and match["event"] == "dma_fence_signaled":
+            found = FENCE.search(match["body"])
+            if found:
+                fences.append((float(match["ts"]), found["driver"], found["timeline"],
+                               int(found["context"]), int(found["seqno"])))
+    return sorted(fences)
+
+
+def parse_trace_shell(lines):
+    """The compositor main thread's wakeups, CPU slices and GPU submissions.
+
+    Returns a dict of sorted time lists: wakeups are (time, waker task) of
+    sched_wakeup events that woke a task named exactly gnome-shell; switch_in
+    and switch_out are when that thread got and left a CPU; execbuffers are
+    the times gnome-shell issued an i915 execbuffer ioctl.
+    """
+    wakeups, switch_in, switch_out, execbuffers = [], [], [], []
+    for line in lines:
+        match = LINE.match(line)
+        if not match:
+            continue
+        event, body = match["event"], match["body"]
+        when = float(match["ts"])
+        if event == "sched_wakeup":
+            found = WAKEUP.search(body)
+            if found and found["comm"] == SHELL_COMM:
+                wakeups.append((when, match["task"]))
+        elif event == "sched_switch":
+            found = SWITCH.search(body)
+            if found:
+                if found["next_comm"] == SHELL_COMM:
+                    switch_in.append(when)
+                if found["prev_comm"] == SHELL_COMM:
+                    switch_out.append(when)
+        elif event in IOCTL_EVENTS and match["task"] == SHELL_COMM:
+            found = FB_IOCTL.search(body)
+            if found and found["cmd"].lower() in EXEC_IOCTL_CMDS:
+                execbuffers.append(when)
+    return {"wakeups": sorted(wakeups), "switch_in": sorted(switch_in),
+            "switch_out": sorted(switch_out), "execbuffers": sorted(execbuffers)}
 
 
 def parse_trace_commit_work(lines):
@@ -532,6 +587,72 @@ def last_before(times, when):
     return times[index - 1] if index else None
 
 
+COMPOSITOR_IGNORED_WAKERS = (SHELL_COMM, KMS_COMM, "<idle>")
+# The GPU is named by PCI address in the driver or timeline field, or driver=i915.
+GPU_DRIVER = "0000:00:02.0"
+
+
+def compositor_path(ioctls, shell, fences, arms):
+    """Split each atomic ioctl's lead time into compositor stages.
+
+    IOCTLS are the atomic ioctl times, SHELL the parse_trace_shell dict,
+    FENCES the parse_trace_fences_full rows and ARMS the arm times. For every
+    ioctl, within the window since the previous one: the last wakeup of
+    gnome-shell by a client (commit arrival), the first gnome-shell
+    execbuffer after it (composite submission), the nearest i915 fence signal
+    after that (render done) and the first arm at or after the ioctl. A frame
+    missing a piece is left out of the stats that need it.
+    """
+    report = {"ioctls": len(ioctls), "matched": 0}
+    wakeups = [(when, waker) for when, waker in shell.get("wakeups", [])
+               if waker not in COMPOSITOR_IGNORED_WAKERS]
+    wake_times = [when for when, _ in wakeups]
+    execs = shell.get("execbuffers", [])
+    signals = sorted(row[0] for row in fences
+                     if GPU_DRIVER in (row[1], row[2]) or row[1] == "i915")
+    arms = sorted(arms)
+    series = {"arrival_to_exec_ms": [], "exec_to_fence_ms": [], "fence_to_ioctl_ms": [],
+              "ioctl_to_arm_ms": [], "arrival_to_arm_ms": []}
+    wakers = Counter()
+    previous = None
+    for when in sorted(ioctls):
+        low, previous = previous, when
+        index = bisect.bisect_right(wake_times, when) - 1
+        arrival = None
+        if index >= 0 and (low is None or wake_times[index] > low):
+            arrival = wake_times[index]
+            wakers[wakeups[index][1]] += 1
+        arm = None
+        position = bisect.bisect_left(arms, when)
+        if position < len(arms):
+            arm = arms[position]
+        submit = done = None
+        if arrival is not None:
+            position = bisect.bisect_left(execs, arrival)
+            if position < len(execs) and execs[position] <= when:
+                submit = execs[position]
+        if submit is not None:
+            position = bisect.bisect_left(signals, submit)
+            if position < len(signals) and signals[position] <= when:
+                done = signals[position]
+        if arrival is not None and submit is not None:
+            series["arrival_to_exec_ms"].append(1000 * (submit - arrival))
+        if submit is not None and done is not None:
+            series["exec_to_fence_ms"].append(1000 * (done - submit))
+        if done is not None:
+            series["fence_to_ioctl_ms"].append(1000 * (when - done))
+        if arm is not None:
+            series["ioctl_to_arm_ms"].append(1000 * (arm - when))
+            if arrival is not None:
+                series["arrival_to_arm_ms"].append(1000 * (arm - arrival))
+        if None not in (arrival, submit, done, arm):
+            report["matched"] += 1
+    for name, values in series.items():
+        report[name] = stat_block(values, percentiles=True)
+    report["arrival_wakers"] = wakers.most_common(5)
+    return report
+
+
 def kms_statistics(ioctls, starts, evaded, arms, span=None, fences=(), flips=(),
                    work=((), ())):
     """Atomic-ioctl cadence, ioctl-to-arm latency, evasion wait and arm gates.
@@ -771,6 +892,15 @@ def analyze(lines, rate, pipe="A", skip_s=5.0, window_s=None,
     report.update(kms_statistics(*parse_trace_kms(lines_cache, pipe), arms, span,
                                  parse_trace_fences(lines_cache), all_flips,
                                  parse_trace_commit_work(lines_cache)))
+    try:
+        report["compositor_path"] = compositor_path(
+            [when for when, comm in parse_trace_kms(lines_cache, pipe)[0]
+             if comm == KMS_COMM],
+            parse_trace_shell(lines_cache), parse_trace_fences_full(lines_cache),
+            [when for when, name in parse_trace_arms(lines_cache, pipe)
+             if "cursor" not in name])
+    except (ValueError, TypeError, KeyError):
+        report["compositor_path"] = {"ioctls": 0, "matched": 0}
     fb_calls = parse_trace_fb_ioctls(lines_cache)
     if fb_calls:
         report["fb_ioctls"] = fb_calls
@@ -1118,6 +1248,19 @@ def remove_event_triggers(instance, events):
                 pass
 
 
+def clock_offset():
+    """CLOCK_REALTIME minus CLOCK_MONOTONIC in seconds, read back to back.
+
+    The trace uses the mono clock; WAYLAND_DEBUG timestamps use wall time.
+    The bracket width bounds the error of the offset.
+    """
+    first = time.monotonic()
+    real = time.time()
+    second = time.monotonic()
+    return {"realtime_minus_monotonic": round(real - (first + second) / 2, 6),
+            "bracket_us": round((second - first) * 1e6, 1)}
+
+
 def capture(output, seconds, card=0, crc_crtc=None, buffer_kb=16384):
     """Record the events into OUTPUT/trace.txt; always remove the instance."""
     output = Path(output).resolve()
@@ -1130,7 +1273,8 @@ def capture(output, seconds, card=0, crc_crtc=None, buffer_kb=16384):
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     header = {"schema": "presentation-cadence-capture-v1", "seconds": seconds,
               "card": card, "crc_crtc": crc_crtc, "events": list(EVENTS),
-              "before": display_snapshot(card)}
+              "before": display_snapshot(card),
+              "clock_offset_start": clock_offset()}
     crc_lines = []
     optional_enabled = []
     instance.mkdir()
@@ -1202,6 +1346,7 @@ def capture(output, seconds, card=0, crc_crtc=None, buffer_kb=16384):
             clear_event_filter(instance, event)
         instance.rmdir()
         header["after"] = display_snapshot(card)
+        header["clock_offset_end"] = clock_offset()
         header["dropped_crc_reader_chunks"] = 0
         if crc_lines:
             (output / "crc-data.txt").write_bytes(b"".join(crc_lines))

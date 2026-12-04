@@ -696,7 +696,8 @@ class KmsSleeps(unittest.TestCase):
 
     def test_ioctl_filter_covers_fb_calls(self):
         text = cadence.OPTIONAL_FILTERS["syscalls/sys_enter_ioctl"]
-        for cmd in ("0xc03864bc", "0xc06864b8", "0xc00464af", "0xc00864d0"):
+        for cmd in ("0xc03864bc", "0xc06864b8", "0xc00464af", "0xc00864d0",
+                    "0x40406469", "0xc0406469"):
             self.assertIn(f"cmd == {cmd}", text)
 
     def test_sleep_outside_window_ignored(self):
@@ -717,8 +718,10 @@ class KmsSleeps(unittest.TestCase):
         self.assertIn("sched/sched_switch", cadence.OPTIONAL_EVENTS)
         self.assertIn("sched/sched_wakeup", cadence.OPTIONAL_EVENTS)
         self.assertEqual(cadence.OPTIONAL_FILTERS["sched/sched_switch"],
-                         'prev_comm == "KMS thread" || next_comm == "KMS thread"')
-        self.assertEqual(cadence.OPTIONAL_FILTERS["sched/sched_wakeup"], 'comm == "KMS thread"')
+                         'prev_comm == "KMS thread" || next_comm == "KMS thread"'
+                         ' || prev_comm == "gnome-shell" || next_comm == "gnome-shell"')
+        self.assertEqual(cadence.OPTIONAL_FILTERS["sched/sched_wakeup"],
+                         'comm == "KMS thread" || comm == "gnome-shell"')
         self.assertEqual(cadence.OPTIONAL_TRIGGERS["sched/sched_switch"],
                          'stacktrace if prev_comm == "KMS thread"')
 
@@ -805,6 +808,91 @@ class OptionalEvents(unittest.TestCase):
             cadence.enable_optional_events(root)
             cadence.clear_event_filter(root, "syscalls/sys_enter_ioctl")
             self.assertEqual((root / "events/syscalls/sys_enter_ioctl/filter").read_text(), "0")
+
+
+SHELL_WAKE = ("  {task}-{pid} [002] d..3. {t:.6f}: sched_wakeup: comm={comm} "
+              "pid=99 prio=120 target_cpu=002")
+SHELL_SWITCH = ("  {prev}-{ppid} [002] d..2. {t:.6f}: sched_switch: prev_comm={prev} "
+                "prev_pid={ppid} prev_prio=120 prev_state=S ==> next_comm={next} "
+                "next_pid={npid} next_prio=120")
+I915_FENCE = ("  <idle>-0  [002] d.h2. {t:.6f}: dma_fence_signaled: driver=i915 "
+              "timeline=0000:00:02.0 context=7 seqno={n}")
+
+
+class CompositorPath(unittest.TestCase):
+    """Where a client commit waits inside gnome-shell before the atomic ioctl."""
+
+    def trace(self):
+        lines = [
+            SHELL_WAKE.format(task="<idle>", pid=0, t=1.0000, comm="gnome-shell"),
+            SHELL_WAKE.format(task="mpv/vo", pid=500, t=1.0100, comm="gnome-shell"),
+            SHELL_WAKE.format(task="mpv/vo", pid=500, t=1.0100, comm="other"),
+            SHELL_SWITCH.format(prev="swapper/2", ppid=0, next="gnome-shell", npid=99, t=1.0102),
+            IOCTL.format(comm="gnome-shell", pid=99, t=1.0120, cmd="40406469"),
+            IOCTL.format(comm="mpv", pid=500, t=1.0121, cmd="40406469"),
+            SHELL_SWITCH.format(prev="gnome-shell", ppid=99, next="swapper/2", npid=0, t=1.0130),
+            I915_FENCE.format(t=1.0150, n=1),
+            IOCTL.format(comm="KMS thread", pid=1234, t=1.0160, cmd="c03864bc"),
+            ARM.format(t=1.0170, p="A", plane="plane 1A", f=1),
+            # second frame: waker KWin-like client, with a gnome-shell self wakeup after
+            SHELL_WAKE.format(task="mpv/vo", pid=500, t=1.0300, comm="gnome-shell"),
+            SHELL_WAKE.format(task="gnome-shell", pid=99, t=1.0305, comm="gnome-shell"),
+            IOCTL.format(comm="gnome-shell", pid=99, t=1.0310, cmd="c0406469"),
+            I915_FENCE.format(t=1.0340, n=2),
+            IOCTL.format(comm="KMS thread", pid=1234, t=1.0350, cmd="c03864bc"),
+            ARM.format(t=1.0360, p="A", plane="plane 1A", f=2),
+        ]
+        return lines
+
+    def test_clock_offset(self):
+        offset = cadence.clock_offset()
+        self.assertGreater(offset["realtime_minus_monotonic"], 0)
+        self.assertGreaterEqual(offset["bracket_us"], 0)
+
+    def test_parse_shell(self):
+        shell = cadence.parse_trace_shell(self.trace())
+        self.assertEqual([w for w, _ in shell["wakeups"]][:2], [1.0, 1.01])
+        self.assertEqual([task for _, task in shell["wakeups"]],
+                         ["<idle>", "mpv/vo", "mpv/vo", "gnome-shell"])
+        self.assertEqual(shell["switch_in"], [1.0102])
+        self.assertEqual(shell["switch_out"], [1.013])
+        self.assertEqual(shell["execbuffers"], [1.012, 1.031])
+
+    def test_full_fences(self):
+        rows = cadence.parse_trace_fences_full([I915_FENCE.format(t=2.0, n=5)])
+        self.assertEqual(rows, [(2.0, "i915", "0000:00:02.0", 7, 5)])
+
+    def test_compositor_path_values(self):
+        lines = self.trace()
+        lines += ["  <idle>-0  [002] d.h2. 1.0200: dma_fence_signaled: driver=amdgpu "
+                  "timeline=other context=3 seqno=1"]   # not the i915 GPU: ignored
+        shell = cadence.parse_trace_shell(lines)
+        ioctls = [when for when, comm in cadence.parse_trace_kms(lines)[0]
+                  if comm == cadence.KMS_COMM]
+        arms = [when for when, _ in cadence.parse_trace_arms(lines)]
+        report = cadence.compositor_path(
+            ioctls, shell, cadence.parse_trace_fences_full(lines), arms)
+        self.assertEqual(report["ioctls"], 2)
+        self.assertEqual(report["matched"], 2)
+        self.assertEqual(report["arrival_to_exec_ms"]["mean"], 1.5)   # 2 ms and 1 ms
+        self.assertEqual(report["exec_to_fence_ms"]["mean"], 3.0)    # 3 ms and 3 ms
+        self.assertEqual(report["fence_to_ioctl_ms"]["mean"], 1.0)   # 1 ms and 1 ms
+        self.assertEqual(report["arrival_to_arm_ms"]["mean"], 6.5)   # 7 ms and 6 ms
+        self.assertEqual(report["ioctl_to_arm_ms"]["mean"], 1.0)
+        self.assertEqual(report["arrival_wakers"], [("mpv/vo", 2)])
+
+    def test_missing_events_do_not_raise(self):
+        report = cadence.compositor_path([1.0, 2.0], {}, [], [])
+        self.assertEqual(report["ioctls"], 2)
+        self.assertEqual(report["matched"], 0)
+        self.assertIsNone(report["arrival_to_arm_ms"])
+
+    def test_analyze_reports_compositor_path(self):
+        report = cadence.analyze(self.trace(), Fraction(50), skip_s=0)
+        self.assertIn("compositor_path", report)
+        self.assertEqual(report["compositor_path"]["ioctls"], 2)
+        report = cadence.analyze([], Fraction(50), skip_s=0)
+        self.assertEqual(report["compositor_path"]["matched"], 0)
 
 
 if __name__ == "__main__":
