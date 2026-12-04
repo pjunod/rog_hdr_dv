@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "status": "candidate installed on lab5 with the owner present; reviewed in PR 96; superseded in source by patch 0019 (+rogdv4.4), which will replace it after build and an owner-approved install",
+ "status": "superseded on lab5 by +rogdv4.4 (installed 2026-12-04 with the owner present)",
  "version": "7:8.1.2-2ubuntu2+rogdv4.3",
  "patch": "patches/ubuntu-ffmpeg-system-dv/0018-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch",
  "built_from_series": "The +rogdv4.3 package was built from the pre-MAT 17-patch series (0001-0016 plus the locator as patch 0017, tree 03d649018ed522b6d65bac1364eb26e9b92bf2c3). In the current series the locator follows the MAT patch as 0018 with identical patch bytes; with the MAT patch the tree is eb1089d1838cdec6570d104428c0203705467545.",
@@ -308,5 +308,62 @@
   "not_shown": "case k (parameter-set-only packet) shows no change at the next picture; this stream's RPUs were not shown to depend on the previous RPU, so the absence of a flush there is established by code, not by an observable reference failure"
  },
  "firefox_build": "firefox 1:161.0-1+rogdv1 on lab5 is built from wip/firefox-dv-spike/firefox-patches 0001-0014",
- "installed_known_defect": "Installed +rogdv4.3: in strict mode a picture with no RPU carries the previous picture's Dolby metadata without the RPU buffer or strict marker, until +rogdv4.4 replaces it. Firefox declines such frames."
+ "installed_known_defect": "Installed +rogdv4.3: in strict mode a picture with no RPU carries the previous picture's Dolby metadata without the RPU buffer or strict marker, until +rogdv4.4 replaces it. Firefox declines such frames.",
+ "rogdv44": {
+  "version": "7:8.1.2-2ubuntu2+rogdv4.4",
+  "series": "ubuntu-ffmpeg-system-dv 0001-0019 (includes 0017 MAT, 0018 locator, 0019 strict frame-owned metadata)",
+  "source_tree": "98fa0ab321e95166cd38c5b57f468089849a75b5",
+  "package_sha256": {
+   "libavcodec62_amd64": "e99e3a375efa5c9225fe39d751921dec67d9443fe4113cf1137c83a969c1edbb",
+   "libavcodec62_i386": "ff09fb96435e88f66d3f0510c1645b589f446538cc5a9ab45b6b936bd64e080e",
+   "libavformat62": "40b4b73b6c195d3fad2bea694834c0c3cd4362e7c1cf02fac65b38e9c1f74fee",
+   "libavdevice62": "3960bd54a3e031105650c0f0aae3fb87f94786cb7add343cf51ff2c8955c39cb",
+   "libavfilter11_depfix1": "f1d1efcf0a06f849213b6f4741ed53e42a5ba3af550c4278d5376fb23c9c2e0e"
+  },
+  "binary_delta_vs_4.3": "libavcodec: hevc_receive_frame only; libavformat: spdifenc.c only; dynamic exports unchanged",
+  "package_acceptance_build_container": {
+   "profile5_strict": "6314/6314 metadata, RPU buffer, strict marker, own RPU",
+   "profile5_default": "6314/6314 own RPU",
+   "non_dolby_hevc_strict": "120 frames, 0 Dolby side data, no errors",
+   "i386": "544/218/67 parity; strict 6314/6314"
+  },
+  "install_lab5": {
+   "upgraded": 5,
+   "removed": 0,
+   "dpkg_audit_clean": true,
+   "held": true,
+   "rollback": "4.3 set staged"
+  },
+  "lab5_acceptance": {
+   "firefox_profile5": {
+    "seconds": 19.79,
+    "frames": 469,
+    "dropped": 0,
+    "record_errors": 0
+   },
+   "firefox_profile8_1": {
+    "frames": 240,
+    "dropped": 0,
+    "record_errors": 0
+   },
+   "firefox_loaded_library": "RDD process mapped the installed libavcodec.so.62 after install",
+   "ffmpeg_profile7_fel": "per-frame checksums and metadata counts identical to 4.2, strict and default",
+   "ffmpeg_profile8_1_strict": "48/48 metadata",
+   "ffmpeg_non_dolby_hevc_strict": "48 frames, 0 Dolby side data, no errors",
+   "mpv_0.42": "Profile 5, 8.1, 7, non-Dolby: exit 0, no warnings; output not compared",
+   "gstreamer_avdec_h265": "Profile 5, non-Dolby: exit 0, no warnings; output not compared",
+   "spdif_passthrough_vs_4.3": {
+    "ac3": "byte-identical",
+    "eac3": "byte-identical",
+    "truehd": "4.3 output is an exact prefix of 4.4 output; 4.4 adds one final 61440-byte burst (the pending MAT data 4.3 dropped)",
+    "inputs": "short synthetic streams from FFmpeg encoders; audio acceptance belongs to rog_audio"
+   }
+  }
+ },
+ "ac3_attempt_20261204": {
+  "display": "colour mode 1 (HDR), target 0.0004-616 cd/m2, reference 203",
+  "default_prefs": "no surface colour feedback requested; picture not presented as a PQ surface",
+  "with_gfx.wayland.hdr_and_native_compositor": "window target became valid and the explicit PQ description was ready, but no surface received set_image_description and the render witness logged nothing; the Profile 8.1 picture was not presented as DISPLAY_PQ",
+  "result": "AC-3 not met; cause not yet diagnosed (witness or native-layer presentation path)"
+ }
 }
