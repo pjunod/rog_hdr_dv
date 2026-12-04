@@ -488,6 +488,18 @@ Measured holds for dmabuf fullscreen (Dec 4; stock from the same boot):
 - This supports the jitter reading, but it is exploratory, not an acceptance result.
 - **Metric for later windows (pre-registered).** For non-film rates the repeat metric is "held > period + 12%", with a limit of ≤ 2%. Only a future window can grant the claim that 25 fps no longer collides; until then it remains an open evidence limit.
 
+**vrrrepeat8 smoke (Dec 4, unattended; held-out acceptance).** Revision 8 (`1cd6d16`) holds the review fixes; its cadence logic is unchanged. FFmpeg on the laptop had moved to `+rogdv4.3`, so stock was captured fresh on the same stack first. The four gates were fixed before the window. Holds were scored with the same 6 s / 3 s trim.
+
+| dmabuf, fullscreen | Stock ≤1 ms | v8 ≤1 ms | Stock / v8 collision band | Stock / v8 held > period + 12% |
+|---|---|---|---|---|
+| 24 | 12.6% | 49.1% | 52.2 / 4.0% | 0.9 / 0.8% |
+| 25 | 35.6% | 52.2% | 33.9 / 16.1% | 19.3 / 0.11% |
+
+- All four gates passed: within 1 ms at least stock minus 5 points at 24 and 25; collision at most 15% at 24; at most 2% held over period + 12% at 25; and no errors.
+- The 25 fps result is the pre-registered metric's first held-out test. It grants the claim that **25 fps content no longer collides with the panel's forced repeats** on this laptop. The v7 collision-band miss stays recorded as a miss.
+- The controller's own analysis of the same archive gives 49.84/52.30% within 1 ms and 0.20% held long at 25 fps. The small differences come from the trim.
+- Stock was restored and the seat relocked afterwards.
+
 **Evidence limits.**
 - Each rate was measured once per build, on one boot.
 - Nothing has exercised a monitor reconfiguration while a repeat buffer is held. The revision 8 fix (flush on discard) rests on a source trace of every onscreen dispose path. No ASan or valgrind run covers it: vkms is believed not to expose `vrr_capable`, which is unverified. A display blank and unblank during 24 fps playback is a candidate for a later window, if the owner approves it.
