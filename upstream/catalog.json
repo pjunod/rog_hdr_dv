@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-09",
+  "updated": "2026-12-04",
   "original_inventory_entries": 85,
   "addenda_entries": 5,
   "items": [
@@ -1791,10 +1791,241 @@
         "evidence/networkmanager-suspend-rog-20261116.json"
       ],
       "notes": "Unit 01, code only by NetworkManager's AGENTS.md; held for a freedesktop account and the author's own build, test, commit message and MR. Applies to main 62c8e8b2caeb."
+    },
+    {
+      "id": "MUT-P",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "wip/mutter-vrr-repeat/README.md"
+      ],
+      "evidence": [],
+      "notes": "Revision 13 passed its pre-registered attended gates G1-G6 against same-boot stock (24 fps within 1 ms 13.9% to 80.9%; 25/30/60 fps 84-90%). Still a test build that touches frame-clock and KMS-thread design: design issue first; check open upstream VRR/commit-timing MRs."
+    },
+    {
+      "id": "MUT-Q",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "wip/mutter-vrr-repeat/0000-native-Reuse-framebuffers-instead-of-creating-one-pe.patch"
+      ],
+      "evidence": [],
+      "notes": "Measured win as vrrrepeat5 (2026-12-03): ADDFB2 from one per commit to one per capture, median atomic-ioctl sleep 1.1 ms to 0.04 ms, 24 fps within 1 ms 16.7% to 50.3%. Patch revised again in revisions 9-11. Held for a standalone port to current Mutter."
+    },
+    {
+      "id": "GTK-7",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-gtk4-display-target/0023-gsk-stabilize-rectangle-coverage-across-damage.patch"
+      ],
+      "evidence": [],
+      "notes": "Split the generic coverage fix from the display-target Vulkan checks; port to main with a render-node test; GTK AI policy needs the submitter to reproduce it on main."
+    },
+    {
+      "id": "FF-6",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-ffmpeg-system-dv/0018-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch"
+      ],
+      "evidence": [],
+      "notes": "Appears to be an upstream default-mode bug (Profile 5 with in-band VPS/SPS/PPS keeps the previous picture's metadata once per GOP); not yet confirmed on current master. A default-mode split needs 0018 plus 0019's EOS/EOB hunk, and changes default behaviour for two type-62 NAL units. Add a FATE or synthetic test."
+    },
+    {
+      "id": "FF-7",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md"
+      ],
+      "evidence": [],
+      "notes": "Our own work (Plurx 8e6d0639, Cinema's Jellyfin FFmpeg 8.1.3 runtime, scripts/linux-video-ffmpeg-patches/0003; the .patch has no message). Write the rationale, confirm current master still sets first_timestamp per playlist, add a two-rendition seek test; send to FFmpeg."
+    },
+    {
+      "id": "FF-MAT",
+      "disposition": "third-party",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-ffmpeg-system-dv/0017-preserve-pending-MAT-data-on-finalization.patch"
+      ],
+      "evidence": [],
+      "notes": "Adapted from unmerged FFmpeg PR 24424 by piotrasd; not ours to resubmit. At most add EOF evidence to that PR. MPV-10 depends on it."
+    },
+    {
+      "id": "MPV-9",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/mpv-fel-system-dv/0013-fall-back-to-pcm-when-an-encoded-stream-cannot-link.patch",
+        "patches/mpv-fel-system-dv/0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch"
+      ],
+      "evidence": [],
+      "notes": "Port to master; test with and without an IEC 61937 sink. HDMI bitstream qualification still open (E-AA7E9A5CE9 AC-5)."
+    },
+    {
+      "id": "MPV-10",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/mpv-fel-system-dv/0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch"
+      ],
+      "evidence": [],
+      "notes": "Depends on the libavformat MAT trailer (FF-MAT, FFmpeg PR 24424, unmerged)."
+    },
+    {
+      "id": "MPV-11",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/mpv-fel-system-dv/0016-keep-pcm-when-passthrough-is-unavailable.patch"
+      ],
+      "evidence": [],
+      "notes": "Small and independent of MPV-9; needs a master port and focused test."
+    },
+    {
+      "id": "MPV-12",
+      "disposition": "excluded",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/mpv-fel-system-dv/0011-report-enhancement-layer-composition-as-a-level.patch"
+      ],
+      "evidence": [],
+      "notes": "Extends this project's private provider property (patches 0010-0012); not in upstream mpv, as MPV-3."
+    },
+    {
+      "id": "WK-3",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-webkitgtk-native-hdr/0018-webkit-preserve-YUV-range-and-independent-colorimetry.patch"
+      ],
+      "evidence": [],
+      "notes": "Patches 0018-0019. Separate generic colorimetry plumbing from the native-HDR series; check the provenance and copyright of the new GStreamerVideoColorDescription.h; port to main with its conversion test."
+    },
+    {
+      "id": "WK-4",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-webkitgtk-native-hdr/0020-texmap-preserve-YUV-shader-sampling-precision.patch"
+      ],
+      "evidence": [],
+      "notes": "Likely the smaller first WebKit change; port to main."
+    },
+    {
+      "id": "GST-10",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-gst-plugins-bad-rpu/0019-play-refresh-paused-subtitles-at-the-current-accurate-position.patch"
+      ],
+      "evidence": [],
+      "notes": "Port to main with a check test."
+    },
+    {
+      "id": "GST-11",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-gst-plugins-bad-rpu/0021-subtitle-renderers-ask-downstream-with-the-overlay-c.patch"
+      ],
+      "evidence": [],
+      "notes": "Matches basetextoverlay. The motivating consumer is this project's private GTK Dolby mapper; needs a stock-GStreamer reproduction (any filter-dependent downstream) before an MR."
+    },
+    {
+      "id": "GST-12",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-gst-plugins-bad-rpu/0023-correct-DTS-core-surround-labels-in-dtsdec.patch"
+      ],
+      "evidence": [],
+      "notes": "ETSI TS 102 114 table 5-4. Confirm on main; add a channel-position test."
+    },
+    {
+      "id": "GST-13",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-gst-plugins-good-dovi/0010-flacdec-preserve-authored-channel-positions.patch"
+      ],
+      "evidence": [],
+      "notes": "Includes a pipeline test; the source sits in a nested debian/patches quilt wrapper, so extract the code and test before porting to main."
+    },
+    {
+      "id": "GST-14",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-gst-plugins-base-rpu/0005-playsink-keep-caps-features-when-filtering-by-the-converters.patch"
+      ],
+      "evidence": [],
+      "notes": "From November 12; missed by the November refresh. Motivated by the private GTK Dolby mapper and the patch lost its rationale on rebase: write the generic case and a stock reproduction first."
+    },
+    {
+      "id": "GST-15",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-gst-plugins-good-dovi/0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch"
+      ],
+      "evidence": [],
+      "notes": "From November 12; missed. Motivated by the private GTK Dolby mapper; no generic case in the patch. Discuss query semantics with maintainers before any port."
+    },
+    {
+      "id": "GST-16",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "patches/ubuntu-gst-plugins-bad-rpu/0014-va-use-vaCopy-only-when-the-driver-reports-a-copy-mode.patch"
+      ],
+      "evidence": [],
+      "notes": "From November 12; missed. iHD on Meteor Lake reports no modes and crashes in vaCopy. Small crash fix; port to main."
+    },
+    {
+      "id": "FX-1",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "wip/firefox-dv-spike/firefox-patches/0002-dom-media-carry-dolby-vision-config-in-videoinfo.patch"
+      ],
+      "evidence": [],
+      "notes": "Only 0002 is plausibly generic, and only after MP4P-1 maps dvh1/dvhe to HEVC (stock Firefox already skips those tracks). 0009 and 0010 depend on the private mapping core and stay out. Bugzilla discussion first."
+    },
+    {
+      "id": "FX-2",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "wip/firefox-dv-spike/firefox-patches/0011-libav53-name-the-dictionary-entry-tag.patch"
+      ],
+      "evidence": [],
+      "notes": "Tiny build fix; confirm mozilla-central still has the anonymous typedef."
+    },
+    {
+      "id": "FX-DM",
+      "disposition": "excluded",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "wip/firefox-dv-spike/firefox-patches/series"
+      ],
+      "evidence": [],
+      "notes": "Patches 0003-0010 and 0012-0014: private mapping core, codec-string and Profile 5 claims that depend on it, and project-specific presentation."
+    },
+    {
+      "id": "MP4P-1",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/README.md",
+        "wip/firefox-dv-spike/firefox-patches/0001-mp4parse-dolby-vision-hevc-sample-entries.patch"
+      ],
+      "evidence": [],
+      "notes": "Check upstream for existing Dolby support, then port parser and tests onto master without vendored checksum churn. Lands before FX-1."
     }
   ],
   "refresh_entries": 35,
   "prepared_patch_units": 43,
   "qualification_note": "43 patch units retain their October 28 source qualification. The November 9 inventory audit adds 35 entries; it does not qualify new upstream ports or refresh prior native tests.",
-  "audit_source_commit": "ac82059c3ce8262689e8179436fcf2aeda2b62aa"
+  "audit_source_commit": "ac82059c3ce8262689e8179436fcf2aeda2b62aa",
+  "december_entries": 23
 }
