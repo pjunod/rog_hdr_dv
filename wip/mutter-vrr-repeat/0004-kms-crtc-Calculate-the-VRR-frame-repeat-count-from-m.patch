@@ -1,4 +1,4 @@
-From 5f0e2948e1f75e40bbdca11afd407acae2dbe832 Mon Sep 17 00:00:00 2001
+From 24ccc8690b52ee734420803e4791681a19e671cb Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:10:47 -0500
 Subject: [PATCH 4/5] kms/crtc: Calculate the VRR frame repeat count from
@@ -34,8 +34,8 @@ commit also bound a new framebuffer and now is about 0.05 ms.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/native/meta-kms-crtc-private.h |  7 ++
- src/backends/native/meta-kms-crtc.c         | 97 +++++++++++++++++++++
- 2 files changed, 104 insertions(+)
+ src/backends/native/meta-kms-crtc.c         | 96 +++++++++++++++++++++
+ 2 files changed, 103 insertions(+)
 
 diff --git a/src/backends/native/meta-kms-crtc-private.h b/src/backends/native/meta-kms-crtc-private.h
 index 46bbbaf..6551024 100644
@@ -55,10 +55,10 @@ index 46bbbaf..6551024 100644
  void meta_kms_crtc_set_is_leased (MetaKmsCrtc *crtc,
                                    gboolean     leased);
 diff --git a/src/backends/native/meta-kms-crtc.c b/src/backends/native/meta-kms-crtc.c
-index 29799a8..b8ecf9a 100644
+index 29799a8..db8b8bf 100644
 --- a/src/backends/native/meta-kms-crtc.c
 +++ b/src/backends/native/meta-kms-crtc.c
-@@ -805,6 +805,103 @@ get_max_refresh_interval (MetaKmsCrtc *crtc)
+@@ -805,6 +805,102 @@ get_max_refresh_interval (MetaKmsCrtc *crtc)
                MAXIMUM_REFRESH_INTERVAL_US);
  }
  
