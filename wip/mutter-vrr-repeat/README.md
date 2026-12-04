@@ -23,7 +23,7 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
 
 8. **`kms/impl-device`, synthesized targets (revision 11).** Only for targets assigned by the cadence lock: the deadline timer holds the update until its slot. This applies even when `meta_kms_crtc_determine_deadline()`'s estimate, one refresh after the last vertical blank, lies beyond the slot. Client targets keep the stock rule.
 
-9. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat12`, which sorts above the installed `+nativehdr17`. It also declares the test exports in the symbols file, because `debian/rules` runs `dpkg-gensymbols` at check level 4. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
+9. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat13`, which sorts above the installed `+nativehdr17`. It also declares the test exports in the symbols file, because `debian/rules` runs `dpkg-gensymbols` at check level 4. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
 
 ## Revision 2 (2026-12-02): repeat only colliding content
 
@@ -88,6 +88,20 @@ Two causes remain:
 - The version is `+vrrrepeat7`. It supersedes v6, which was not measured, and includes v6's gbm_bo lifetime fix.
 - The window adds 50, 59.94 and 60 Hz cases.
 - **Measured (Dec 4):** it met the owner's four criteria and missed the coordinator-added 25 fps collision gate (16.4%); see [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
+
+**Revision 13 (2026-12-04): the slot grid no longer drifts. Only 0007 and 0009 change.**
+- **Cause [measured in the sealed v12 archive, no new window].** v12's 30 fps p95 commit-to-arm of 27.4 ms comes from start-up.
+  - From 0.7 s to 2.4 s after lock, the hold grows by about 0.5 ms per frame, from about 6 to about 31 ms (the slack cap). It stays there until pull-in, about 5.5 s in.
+  - 60 fps shows the same ramp, capped at 14 ms.
+  - Client commit intervals equal stock's throughout. v12's arm intervals ran 0.45 ms long during the ramp.
+  - The grid adds the interval estimate to the previous slot, so it integrates any error in that estimate. [inferred] mpv's start-up intervals converge on the period inside the 1 ms jitter gate, which leaves the estimate biased.
+  - Outside the first 6 s and the last 3 s, commit-to-arm p95 is 12.5 ms at every rate.
+- **Fix (0007).** The lock keeps the slot's intended offset from the content time (`phase_us`). It sets it at lock and re-phase and moves it with pull-in and push-out. Each slot is steered a quarter of the way towards `content time + phase_us`.
+  - A steady estimate error e now leaves a fixed offset of 3e, about 1.35 ms at the measured 0.45 ms, instead of a growing one.
+  - Content jitter moves a slot by a quarter of itself, so settled slot spacing varies by at most about 0.15 ms.
+- **Tests.** New `startup` and `bias` cases fail against v12's controller and pass on v13: 23/23 under the stub build. Removing the correction, not setting the phase, not shifting it, or using K = 16 each fails a test.
+- **Simulation (stub build, worst of 20 seeds).** Converging start-up with a 0.49 ms mean estimate error: maximum slack after lock 26.8 ms on v12, 7.6 ms on v13. With start-up intervals that fall outside the gate, neither version drifts.
+- The version is `+vrrrepeat13`. Not yet built or measured.
 
 **Revision 12 (2026-12-04): fixes for the review of v11; 0007 and 0009 change, and 0000–0006 and 0008 are byte-identical.**
 - Finding 1 (mitigated, not fixed): every content update on the lock path releases the pending update's synthesized hold before it gets its own target, so a merged update carries the new slot or none. Slots lie at most `interval − 1 ms − 1 ms margin` ahead (`get_max_slack()`), not one full interval. The merge still replaces the held frame's plane assignment. If the next update is ready before the held one posts, the held frame is still not shown. The cap leaves only about 0.5–1.5 ms against the render-time spread. Such drops are not counted.

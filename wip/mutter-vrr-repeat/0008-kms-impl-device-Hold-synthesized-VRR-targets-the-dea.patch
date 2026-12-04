@@ -1,4 +1,4 @@
-From 97d7cee2a8140c27b0cd81872436facd4cfd90f0 Mon Sep 17 00:00:00 2001
+From 7cbf6723985147f66708b56b48af03f0a5235da5 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Fri, 4 Dec 2026 01:20:49 -0500
 Subject: [PATCH 8/9] kms/impl-device: Hold synthesized VRR targets the

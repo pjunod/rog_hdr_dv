@@ -624,6 +624,12 @@ All gates passed:
     3. Re-phase or push-out cycles: unlikely, since only 0.26% of holds exceed period + 12%.
 
     A 30 fps run with `MUTTER_DEBUG=kms-deadline`, with commits matched to arms by buffer, would discriminate between them.
+
+  **Resolved [measured in the sealed v12 archive]; none of the hypotheses above.** The tail is a start-up ramp: the slot grid integrates a biased interval estimate. See revision 13 in the [series README](../wip/mutter-vrr-repeat/README.md).
+  - Commit-to-arm rises from about 6 to about 31 ms between 0.7 and 2.4 s, and pulls back in at about 5.5 s.
+  - 60 fps ramps the same way, capped at 14 ms.
+  - Client commit intervals match stock throughout.
+  - Steady-state commit-to-arm p95 is 12.5 ms at every rate.
 - **Start-up.** The first install attempt stopped before playback. About 2.2 s after the session started, DisplayConfig returned no connectors, and the journal recorded "Failed to create KMS output: No modes available" twice. Stock and GDM were restored. The single retry, with the same package bytes and a bounded wait, found eDP at 3.2 s. The same-boot stock session had eDP by 3.8 s, an upper bound. One occurrence; the cause is not established. [review, code only] Nothing in the series runs before outputs exist. The error comes from a connector the kernel probed with no modes, which suggests a probe race at session hand-off.
 - **Errors and pressure:** the per-case and candidate-window journals were clean. CPU pressure ("some") peaked at 1.7–2.3% for both stock and v12.
 - **Evidence limits:** one run per rate; MUTTER_DEBUG off; the impl-device fixes are compiled and measured only as part of the package, without unit tests; Plurx and windowed playback were not re-measured.
