@@ -34,8 +34,8 @@ Nothing was submitted.
 
 | Unit | Source | What it is | Why it is held |
 |---|---|---|---|
-| MUT-P | `wip/mutter-vrr-repeat/0001`–`0008` | Under VRR, show each film frame as n evenly spaced flips so the panel never inserts its own repeat at a colliding time. Includes a cadence lock for content without a commit-timing target. | Still a work in progress at revision 13; 24 fps holds are not yet within 1 ms (see `docs/FRAME_RATE_MATCHING.md`). It touches frame-clock and KMS-thread design, so it starts as a design issue. Check open upstream VRR/commit-timing MRs before writing it. |
-| MUT-Q | `wip/mutter-vrr-repeat/0000` | Keep one DRM framebuffer per gbm_bo (onscreen surface and client dma-buf) instead of ADDFB2/CLOSEFB on every commit. On i915 each new framebuffer costs about 1.15 ms of GGTT/TLB work in `intel_plane_pin_fb`. | Revision 4 measured no effect for composited video. Revision 5 adds the onscreen table and is not yet measured. Needs a measured win, then a standalone port to current Mutter. |
+| MUT-P | `wip/mutter-vrr-repeat/0001`–`0008` | Under VRR, show each film frame as n evenly spaced flips so the panel never inserts its own repeat at a colliding time. Includes a cadence lock for content without a commit-timing target. | Revision 13 passed its pre-registered attended gates G1–G6 against same-boot stock: within 1 ms went from 13.9% to 80.9% at 24 fps and to 84–90% at 25, 30 and 60 fps (`docs/FRAME_RATE_MATCHING.md`). It is still a test build. It touches frame-clock and KMS-thread design, so it starts as a design issue. Check open upstream VRR/commit-timing MRs before writing it. |
+| MUT-Q | `wip/mutter-vrr-repeat/0000` | Keep one DRM framebuffer per gbm_bo (onscreen surface and client dma-buf) instead of ADDFB2/CLOSEFB on every commit. On i915 each new framebuffer costs about 1.15 ms of GGTT/TLB work in `intel_plane_pin_fb`. | Measured as vrrrepeat5 (2026-12-03). ADDFB2 fell from once per commit to once per capture, and the median atomic-ioctl sleep fell from 1.1 ms to 0.04 ms. Within 1 ms at 24 fps went from 16.7% to 50.3%. Revisions 9–11 revised the patch again. It still needs a standalone port to current Mutter. |
 
 ## GTK
 
@@ -47,8 +47,8 @@ Nothing was submitted.
 
 | Unit | Source | What it is | Why it is held |
 |---|---|---|---|
-| FF-6 | `patches/ubuntu-ffmpeg-system-dv/0018` | hevcdec accepts the Dolby RPU (NAL 62) only when it is the packet's last NAL unit. Profile 5 streams with in-band parameter sets put the next IRAP's VPS/SPS/PPS after the RPU, so once per GOP the picture silently keeps the previous picture's metadata. The fix accepts exactly one layer-0, temporal-id-0 RPU after the last VCL NAL unit, followed only by NAL types that may start the next access unit. | This is an upstream bug in default mode. Port only the default-mode locator, separate from the strict mode (FF-4). Add a FATE sample or synthetic test, and run it on current master. |
-| FF-7 | Plurx `scripts/linux-video-ffmpeg-patches/0003` | hls demuxer: set `first_timestamp` from the first packet returned in demux order, not from the first playlist visited. Split audio/video renditions otherwise anchor seeks to the wrong stream's DTS. | Found in Jellyfin FFmpeg 8.1.3. Confirm that current FFmpeg master still has the behaviour, then add a two-rendition test. It would go to FFmpeg, with jellyfin-ffmpeg picking it up from there. |
+| FF-6 | `patches/ubuntu-ffmpeg-system-dv/0018` | hevcdec accepts the Dolby RPU (NAL 62) only when it is the packet's last NAL unit. Profile 5 streams with in-band parameter sets put the next IRAP's VPS/SPS/PPS after the RPU, so once per GOP the picture silently keeps the previous picture's metadata. The fix accepts exactly one layer-0, temporal-id-0 RPU after the last VCL NAL unit, followed only by NAL types that may start the next access unit. | This appears to be an upstream default-mode bug, but nobody has confirmed it on current master yet. A default-mode split needs 0018 plus 0019's EOS/EOB hunk, kept separate from strict mode (FF-4). It also changes default behaviour when a packet has two type-62 NAL units: then neither is used. Add a FATE sample or synthetic test, and run it on current master. |
+| FF-7 | Plurx `scripts/linux-video-ffmpeg-patches/0003` | hls demuxer: set `first_timestamp` from the first packet returned in demux order, not from the first playlist visited. | Our own work: Plurx `8e6d0639`, in Cinema's Jellyfin FFmpeg 8.1.3 runtime. The `.patch` has no commit message, so write the rationale first. Confirm that current FFmpeg master still has the behaviour, then add a two-rendition test. It would go to FFmpeg, with jellyfin-ffmpeg picking it up from there. |
 | FF-MAT | `patches/ubuntu-ffmpeg-system-dv/0017`; Plurx `.../0002-preserve-pending-truehd-mat.patch` | spdifenc: keep pending TrueHD MAT data at finalization, so the last burst is not lost at EOF. | Third-party work: an adaptation of FFmpeg PR 24424 by piotrasd (`75679cb578d5`), which is still unmerged. Do not resubmit it. At most, add a review comment on PR 24424 with this project's EOF evidence (mpv MPV-10). |
 
 ## mpv
@@ -65,24 +65,25 @@ Nothing was submitted.
 | Unit | Source | What it is | Why it is held |
 |---|---|---|---|
 | GST-10 | `patches/ubuntu-gst-plugins-bad-rpu/0019` | GstPlay: when the subtitle track changes while paused, refresh at the current accurate position so the new subtitle shows without resuming. | Port to main, add a gst-play check test, and confirm that current main lacks it. |
-| GST-11 | `patches/ubuntu-gst-plugins-bad-rpu/0021` | dvdspu, assrender and dvbsuboverlay: query downstream with the overlay caps as the filter and test the answer for emptiness, as basetextoverlay already does. Without this, a downstream element whose answer depends on the filter makes subtitles renegotiate forever. | Small and generic. Needs a current-main port and an element test with a filter-dependent downstream element. Probably the easiest first GStreamer MR. |
+| GST-11 | `patches/ubuntu-gst-plugins-bad-rpu/0021` | dvdspu, assrender and dvbsuboverlay: query downstream with the overlay caps as the filter and test the answer for emptiness, as basetextoverlay already does. | Small, but the motivating consumer is this project's private GTK Dolby mapper. Reproduce it with stock GStreamer and any filter-dependent downstream element, then port it to main with an element test. |
 | GST-12 | `patches/ubuntu-gst-plugins-bad-rpu/0023` | dtsdec: publish the 3/2 surround pair as side positions (ETSI TS 102 114 table 5-4) rather than rear positions. | Check that current main still labels them as rear, and add a channel-position test. |
-| GST-13 | `patches/ubuntu-gst-plugins-good-dovi/0010` | flacdec: honour a valid `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` Vorbis comment when negotiating decoded PCM, and keep the default layout when the mask is absent or inconsistent. Includes a pipeline test. | Port to main. The included test (side channels plus fallback) is a good basis for the upstream test. |
-| GST-14 | `patches/ubuntu-gst-plugins-base-rpu/0005` | playsink convert bin: keep each structure's caps features when filtering by the converters' caps. | Added November 12 and missed by the November refresh. Needs a current-main port and a test. |
-| GST-15 | `patches/ubuntu-gst-plugins-good-dovi/0006` | deinterlace: forward the producer's candidate caps to downstream caps queries, relaxed only by the fields deinterlace can change. | Added November 12 and missed. Needs a design check with maintainers on the query semantics, then a port and test. |
+| GST-13 | `patches/ubuntu-gst-plugins-good-dovi/0010` | flacdec: honour a valid `WAVEFORMATEXTENSIBLE_CHANNEL_MASK` Vorbis comment when negotiating decoded PCM, and keep the default layout when the mask is absent or inconsistent. Includes a pipeline test. | The source sits inside a nested `debian/patches` quilt wrapper, so extract the code and test first, then port to main. The included test (side channels plus fallback) is a good basis for the upstream test. |
+| GST-14 | `patches/ubuntu-gst-plugins-base-rpu/0005` | playsink convert bin: keep each structure's caps features when filtering by the converters' caps. | Added November 12 and missed by the November refresh. The private GTK Dolby mapper motivated it, and the patch lost its rationale on rebase. Write the generic case and a stock reproduction before any port. |
+| GST-15 | `patches/ubuntu-gst-plugins-good-dovi/0006` | deinterlace: forward the producer's candidate caps to downstream caps queries, relaxed only by the fields deinterlace can change. | Discussion draft. Added November 12 and missed. The private GTK Dolby mapper motivated it, and the patch gives no generic case. Discuss the query semantics with maintainers before any port. |
 | GST-16 | `patches/ubuntu-gst-plugins-bad-rpu/0014` | va: use vaCopy only when `VASurfaceAttribExecMode` reports `VA_EXEC_MODE_DEFAULT`. iHD on Meteor Lake answers the query with no modes and then crashes in vaCopy. | Added November 12 and missed. Small, generic, crash-fixing. Port it to main and give the iHD driver version in the MR. Likely also worth an intel/media-driver issue. |
 
 The `0007`/`0008` security-retention patches and the RTP channel-layout bound
 test in `ubuntu-gst-plugins-good-dovi/0009` keep Ubuntu's own security fixes.
 They are not new upstream work. The existing GST-1 to GST-5 patches were
 rebased onto those Ubuntu security uploads with no change to the code under
-review.
+review. `ubuntu-gst-plugins-good-dovi/0011`, which makes libgcrypt the HLS
+crypto backend, is packaging only.
 
 ## WebKitGTK
 
 | Unit | Source | What it is | Why it is held |
 |---|---|---|---|
-| WK-3 | `patches/ubuntu-webkitgtk-native-hdr/0018`, `0019` | TextureMapper/GStreamer: carry YUV range and the matrix, primaries and transfer independently for DMA-BUF and YUV video layers and normalize each texture to its declared range. Adds a TestWebKitAPI conversion test. | Separate the generic colorimetry plumbing from the native-HDR series, port it to WebKit main, and run the layout or API tests WebKit asks for. |
+| WK-3 | `patches/ubuntu-webkitgtk-native-hdr/0018`, `0019` | TextureMapper/GStreamer: carry YUV range and the matrix, primaries and transfer independently for DMA-BUF and YUV video layers and normalize each texture to its declared range. Adds a TestWebKitAPI conversion test. | Separate the generic colorimetry plumbing from the native-HDR series. Check where the new `GStreamerVideoColorDescription.h` came from (it carries an Igalia copyright) and keep its attribution. Port it to WebKit main and run the layout or API tests WebKit asks for. |
 | WK-4 | `patches/ubuntu-webkitgtk-native-hdr/0020` | TextureMapper YUV shaders: declare the Y/U/V samplers and the YUV-to-RGB conversion at the texture-space precision where the GPU supports it, instead of the default fragment precision. Includes a SkiaWorkingTexture check. | Port to main. It may be independent of WK-3 and is likely the smaller first change. |
 
 ## Firefox (Mozilla)
@@ -92,9 +93,9 @@ per change. Read Mozilla's current AI-assistance guidance before sending.
 
 | Unit | Source | What it is | Why it is held |
 |---|---|---|---|
-| FX-1 | `wip/firefox-dv-spike/firefox-patches/0002`, `0009`, `0010` | Carry the Dolby Vision configuration in `VideoInfo`. Decline tracks with no displayable base layer instead of showing them as plain HEVC. Answer `dvh1`/`dvhe` codec strings only for profiles the decoder process can actually present. | Discussion draft. It depends on a renderer Mozilla does not have, so the useful upstream part is the demux classification and the decline of non-displayable tracks. File a Bugzilla discussion first. |
+| FX-1 | `wip/firefox-dv-spike/firefox-patches/0002` | Carry the Dolby Vision configuration in `VideoInfo` and keep declining tracks with no displayable base layer. Stock Firefox already skips dvh1/dvhe tracks; the decline matters only once MP4P-1 maps them to HEVC. | Discussion draft. Only 0002 is plausibly generic. 0009 (codec strings) and 0010 (Profile 5) depend on the private mapping core, so they belong with FX-DM. File a Bugzilla discussion first. |
 | FX-2 | `wip/firefox-dv-spike/firefox-patches/0011` | libav53 vendored `dict.h`: name the `AVDictionaryEntry` struct tag like the other vendored headers so include order does not matter. | Tiny, generic build fix. Confirm that mozilla-central still has the anonymous typedef. |
-| FX-DM | `wip/firefox-dv-spike/firefox-patches/0003`–`0008`, `0012`–`0014` | Dolby frame record, mapping in the decoder process, display-PQ presentation, witness and readback. | Not for upstream: private mapping core and project-specific presentation. |
+| FX-DM | `wip/firefox-dv-spike/firefox-patches/0003`–`0010`, `0012`–`0014` | Dolby frame record, mapping in the decoder process, display-PQ presentation, witness and readback. | Not for upstream: private mapping core and project-specific presentation. |
 
 ## mp4parse-rust
 
@@ -106,6 +107,11 @@ Venue: github.com/mozilla/mp4parse-rust · PR. Firefox vendors it into
 | MP4P-1 | `wip/firefox-dv-spike/firefox-patches/0001` | Map `dvh1`/`dvhe` sample entries to HEVC and parse `dvcC`/`dvvC` inside HEVC and `encv` entries into a `DolbyVisionConfigBox`, with a C API. Malformed boxes are ignored unless parsing is Strict. Has tests. | Check current mp4parse-rust for existing Dolby support, then port the parser and its tests onto upstream `master` without the vendored checksum churn. It has to land here before FX-1. |
 
 ## Updates to existing entries
+
+- **FF-BACKPORT:** Cinema's Linux Jellyfin runtime now carries the same
+  upstream dovi_split, split-NAL length and HEVC configuration backports
+  (Plurx `scripts/linux-video-ffmpeg-patches/0004`–`0006`, December 2). They
+  keep their original authors and are not new submissions.
 
 - **FF-4:** `ubuntu-ffmpeg-system-dv/0019` extends strict mode so that a
   picture without its own RPU gets no inherited metadata. It now depends on

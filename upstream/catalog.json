@@ -1800,7 +1800,7 @@
         "wip/mutter-vrr-repeat/README.md"
       ],
       "evidence": [],
-      "notes": "WIP at revision 13; 24 fps holds not yet within 1 ms. Design issue first; check open upstream VRR/commit-timing MRs."
+      "notes": "Revision 13 passed its pre-registered attended gates G1-G6 against same-boot stock (24 fps within 1 ms 13.9% to 80.9%; 25/30/60 fps 84-90%). Still a test build that touches frame-clock and KMS-thread design: design issue first; check open upstream VRR/commit-timing MRs."
     },
     {
       "id": "MUT-Q",
@@ -1810,7 +1810,7 @@
         "wip/mutter-vrr-repeat/0000-native-Reuse-framebuffers-instead-of-creating-one-pe.patch"
       ],
       "evidence": [],
-      "notes": "i915 pays about 1.15 ms of GGTT/TLB work per new framebuffer. Revision 4 measured no effect for composited video; revision 5 unmeasured. Needs a measured win and a standalone port."
+      "notes": "Measured win as vrrrepeat5 (2026-12-03): ADDFB2 from one per commit to one per capture, median atomic-ioctl sleep 1.1 ms to 0.04 ms, 24 fps within 1 ms 16.7% to 50.3%. Patch revised again in revisions 9-11. Held for a standalone port to current Mutter."
     },
     {
       "id": "GTK-7",
@@ -1830,7 +1830,7 @@
         "patches/ubuntu-ffmpeg-system-dv/0018-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch"
       ],
       "evidence": [],
-      "notes": "Upstream default-mode bug: Profile 5 with in-band VPS/SPS/PPS keeps the previous picture's metadata once per GOP. Port the default-mode locator alone, with a FATE or synthetic test on current master."
+      "notes": "Appears to be an upstream default-mode bug (Profile 5 with in-band VPS/SPS/PPS keeps the previous picture's metadata once per GOP); not yet confirmed on current master. A default-mode split needs 0018 plus 0019's EOS/EOB hunk, and changes default behaviour for two type-62 NAL units. Add a FATE or synthetic test."
     },
     {
       "id": "FF-7",
@@ -1839,7 +1839,7 @@
         "upstream/december-2026/README.md"
       ],
       "evidence": [],
-      "notes": "From Cinema's Jellyfin FFmpeg 8.1.3 runtime (scripts/linux-video-ffmpeg-patches/0003). Confirm current master still has it; add a two-rendition seek test; send to FFmpeg."
+      "notes": "Our own work (Plurx 8e6d0639, Cinema's Jellyfin FFmpeg 8.1.3 runtime, scripts/linux-video-ffmpeg-patches/0003; the .patch has no message). Write the rationale, confirm current master still sets first_timestamp per playlist, add a two-rendition seek test; send to FFmpeg."
     },
     {
       "id": "FF-MAT",
@@ -1900,7 +1900,7 @@
         "patches/ubuntu-webkitgtk-native-hdr/0018-webkit-preserve-YUV-range-and-independent-colorimetry.patch"
       ],
       "evidence": [],
-      "notes": "Patches 0018-0019. Separate generic colorimetry plumbing from the native-HDR series; port to main with its conversion test."
+      "notes": "Patches 0018-0019. Separate generic colorimetry plumbing from the native-HDR series; check the provenance and copyright of the new GStreamerVideoColorDescription.h; port to main with its conversion test."
     },
     {
       "id": "WK-4",
@@ -1930,7 +1930,7 @@
         "patches/ubuntu-gst-plugins-bad-rpu/0021-subtitle-renderers-ask-downstream-with-the-overlay-c.patch"
       ],
       "evidence": [],
-      "notes": "Matches basetextoverlay; fixes endless renegotiation with filter-dependent consumers. Small; likely the easiest first GStreamer MR."
+      "notes": "Matches basetextoverlay. The motivating consumer is this project's private GTK Dolby mapper; needs a stock-GStreamer reproduction (any filter-dependent downstream) before an MR."
     },
     {
       "id": "GST-12",
@@ -1950,7 +1950,7 @@
         "patches/ubuntu-gst-plugins-good-dovi/0010-flacdec-preserve-authored-channel-positions.patch"
       ],
       "evidence": [],
-      "notes": "Includes a pipeline test; port to main."
+      "notes": "Includes a pipeline test; the source sits in a nested debian/patches quilt wrapper, so extract the code and test before porting to main."
     },
     {
       "id": "GST-14",
@@ -1960,17 +1960,17 @@
         "patches/ubuntu-gst-plugins-base-rpu/0005-playsink-keep-caps-features-when-filtering-by-the-converters.patch"
       ],
       "evidence": [],
-      "notes": "From November 12; missed by the November refresh. Port and test."
+      "notes": "From November 12; missed by the November refresh. Motivated by the private GTK Dolby mapper and the patch lost its rationale on rebase: write the generic case and a stock reproduction first."
     },
     {
       "id": "GST-15",
-      "disposition": "held",
+      "disposition": "discussion-draft",
       "artifacts": [
         "upstream/december-2026/README.md",
         "patches/ubuntu-gst-plugins-good-dovi/0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch"
       ],
       "evidence": [],
-      "notes": "From November 12; missed. Check query semantics with maintainers before porting."
+      "notes": "From November 12; missed. Motivated by the private GTK Dolby mapper; no generic case in the patch. Discuss query semantics with maintainers before any port."
     },
     {
       "id": "GST-16",
@@ -1987,12 +1987,10 @@
       "disposition": "discussion-draft",
       "artifacts": [
         "upstream/december-2026/README.md",
-        "wip/firefox-dv-spike/firefox-patches/0002-dom-media-carry-dolby-vision-config-in-videoinfo.patch",
-        "wip/firefox-dv-spike/firefox-patches/0009-media-answer-dolby-vision-codec-strings.patch",
-        "wip/firefox-dv-spike/firefox-patches/0010-media-play-and-claim-dolby-vision-profile-5.patch"
+        "wip/firefox-dv-spike/firefox-patches/0002-dom-media-carry-dolby-vision-config-in-videoinfo.patch"
       ],
       "evidence": [],
-      "notes": "Renderer dependency is private; the upstreamable part is demux classification and declining non-displayable tracks. Bugzilla discussion first; needs MP4P-1."
+      "notes": "Only 0002 is plausibly generic, and only after MP4P-1 maps dvh1/dvhe to HEVC (stock Firefox already skips those tracks). 0009 and 0010 depend on the private mapping core and stay out. Bugzilla discussion first."
     },
     {
       "id": "FX-2",
@@ -2012,7 +2010,7 @@
         "wip/firefox-dv-spike/firefox-patches/series"
       ],
       "evidence": [],
-      "notes": "Patches 0003-0008, 0012-0014: private mapping core and project-specific presentation."
+      "notes": "Patches 0003-0010 and 0012-0014: private mapping core, codec-string and Profile 5 claims that depend on it, and project-specific presentation."
     },
     {
       "id": "MP4P-1",
