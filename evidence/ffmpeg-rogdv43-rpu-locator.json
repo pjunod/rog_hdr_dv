@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "status": "superseded on lab5 by +rogdv4.4 (installed 2026-12-04 with the owner present)",
+ "status": "+rogdv4.4 installed on lab5 2026-12-04 with the owner present; its record is the 'rogdv44' block in this file. The top-level fields describe the earlier +rogdv4.3 candidate.",
  "version": "7:8.1.2-2ubuntu2+rogdv4.3",
  "patch": "patches/ubuntu-ffmpeg-system-dv/0018-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch",
  "built_from_series": "The +rogdv4.3 package was built from the pre-MAT 17-patch series (0001-0016 plus the locator as patch 0017, tree 03d649018ed522b6d65bac1364eb26e9b92bf2c3). In the current series the locator follows the MAT patch as 0018 with identical patch bytes; with the MAT patch the tree is eb1089d1838cdec6570d104428c0203705467545.",
@@ -308,7 +308,7 @@
   "not_shown": "case k (parameter-set-only packet) shows no change at the next picture; this stream's RPUs were not shown to depend on the previous RPU, so the absence of a flush there is established by code, not by an observable reference failure"
  },
  "firefox_build": "firefox 1:161.0-1+rogdv1 on lab5 is built from wip/firefox-dv-spike/firefox-patches 0001-0014",
- "installed_known_defect": "Installed +rogdv4.3: in strict mode a picture with no RPU carries the previous picture's Dolby metadata without the RPU buffer or strict marker, until +rogdv4.4 replaces it. Firefox declines such frames.",
+ "installed_known_defect": "Historical: +rogdv4.3 (installed on lab5 2026-12-04, replaced by +rogdv4.4 the same day) passed the previous picture's Dolby metadata, without the RPU buffer or strict marker, to a strict-mode picture with no RPU. Firefox declined such frames.",
  "rogdv44": {
   "version": "7:8.1.2-2ubuntu2+rogdv4.4",
   "series": "ubuntu-ffmpeg-system-dv 0001-0019 (includes 0017 MAT, 0018 locator, 0019 strict frame-owned metadata)",
@@ -360,7 +360,7 @@
    }
   }
  },
- "ac3_attempt_20261204": {
+ "acceptance_criterion_3_hdr_surface_attempt_20261204": {
   "display": "colour mode 1 (HDR), target 0.0004-616 cd/m2, reference 203",
   "default_prefs": "no surface colour feedback requested; picture not presented as a PQ surface",
   "with_gfx.wayland.hdr_and_native_compositor": "window target became valid and the explicit PQ description was ready, but no surface received set_image_description and the render witness logged nothing; the Profile 8.1 picture was not presented as DISPLAY_PQ",
