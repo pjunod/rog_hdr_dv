@@ -83,7 +83,9 @@
   "HDR surface (AC-3)",
   "real parameter-set value change across the RPU boundary",
   "multi-layer MV-HEVC",
-  "cause of cold-start drops shared with plain HEVC (outside the Dolby path)"
+  "cause of cold-start drops shared with plain HEVC (outside the Dolby path)",
+  "after a strict flush, a later RPU that references an earlier RPU fails to parse and publishes nothing until a self-contained RPU arrives (by design; untested because the test stream's RPUs have no such references)",
+  "+rogdv4.4 acceptance on the built packages (evidence so far is a source-tree build, one stream, first 60 packets for the edited cases)"
  ],
  "strict_reject_evidence": {
   "method": "one packet of the Profile 5 stream edited in memory before the decoder; picture, next good picture and all other frames compared with an unedited decode of the same build; first 60 packets; threads 1 and frame threading",
@@ -304,5 +306,6 @@
   },
   "not_shown": "case k (parameter-set-only packet) shows no change at the next picture; this stream's RPUs were not shown to depend on the previous RPU, so the absence of a flush there is established by code, not by an observable reference failure"
  },
- "firefox_build": "firefox 1:161.0-1+rogdv1 on lab5 is built from wip/firefox-dv-spike/firefox-patches 0001-0014"
+ "firefox_build": "firefox 1:161.0-1+rogdv1 on lab5 is built from wip/firefox-dv-spike/firefox-patches 0001-0014",
+ "installed_known_defect": "Installed +rogdv4.3: in strict mode a picture with no RPU carries the previous picture's Dolby metadata without the RPU buffer or strict marker, until +rogdv4.4 replaces it. Firefox declines such frames."
 }
