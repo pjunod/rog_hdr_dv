@@ -8,3 +8,7 @@
 0008-dolby-vision-display-pq-readback-as-sdr.patch
 0009-media-answer-dolby-vision-codec-strings.patch
 0010-media-play-and-claim-dolby-vision-profile-5.patch
+0011-libav53-name-the-dictionary-entry-tag.patch
+0012-use-the-mapper-image-format-enum.patch
+0013-dispatch-process-wide-dolby-witness-updates.patch
+0014-qualify-posix-access-in-the-mapping-core-probe.patch
