@@ -593,6 +593,26 @@ All gates passed:
   - the review of v11 left two medium defects for revision 12: a held frame dropped when the next one is ready before its slot, and up to one interval of extra latency after locking. See the [series README](../wip/mutter-vrr-repeat/README.md);
   - Plurx and windowed playback were not re-measured.
 
+**Revision 13: the slot grid follows the content phase [measured, same boot, installed FFmpeg +rogdv4.5 for both stock and candidate, tool 62b9981].**
+- **Cause.** The v12 30 fps tail came from the grid integrating a biased interval estimate at start-up; see the resolution above.
+- **Fix.** v13 keeps the slot's intended offset from the content time and steers each slot a quarter of the way to it. A steady estimate error now leaves a fixed offset of 3× the error instead of growing.
+- **Gates.** G1–G5 passed, and so did G6, pre-registered for v13: candidate arrival-to-arm p95 at most same-boot stock + 5 ms at every rate.
+
+| Rate | Within 1 ms, stock → v13 | Commit-to-arm p95, stock → v13 (ms) |
+|---|---|---|
+| 24 fps | 13.9% → 80.9% | 9.8 → 12.9 |
+| 25 fps | 33.5% → 84.4% | 9.8 → 11.9 |
+| 30 fps | 42.9% → 89.7% | 9.3 → 13.0 (v12: 27.4) |
+| 60 fps | 42.7% → 85.7% | 8.8 → 11.6 |
+
+- **The start-up ramp is gone.** At 30 fps commit-to-arm stays near 11–12 ms from lock onwards; on v12 it rose to about 31 ms.
+- **Steady-state cost at 30 fps.** Commit-to-arm runs about 3 ms above v12, but the hold is unchanged (fence to ioctl median 4.5 ms on both). The difference lies in the GPU composite, 6.2 against 3.9 ms on v12 and on the same-boot stock. That stage is outside the changed code, and the cause is not established.
+- **CPU pressure.** The "some" peaks were irregular: stock 1.9 / 41.8 / 54.8 / 27.1% and v13 22.0 / 1.9 / 2.1 / 2.2% at 24 / 25 / 30 / 60 fps, with "full" at zero throughout. They do not track the build under test, and no cause was established.
+- **Evidence limits:**
+  - the decoder changed between the v12 and v13 runs, so absolute numbers compare only within a same-boot pair;
+  - the planned 30 fps probe case did not run (launcher path error), so the phase was verified only from timing;
+  - one run per rate.
+
 **Revision 12: fixes for the review of v11 [measured, same boot, FFmpeg +rogdv4.4, tool 62b9981; G1–G5 unchanged].** Revision 12 fixes the two medium defects of v11:
 - a new content update releases the previous update's hold before it gets its own slot, and slots lie less than one interval ahead. The independent review of v12 found that this only mitigates the dropped frame. The merge still replaces a held frame whose successor is ready before it posts, and the cap leaves about 0.5–1.5 ms against the render-time spread;
 - the lock step uses a robust, capped lead, and pull-in starts from the actual slack.
@@ -624,6 +644,12 @@ All gates passed:
     3. Re-phase or push-out cycles: unlikely, since only 0.26% of holds exceed period + 12%.
 
     A 30 fps run with `MUTTER_DEBUG=kms-deadline`, with commits matched to arms by buffer, would discriminate between them.
+
+  **Resolved [measured in the sealed v12 archive]; none of the hypotheses above.** The tail is a start-up ramp: the slot grid integrates a biased interval estimate. See revision 13 in the [series README](../wip/mutter-vrr-repeat/README.md).
+  - Commit-to-arm rises from about 6 to about 31 ms between 0.7 and 2.4 s, and pulls back in at about 5.5 s.
+  - 60 fps ramps the same way, capped at 14 ms.
+  - Client commit intervals match stock throughout.
+  - Steady-state commit-to-arm p95 is 12.5 ms at every rate.
 - **Start-up.** The first install attempt stopped before playback. About 2.2 s after the session started, DisplayConfig returned no connectors, and the journal recorded "Failed to create KMS output: No modes available" twice. Stock and GDM were restored. The single retry, with the same package bytes and a bounded wait, found eDP at 3.2 s. The same-boot stock session had eDP by 3.8 s, an upper bound. One occurrence; the cause is not established. [review, code only] Nothing in the series runs before outputs exist. The error comes from a connector the kernel probed with no modes, which suggests a probe race at session hand-off.
 - **Errors and pressure:** the per-case and candidate-window journals were clean. CPU pressure ("some") peaked at 1.7–2.3% for both stock and v12.
 - **Evidence limits:** one run per rate; MUTTER_DEBUG off; the impl-device fixes are compiled and measured only as part of the package, without unit tests; Plurx and windowed playback were not re-measured.
