@@ -858,6 +858,21 @@ class CompositorPath(unittest.TestCase):
         self.assertEqual(shell["switch_out"], [1.013])
         self.assertEqual(shell["execbuffers"], [1.012, 1.031])
 
+    def test_waking_names_the_waker(self):
+        # A remote wakeup is logged by <idle> on the target CPU; sched_waking
+        # is logged by the waker and wins when the trace has it.
+        lines = [SHELL_WAKE.format(task="<idle>", pid=0, t=2.0, comm="gnome-shell"),
+                 SHELL_WAKE.format(task="mpv/vo", pid=500, t=1.9999,
+                                   comm="gnome-shell").replace("sched_wakeup",
+                                                               "sched_waking")]
+        shell = cadence.parse_trace_shell(lines)
+        self.assertEqual(shell["wakeups"], [(1.9999, "mpv/vo")])
+
+    def test_waking_filter(self):
+        self.assertIn("sched/sched_waking", cadence.OPTIONAL_EVENTS)
+        self.assertEqual(cadence.OPTIONAL_FILTERS["sched/sched_waking"],
+                         'comm == "gnome-shell"')
+
     def test_full_fences(self):
         rows = cadence.parse_trace_fences_full([I915_FENCE.format(t=2.0, n=5)])
         self.assertEqual(rows, [(2.0, "i915", "0000:00:02.0", 7, 5)])

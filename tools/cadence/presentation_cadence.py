@@ -58,6 +58,10 @@ OPTIONAL_EVENTS = (
     # of each switch-out (see OPTIONAL_TRIGGERS), to find what it sleeps in
     "sched/sched_switch",
     "sched/sched_wakeup",
+    # sched_waking fires on the waker's CPU. sched_wakeup of a task on an idle
+    # CPU is logged by <idle> on that CPU (a queued remote wakeup), which hides
+    # the client that woke the compositor.
+    "sched/sched_waking",
 )
 KMS_COMM = "KMS thread"
 SHELL_COMM = "gnome-shell"
@@ -81,7 +85,8 @@ OPTIONAL_FILTERS = {"syscalls/sys_enter_ioctl": " || ".join(
                         f'prev_comm == "{KMS_COMM}" || next_comm == "{KMS_COMM}"'
                         f' || prev_comm == "{SHELL_COMM}" || next_comm == "{SHELL_COMM}"',
                     "sched/sched_wakeup":
-                        f'comm == "{KMS_COMM}" || comm == "{SHELL_COMM}"'}
+                        f'comm == "{KMS_COMM}" || comm == "{SHELL_COMM}"',
+                    "sched/sched_waking": f'comm == "{SHELL_COMM}"'}
 # Event triggers written after the event is enabled. A stacktrace trigger
 # makes the kernel print the call stack right after each matching event, which
 # shows the function the thread slept in. Removed again when the capture ends.
@@ -293,21 +298,23 @@ def parse_trace_shell(lines):
     """The compositor main thread's wakeups, CPU slices and GPU submissions.
 
     Returns a dict of sorted time lists: wakeups are (time, waker task) of
-    sched_wakeup events that woke a task named exactly gnome-shell; switch_in
+    events that woke a task named exactly gnome-shell, from sched_waking when
+    the trace has it (logged by the waker) and otherwise sched_wakeup; switch_in
     and switch_out are when that thread got and left a CPU; execbuffers are
     the times gnome-shell issued an i915 execbuffer ioctl.
     """
-    wakeups, switch_in, switch_out, execbuffers = [], [], [], []
+    wakeups, wakings, switch_in, switch_out, execbuffers = [], [], [], [], []
     for line in lines:
         match = LINE.match(line)
         if not match:
             continue
         event, body = match["event"], match["body"]
         when = float(match["ts"])
-        if event == "sched_wakeup":
+        if event in ("sched_wakeup", "sched_waking"):
             found = WAKEUP.search(body)
             if found and found["comm"] == SHELL_COMM:
-                wakeups.append((when, match["task"]))
+                (wakings if event == "sched_waking" else wakeups).append(
+                    (when, match["task"]))
         elif event == "sched_switch":
             found = SWITCH.search(body)
             if found:
@@ -319,7 +326,7 @@ def parse_trace_shell(lines):
             found = FB_IOCTL.search(body)
             if found and found["cmd"].lower() in EXEC_IOCTL_CMDS:
                 execbuffers.append(when)
-    return {"wakeups": sorted(wakeups), "switch_in": sorted(switch_in),
+    return {"wakeups": sorted(wakings or wakeups), "switch_in": sorted(switch_in),
             "switch_out": sorted(switch_out), "execbuffers": sorted(execbuffers)}
 
 
