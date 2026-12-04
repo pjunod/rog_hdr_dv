@@ -74,13 +74,20 @@ Two causes remain:
 - At 25 Hz, 13% of frames were held 46 ms. Content due 1.7 ms before the panel's second forced repeat still met it.
 - Client commits were even (±0.3 ms at the 5th/95th percentiles), but presentation spread about ±2 ms and reached +3 ms at the 99th percentile. The KMS commit waits for the composition to render, so render-time variance becomes presentation-time variance under VRR.
 
-**Revision 7:** `VRR_COLLISION_GUARD_US` goes from 800 to 3000 µs, sized from that measured 99th percentile.
+**Revision 7:** `VRR_COLLISION_GUARD_US` goes from 800 to 3000 µs, sized from that measured 99th percentile. The value is empirical: one panel, one load. It compensates for the render-latency spread rather than removing it, and should shrink once updates are presented at a target latency.
 - 23.976, 24 and 25 Hz get three flips; 50 Hz gets two.
 - 29.97, 30, 59.94 and 60 Hz are unchanged.
 - 0001 adds unit cases for 25 and 50 Hz at a 3.1 ms margin.
 - Revision 2 gave 25 Hz three flips and failed. It ran on the degraded boot, where each commit waited about 1.1 ms for a GuC TLB invalidation. In v5, the three-flip 24 Hz path is as even as 30 Hz without repeats.
 - The version is `+vrrrepeat7`. It supersedes v6, which was not measured, and includes v6's gbm_bo lifetime fix.
 - The window adds 50, 59.94 and 60 Hz cases.
+- **Measured (Dec 4):** it met the owner's four criteria and missed the coordinator-added 25 fps collision gate (16.4%); see [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
+
+**Revision 8 (review fixes; no change to cadence logic):**
+- 0005: `meta_kms_discard_pending_page_flips()` now flushes the KMS thread's callbacks before it returns. The repeat assignment's buffer reference is released on the main thread. When onscreens were rebuilt, that release could run after `gbm_surface_destroy()` and release a gbm_bo to a freed surface.
+- 0000: `meta_drm_buffer_share_fb_id()` fails with an error instead of leaving a buffer with no framebuffer. The commit message notes that a scanned-out DMA-BUF keeps its framebuffer for the client buffer's life.
+- 0004: the guard is described as empirical.
+- The version is `+vrrrepeat8`.
 
 **Revision 6:** an entry also goes as soon as its gbm_bo is destroyed.
 - `meta_gbm_bo_set_destroy_notify()` in `meta-egl-gbm.c` shares the gbm_bo user data that keeps its EGLImages.

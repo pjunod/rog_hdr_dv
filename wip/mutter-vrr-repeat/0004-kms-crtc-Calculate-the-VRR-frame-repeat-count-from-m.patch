@@ -21,7 +21,9 @@ waits for the composition to render. With an 800 us guard, 25 Hz content
 (1.7 ms before the panel's second repeat on a 48 Hz minimum) still met
 that repeat in 13% of frames and was held 46 ms instead of 40 ms. With
 3 ms, 23.976, 24 and 25 Hz get three flips and 50 Hz two; 29.97, 30,
-59.94 and 60 Hz are left alone.
+59.94 and 60 Hz are left alone. The guard is empirical (one panel, one
+load) and compensates for the render-latency spread rather than removing
+it; it should shrink once updates are presented at a target latency.
 
 The margin is deliberately not the measured flip evasion, exposed as
 meta_kms_crtc_get_flip_evasion() for the repeat deadlines: flips are
@@ -32,8 +34,8 @@ commit also bound a new framebuffer and now is about 0.05 ms.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/native/meta-kms-crtc-private.h |  7 ++
- src/backends/native/meta-kms-crtc.c         | 93 +++++++++++++++++++++
- 2 files changed, 100 insertions(+)
+ src/backends/native/meta-kms-crtc.c         | 97 +++++++++++++++++++++
+ 2 files changed, 104 insertions(+)
 
 diff --git a/src/backends/native/meta-kms-crtc-private.h b/src/backends/native/meta-kms-crtc-private.h
 index 46bbbaf..6551024 100644
@@ -56,7 +58,7 @@ diff --git a/src/backends/native/meta-kms-crtc.c b/src/backends/native/meta-kms-
 index 29799a8..b8ecf9a 100644
 --- a/src/backends/native/meta-kms-crtc.c
 +++ b/src/backends/native/meta-kms-crtc.c
-@@ -805,6 +805,99 @@ get_max_refresh_interval (MetaKmsCrtc *crtc)
+@@ -805,6 +805,103 @@ get_max_refresh_interval (MetaKmsCrtc *crtc)
                MAXIMUM_REFRESH_INTERVAL_US);
  }
  
@@ -105,7 +107,10 @@ index 29799a8..b8ecf9a 100644
 + * 48-240 Hz panel), because its commit waits for the composition to
 + * render. 25 Hz content, 1.7 ms before the panel's second repeat on a
 + * 48 Hz minimum, and 50 Hz content, 0.8 ms before its first, are inside
-+ * that allowance. The flip evasion is not part of it: flips are already
++ * that allowance. The value is empirical: one measurement on one panel
++ * under one load. It compensates for the render-latency spread rather than
++ * removing it, and should shrink once updates are presented at a target
++ * latency. The flip evasion is not part of it: flips are already
 + * committed that far ahead of their presentation time (see
 + * meta_kms_crtc_determine_deadline()).
 + */

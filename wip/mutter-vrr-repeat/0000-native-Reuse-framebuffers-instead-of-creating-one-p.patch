@@ -1,4 +1,4 @@
-From 9c95dbddc0743262b4e85de56c5f248386515b46 Mon Sep 17 00:00:00 2001
+From 7c411a33074fa2a65d1187de9853c37b683b02fd Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Thu, 3 Dec 2026 15:57:52 -0500
 Subject: [PATCH] native: Reuse framebuffers instead of creating one per frame
@@ -34,23 +34,28 @@ Keep one framebuffer per gbm_bo instead:
   release still follows each scanout's buffer object.
 
 A shared buffer never removes the framebuffer
-(meta_drm_buffer_share_fb_id()). The owner does, once the last buffer
-presenting it is gone.
+(meta_drm_buffer_share_fb_id(), which fails rather than present no
+framebuffer). The owner does, once the last buffer presenting it is gone.
+
+A DMA-BUF client buffer that was scanned out once keeps its framebuffer,
+its gbm_bo import and a device file reference until the client destroys
+the buffer, also while it is only composited. This is bounded by the
+client's buffer pool.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- src/backends/native/meta-drm-buffer-gbm.c     | 96 +++++++++++++++++--
+ src/backends/native/meta-drm-buffer-gbm.c     | 95 +++++++++++++++++--
  src/backends/native/meta-drm-buffer-gbm.h     |  9 ++
- src/backends/native/meta-drm-buffer-private.h |  5 +
- src/backends/native/meta-drm-buffer.c         | 33 ++++++-
+ src/backends/native/meta-drm-buffer-private.h |  6 ++
+ src/backends/native/meta-drm-buffer.c         | 42 +++++++-
  src/backends/native/meta-egl-gbm.c            | 70 +++++++++++---
  src/backends/native/meta-egl-gbm.h            |  7 ++
  src/backends/native/meta-onscreen-native.c    | 93 +++++++++++++++++-
  src/wayland/meta-wayland-dma-buf.c            | 68 +++++++++----
- 8 files changed, 335 insertions(+), 46 deletions(-)
+ 8 files changed, 344 insertions(+), 46 deletions(-)
 
 diff --git a/src/backends/native/meta-drm-buffer-gbm.c b/src/backends/native/meta-drm-buffer-gbm.c
-index 9ca63af..8e0546f 100644
+index 9ca63af..9674772 100644
 --- a/src/backends/native/meta-drm-buffer-gbm.c
 +++ b/src/backends/native/meta-drm-buffer-gbm.c
 @@ -43,6 +43,12 @@ struct _MetaDrmBufferGbm
@@ -66,7 +71,7 @@ index 9ca63af..8e0546f 100644
  };
  
  static void
-@@ -177,6 +183,17 @@ meta_drm_buffer_gbm_ensure_fb_id (MetaDrmBuffer  *buffer,
+@@ -177,6 +183,16 @@ meta_drm_buffer_gbm_ensure_fb_id (MetaDrmBuffer  *buffer,
    MetaDrmFbArgs fb_args = { 0, };
    struct gbm_bo *bo = buffer_gbm->bo;
  
@@ -77,14 +82,13 @@ index 9ca63af..8e0546f 100644
 +      if (!meta_drm_buffer_ensure_fb_id (owner, error))
 +        return FALSE;
 +
-+      meta_drm_buffer_share_fb_id (buffer, owner);
-+      return TRUE;
++      return meta_drm_buffer_share_fb_id (buffer, owner, error);
 +    }
 +
    if (gbm_bo_get_handle_for_plane (bo, 0).s32 == -1)
      {
        /* Failed to fetch handle to plane, falling back to old method */
-@@ -267,6 +284,71 @@ meta_drm_buffer_gbm_new_take (MetaDeviceFile      *device_file,
+@@ -267,6 +283,71 @@ meta_drm_buffer_gbm_new_take (MetaDeviceFile      *device_file,
    return buffer_gbm;
  }
  
@@ -156,7 +160,7 @@ index 9ca63af..8e0546f 100644
  static gboolean
  meta_drm_buffer_gbm_copy_to_framebuffer (CoglScanout      *scanout,
                                           CoglFramebuffer  *framebuffer,
-@@ -395,13 +477,13 @@ meta_drm_buffer_gbm_finalize (GObject *object)
+@@ -395,13 +476,13 @@ meta_drm_buffer_gbm_finalize (GObject *object)
  {
    MetaDrmBufferGbm *buffer_gbm = META_DRM_BUFFER_GBM (object);
  
@@ -196,20 +200,21 @@ index ab5a7fd..984e307 100644
 +
  struct gbm_bo * meta_drm_buffer_gbm_get_bo (MetaDrmBufferGbm *buffer_gbm);
 diff --git a/src/backends/native/meta-drm-buffer-private.h b/src/backends/native/meta-drm-buffer-private.h
-index c2ff9fa..6d7d609 100644
+index c2ff9fa..f9a3038 100644
 --- a/src/backends/native/meta-drm-buffer-private.h
 +++ b/src/backends/native/meta-drm-buffer-private.h
-@@ -68,3 +68,8 @@ MetaDeviceFile * meta_drm_buffer_get_device_file (MetaDrmBuffer *buffer);
+@@ -68,3 +68,9 @@ MetaDeviceFile * meta_drm_buffer_get_device_file (MetaDrmBuffer *buffer);
  gboolean meta_drm_buffer_do_ensure_fb_id (MetaDrmBuffer        *buffer,
                                            const MetaDrmFbArgs  *fb_args,
                                            GError              **error);
 +
 +MetaDrmBufferFlags meta_drm_buffer_get_flags (MetaDrmBuffer *buffer);
 +
-+void meta_drm_buffer_share_fb_id (MetaDrmBuffer *buffer,
-+                                  MetaDrmBuffer *owner);
++gboolean meta_drm_buffer_share_fb_id (MetaDrmBuffer  *buffer,
++                                      MetaDrmBuffer  *owner,
++                                      GError        **error);
 diff --git a/src/backends/native/meta-drm-buffer.c b/src/backends/native/meta-drm-buffer.c
-index 1c83984..5b04c48 100644
+index 1c83984..e51aafe 100644
 --- a/src/backends/native/meta-drm-buffer.c
 +++ b/src/backends/native/meta-drm-buffer.c
 @@ -53,6 +53,7 @@ typedef struct _MetaDrmBufferPrivate
@@ -220,7 +225,7 @@ index 1c83984..5b04c48 100644
  } MetaDrmBufferPrivate;
  
  G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (MetaDrmBuffer, meta_drm_buffer,
-@@ -175,6 +176,36 @@ meta_drm_buffer_do_ensure_fb_id (MetaDrmBuffer        *buffer,
+@@ -175,6 +176,45 @@ meta_drm_buffer_do_ensure_fb_id (MetaDrmBuffer        *buffer,
    return TRUE;
  }
  
@@ -237,27 +242,36 @@ index 1c83984..5b04c48 100644
 + * its own. @buffer never removes a shared framebuffer: @owner does when it is
 + * finalized, so the caller keeps @owner alive for as long as @buffer.
 + */
-+void
-+meta_drm_buffer_share_fb_id (MetaDrmBuffer *buffer,
-+                             MetaDrmBuffer *owner)
++gboolean
++meta_drm_buffer_share_fb_id (MetaDrmBuffer  *buffer,
++                             MetaDrmBuffer  *owner,
++                             GError        **error)
 +{
 +  MetaDrmBufferPrivate *priv = meta_drm_buffer_get_instance_private (buffer);
 +  MetaDrmBufferPrivate *owner_priv =
 +    meta_drm_buffer_get_instance_private (owner);
 +
-+  g_return_if_fail (priv->fb_id == INVALID_FB_ID);
-+  g_return_if_fail (owner_priv->fb_id != INVALID_FB_ID);
-+  g_return_if_fail (priv->device_file == owner_priv->device_file);
++  g_return_val_if_fail (priv->fb_id == INVALID_FB_ID, FALSE);
++
++  if (owner_priv->fb_id == INVALID_FB_ID ||
++      priv->device_file != owner_priv->device_file)
++    {
++      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
++                   "Framebuffer to share is missing or on another device");
++      return FALSE;
++    }
 +
 +  priv->fb_id = owner_priv->fb_id;
 +  priv->handle = owner_priv->handle;
 +  priv->fb_id_shared = TRUE;
++
++  return TRUE;
 +}
 +
  static void
  meta_drm_buffer_release_fb_id (MetaDrmBuffer *buffer)
  {
-@@ -335,7 +366,7 @@ meta_drm_buffer_finalize (GObject *object)
+@@ -335,7 +375,7 @@ meta_drm_buffer_finalize (GObject *object)
    MetaDrmBuffer *buffer = META_DRM_BUFFER (object);
    MetaDrmBufferPrivate *priv = meta_drm_buffer_get_instance_private (buffer);
  
@@ -625,3 +639,6 @@ index c0f05a1..454308d 100644
    for (i = 0; i < META_WAYLAND_DMA_BUF_MAX_FDS; i++)
      g_clear_fd (&dma_buf->fds[i], NULL);
  
+-- 
+2.54.0 (Apple Git-157)
+

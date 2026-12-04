@@ -431,12 +431,13 @@ The owner approved standing unattended installs of each vrrrepeat revision on th
 
 ### December 3–4 — framebuffer reuse and the 3 ms guard (vrrrepeat5 and 7, unattended)
 
-**[measured] Cause of the degraded stock boot.** Scheduler stack traces of the KMS thread, captured with the 075cf91 tools, show where each atomic commit waits:
+**A measured contributor on the degraded boots.** Scheduler stack traces of the KMS thread, captured with the 075cf91 tools, show where each atomic commit waits:
 
-- Each commit sleeps about 1.1 ms (median) in `guc_send_invalidate_tlb ← gen8_ggtt_insert_entries ← i915_dpt_pin_to_ggtt ← intel_plane_pin_fb`.
-- Mutter created a framebuffer once per commit: ADDFB2 and CLOSEFB counts equal the commit count.
+- **[measured]** Each commit sleeps about 1.1 ms (median) in `guc_send_invalidate_tlb ← gen8_ggtt_insert_entries ← i915_dpt_pin_to_ggtt ← intel_plane_pin_fb`.
+- **[measured]** Mutter created a framebuffer once per commit: ADDFB2 and CLOSEFB counts equal the commit count.
 - On Meteor Lake each new framebuffer binds a new display page table into the GGTT, and that bind waits for a GuC TLB invalidation. The wait is longer while the GuC also serves media work.
 - Wake-to-run latency was about 3 µs, which rules out CPU contention.
+- **Not shown:** that this wait explains the gap between November 30 (92–97% within 1 ms at 25 and 30 fps) and the later boots. Stock Mutter creates a framebuffer per commit on every boot, November 30 included. With the wait removed, no rate rises above about 54%. That difference remains unexplained.
 
 **Fix (patch 0000):** keep one framebuffer per gbm_bo.
 - This covers both the onscreen's swap chain and DMA-BUF scanout.
@@ -487,4 +488,9 @@ Measured holds for dmabuf fullscreen (Dec 4; stock from the same boot):
 - This supports the jitter reading, but it is exploratory, not an acceptance result.
 - **Metric for later windows (pre-registered).** For non-film rates the repeat metric is "held > period + 12%", with a limit of ≤ 2%. Only a future window can grant the claim that 25 fps no longer collides; until then it remains an open evidence limit.
 
-**Not yet achieved.** No rate reaches the November 30 single-run level of about 92–97% within 1 ms. The residual is the ±2 ms compositor render-latency spread. The next hypothesis: present at a fixed target latency after the client's commit, so that render variance does not reach the panel. Mutter 51 has wp_commit_timing and a target presentation time in its frame clock. Windowed playback is unchanged and is out of this series' scope.
+**Evidence limits.** Each rate was measured once per build, on one boot.
+
+**Not yet achieved.**
+- No rate reaches the November 30 single-run level of about 92–97% within 1 ms.
+- At 59.94 and 60 fps, 11.5–13.5% of frames are still held longer than period + 12%. The series leaves that unchanged from stock.
+- Plurx fullscreen is only 27–33% within 1 ms at every rate. The residual is the ±2 ms compositor render-latency spread. The next hypothesis: present at a fixed target latency after the client's commit, so that render variance does not reach the panel. Mutter 51 has wp_commit_timing and a target presentation time in its frame clock. Windowed playback is unchanged and is out of this series' scope.

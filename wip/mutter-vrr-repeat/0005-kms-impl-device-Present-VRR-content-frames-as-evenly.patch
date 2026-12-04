@@ -1,4 +1,4 @@
-From ad68655bc8d717d4ea7093db7c9929b0f3763182 Mon Sep 17 00:00:00 2001
+From f6d9e76dc180109ecf84383ef79d0c320ca39921 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:16:19 -0500
 Subject: [PATCH 5/5] kms/impl-device: Present VRR content frames as evenly
@@ -55,6 +55,12 @@ flip timestamps, not a watchdog: nothing waits for or retries anything.
   thread, as the cursor manager does with cursor buffers. Releasing
   does not touch the CRTC, and the CRTC frames are now freed before the
   CRTCs when updating the device state fails.
+- meta_kms_discard_pending_page_flips() dispatches those releases before
+  it returns. Its callers go on to destroy onscreens, and a repeated
+  buffer locked from an onscreen's gbm_surface releases its gbm_bo to
+  that surface when finalized, so a release still queued would touch a
+  destroyed surface. Shutdown already flushes the KMS thread's
+  callbacks.
 
 The generic device code checks for the atomic implementation and marks
 repeat commits with a flag around do_process(); a capability query on
@@ -63,7 +69,8 @@ the implementation class may be the better shape upstream.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/native/meta-kms-impl-device.c | 554 ++++++++++++++++++++-
- 1 file changed, 552 insertions(+), 2 deletions(-)
+ src/backends/native/meta-kms.c             |   7 +
+ 2 files changed, 559 insertions(+), 2 deletions(-)
 
 diff --git a/src/backends/native/meta-kms-impl-device.c b/src/backends/native/meta-kms-impl-device.c
 index 78ac4e0..3e03b14 100644
@@ -785,6 +792,24 @@ index 78ac4e0..3e03b14 100644
  
        l = priv->inhibited_updates;
        while (l)
+diff --git a/src/backends/native/meta-kms.c b/src/backends/native/meta-kms.c
+index ad58cea..3f389cc 100644
+--- a/src/backends/native/meta-kms.c
++++ b/src/backends/native/meta-kms.c
+@@ -106,6 +106,13 @@ meta_kms_discard_pending_page_flips (MetaKms *kms)
+                                meta_kms_discard_pending_page_flips_in_impl,
+                                NULL,
+                                NULL);
++
++  /* Discarding drops the buffers the KMS thread kept for repeating frames,
++   * and queues their release to this thread. Dispatch it now, before the
++   * caller destroys the onscreens those buffers came from: a buffer locked
++   * from a gbm_surface releases its gbm_bo to that surface when finalized.
++   */
++  meta_thread_flush_callbacks (META_THREAD (kms));
+ }
+ 
+ static gpointer
 -- 
 2.54.0 (Apple Git-157)
 
