@@ -1,0 +1,153 @@
+# Work in progress: even VRR repeats for film (frame-rate matching H2)
+
+These patches present each VRR content frame as n evenly spaced flips. The panel then never repeats a frame on its own schedule, which otherwise collides with 23.976 and 24 fps frames. The design, the hypothesis and the evidence are in [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md), section 5 (H2) and section 12.
+
+## Base
+
+The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` plus `patches/ubuntu-mutter`, candidate tree `acc1f840cdd78696a8fd76aec2bf362948c713bd`. Apply them in name order with `git am`.
+
+## Patches
+
+1. **`kms/utils`, flip count.** A pure helper picks the smallest n that keeps each flip within the panel's maximum refresh interval less a margin.
+2. **`kms/utils`, flip placement.** Helpers place each repeat at `anchor + k·T/n − evasion`. They also decide whether a pending content update with a later commit-timing target allows a repeat first.
+3. **`kms/update`.** A plane assignment can be assigned again, which re-posts the same buffer as a real plane update.
+4. **`kms/crtc`.** The repeat count uses the EDID maximum interval and the CRTC's measured flip evasion as the margin. A margin above 833 µs gives 25 fps n=3 and 50 fps n=2; the cadence is still even.
+5. **`kms/impl-device`.** The KMS thread posts repeats from hardware presentation times, and only on the atomic path.
+   - The content interval comes from commit-timing spacing, or otherwise from the measured content period. Repeats and cursor-only flips are excluded from it.
+   - Repeats send no frame feedback.
+   - New content without a target, a mode set, VRR off and CRTC teardown all cancel pending repeats.
+
+6. **`debian`.** This patch is for the packaged test build only. It adds the version `51.0-1ubuntu3+nativehdr17+vrrrepeat1`, which sorts above the installed `+nativehdr17` and below the next registry revision. It also declares the four new test exports, because `debian/rules` runs `dpkg-gensymbols` at check level 4 and would otherwise fail, as Ubuntu108 did. `PACKAGE=1 tools/build-ubuntu-mutter-loop.sh` builds the packages after the tests pass. Only the Mutter packages are for the laptop: the libdisplay-info the loop builds against is not installed.
+
+## Revision 2 (2026-12-02): repeat only colliding content
+
+**[measured]** The vrrrepeat1 build was installed in an owner-attended window on 2026-12-02 and then rolled back. Receipts are in `handoffs/E-9B301F9CFD-lab5/vrrrepeat1-window-20261202/`; the analysis is in `claude/frame-rate-matching/vrrrepeat1-20261202/RESULT.md`. Per-source-frame holds from presentation feedback, fullscreen mpv dmabuf:
+
+- **23.976 and 24 fps:** frames held at the collision values 37.6/45.8 ms fell from about 75% to about 13%. Holds within 1 ms of the period rose from about 22% to 35–43%.
+- **25 and 30 fps:** within 1 ms fell from 92% to 49% (25) and from 97% to 14% (30).
+
+**Cause of the regression.** The old rule repeated any content longer than the panel's maximum refresh interval less the margin. At 30 fps the flip trace shows a repeat at about 14.5 ms, then the panel's own repeat at 20.8 ms, then the content 4.2 ms late. The added repeat created the collision that the content alone avoided.
+
+**Fix (patch 0001).** `meta_calculate_vrr_frame_repeat` now returns 1 unless the content becomes due in the collision band: less than `min_refresh_interval + margin` after one of the panel's own repeats begins, or less than `margin` before one. On a 48–240 Hz panel that is 23.976 and 24 Hz (three flips); 25, 29.97, 30 and above get one flip. Patches 0002–0005 are unchanged (same patch-ids). 0006 bumps the test version to `+vrrrepeat2`.
+
+**Still open.** Even with three flips at 24 fps, the per-frame flip intervals run about 12.3, 14.0 and 15–17 ms. The content flip lands up to 3 ms late against the repeat grid, so holds are not yet within 1 ms. Partly attributed (FRAME_RATE_MATCHING.md, December 2): the larger share is in i915 between Mutter's ioctl and the arm. It is not a wait on the preceding repeat, and repeat commits are slow too. The smaller share is Mutter's commit-to-ioctl after a repeat. vrrrepeat2 is expected to keep the film improvement and restore 25/30. It needs an attended measurement before anything moves out of `wip/`.
+
+**Built.** Revision 2 (`2cc0700`) was built on a fleet build host by the fleet controller on 2026-12-03: 4003/4003 steps, the kms-utils, frame-clock, frame-clock-passive and frame-clock-timeline suites passed, and nine `+vrrrepeat2` packages were produced and checksum-verified. It has not been installed or measured on the laptop.
+
+## Revision 4 and 5 (2026-12-03): reuse framebuffers (0000)
+
+**[measured]** vrrrepeat3 was rolled back: 24 fps collision holds were 17.8%, above the 15% cap. Same-boot stock was degraded as well (25 fps 34% within 1 ms, against 92% on Nov 30).
+
+Scheduler stack traces of the KMS thread located the cause. Every atomic commit waits about 1.15 ms in `guc_send_invalidate_tlb ← gen8_ggtt_insert_entries ← i915_dpt_pin_to_ggtt ← intel_plane_pin_fb`. A second capture showed that Mutter calls ADDFB2 and CLOSEFB once per commit (1,222 of each for 1,222 commits): `meta_wayland_dma_buf_try_acquire_scanout()` imports a new gbm_bo and creates a new framebuffer for every scanout. On Meteor Lake each new framebuffer binds a new DPT into the GGTT, and that bind waits on a GuC TLB invalidation, which is slower while the GuC serves media work.
+
+**Fix (0000):**
+- The gbm_bo and the framebuffer stay with the `MetaWaylandDmaBufBuffer`.
+- Each scanout gets a `MetaDrmBufferGbm` that shares them (`meta_drm_buffer_gbm_new_shared()`, `meta_drm_buffer_share_fb_id()`).
+- Client-buffer release still follows each scanout buffer object.
+- 0006 bumps the test version to `+vrrrepeat4`.
+
+**Measured as vrrrepeat4 (2026-12-03, interrupted window):** no effect. ADDFB2 still ran once per frame (1,175 for 1,175 frames), on gnome-shell's main thread. The test video (P010) is composited, not scanned out directly. The per-frame framebuffer came from `lock_front_buffer()`: each swap wrapped the gbm_surface's front gbm_bo in a new `MetaDrmBufferGbm` with a new framebuffer. The player reused its 20 wl_buffers.
+
+**Revision 5:** 0000 now also keeps one framebuffer per gbm_bo of the onscreen's gbm_surface.
+- The table is per onscreen and keyed by gbm_bo.
+- An entry is replaced on a device, flag or GEM-handle mismatch.
+- The table is dropped before the surface is destroyed.
+- The table does not use gbm_bo user data, which `meta-egl-gbm.c` already uses for EGLImages.
+- The version is `+vrrrepeat5`.
+
+Built on 2026-12-03 (all four suites passed).
+
+**Measured as vrrrepeat5 (2026-12-03, unattended window; same-boot stock baseline):** all fixed gates passed, and stock was restored.
+
+| Case (fullscreen DMA-BUF) | Stock within 1 ms | v5 within 1 ms | Stock collisions | v5 collisions |
+|---|---|---|---|---|
+| 23.976 | 12.8% | 47.2% | 53.8% | 6.9% |
+| 24 | 16.7% | 50.3% | 55.0% | 6.8% |
+| 25 | 36.1% | 45.7% | 35.7% | 25.4% |
+| 30 | 42.4% | 54.1% | 4.4% | 1.4% |
+
+- ADDFB2 fell from one per commit to one per capture.
+- The atomic ioctl's median sleep fell from 1.1 ms to 0.04 ms.
+- The GuC TLB-invalidation stack is gone.
+
+Two causes remain:
+- At 25 Hz, 13% of frames were held 46 ms. Content due 1.7 ms before the panel's second forced repeat still met it.
+- Client commits were even (±0.3 ms at the 5th/95th percentiles), but presentation spread about ±2 ms and reached +3 ms at the 99th percentile. The KMS commit waits for the composition to render, so render-time variance becomes presentation-time variance under VRR.
+
+**Revision 7:** `VRR_COLLISION_GUARD_US` goes from 800 to 3000 µs, sized from that measured 99th percentile. The value is empirical: one panel, one load. It compensates for the render-latency spread rather than removing it, and should shrink once updates are presented at a target latency.
+- 23.976, 24 and 25 Hz get three flips; 50 Hz gets two.
+- 29.97, 30, 59.94 and 60 Hz are unchanged.
+- 0001 adds unit cases for 25 and 50 Hz at a 3.1 ms margin.
+- Revision 2 gave 25 Hz three flips and failed. It ran on the degraded boot, where each commit waited about 1.1 ms for a GuC TLB invalidation. In v5, the three-flip 24 Hz path is as even as 30 Hz without repeats.
+- The version is `+vrrrepeat7`. It supersedes v6, which was not measured, and includes v6's gbm_bo lifetime fix.
+- The window adds 50, 59.94 and 60 Hz cases.
+- **Measured (Dec 4):** it met the owner's four criteria and missed the coordinator-added 25 fps collision gate (16.4%); see [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
+
+**Revision 8 (review fixes; no change to cadence logic):**
+- 0005: `meta_kms_discard_pending_page_flips()` now flushes the KMS thread's callbacks before it returns. The repeat assignment's buffer reference is released on the main thread. When onscreens were rebuilt, that release could run after `gbm_surface_destroy()` and release a gbm_bo to a freed surface.
+- 0000: `meta_drm_buffer_share_fb_id()` fails with an error instead of leaving a buffer with no framebuffer. The commit message notes that a scanned-out DMA-BUF keeps its framebuffer for the client buffer's life.
+- 0004: the guard is described as empirical.
+- The version is `+vrrrepeat8`.
+
+**Revision 6:** an entry also goes as soon as its gbm_bo is destroyed.
+- `meta_gbm_bo_set_destroy_notify()` in `meta-egl-gbm.c` shares the gbm_bo user data that keeps its EGLImages.
+- The onscreen registers it for each cached gbm_bo and clears it before it drops the table and destroys the surface.
+- This closes a review finding: a gbm_bo destroyed while the surface lives could be followed by a new one at the same address and with the same GEM handle, which would present the old framebuffer. The GEM-handle check is gone.
+- The version is `+vrrrepeat6`.
+
+Superseded by revision 7 before its window.
+
+## Revision 3 (2026-12-03): fixed collision margin
+
+**[measured]** vrrrepeat2 was measured in an unattended window on 2026-12-03 and rolled back.
+- Film-rate collision holds fell from 54% (same-boot stock) to about 12%.
+- 25 fps still got three flips per frame: within 1 ms was 34.8%, against 92% on Nov 30.
+
+**Cause.** Patch 0004 passed the measured flip evasion as the collision margin. Flips are already committed that far ahead, so slow commits counted twice and pulled 25 Hz (phase 19.2 ms) into the repeat band.
+
+**Fix (0004).**
+- The margin is now `get_vrr_collision_margin()`: the vblank duration plus a fixed 800 µs guard.
+- `meta_kms_crtc_get_flip_evasion()` is still used for the repeat deadlines in 0005.
+- 0006 bumps the test version to `+vrrrepeat3`.
+- 0001–0003 and 0005 are unchanged.
+
+Not yet built or measured.
+
+## Target and rollback (read-only inventory, 2026-11-29)
+
+- **Installed on the laptop** (fleet operator, read-only):
+  - `mutter`, `libmutter-51-0`, `gir1.2-mutter-51`, `mutter-common` and `mutter-common-bin` at `51.0-1ubuntu3+nativehdr17`. That is the same base as this series.
+  - `libdisplay-info3` `0.3.0-1+nativehdr17`, amd64 and i386.
+  - GNOME Shell `51.0-2ubuntu3`.
+  - No holds and no cached `.deb`s.
+- **Stale pin:** a `rog-panel-mutter-version` APT preference still pins `nativehdr15`. The test install needs its own version pin, and rollback restores that preference file exactly.
+- **Rollback set:** those seven nativehdr17 registry files, retained privately before any new publish.
+
+## Review (2026-11-29)
+
+An independent adversarial review found these, and the patches here contain the fixes:
+
+- **Blocking.** A failed repeat could orphan a deferred content update and stall the output.
+- **Repeat spacing.** A repeat landing within one refresh of the next content could delay that content.
+- **Use-after-free.** The device-enumeration error path could read a freed CRTC.
+- **Brittle interval estimate.** One dropped frame disabled repeats for four frames. There was no upper bound on T, so a slow caret got 32 flips. The estimate is now a median with single-outlier rejection, and repeats are off below 16 Hz.
+- **Minor.**
+  - A missing deadline timer is now logged.
+  - A repeat now carries a 1×1 damage clip.
+
+The atomic-subclass check in the generic impl-device remains a layering note for upstream review. The review found the buffer references, the feedback attribution, the cancellation paths and the arithmetic sound, and found fixed-refresh and windowed paths unchanged. **[measured, compiler]** The revised series (Mutter commits ending `0d30b12` in that run) built in the same loop with `-Dwerror=true` and no warnings. It passed `kms-utils` and the three frame-clock tests 4/4, including the new `vrr-content-interval` case (private logs sha256 `e8b21146…`, 2026-11-29). The status below is for the pre-review series.
+
+## Status (2026-11-29, before review fixes)
+
+- **[measured, compiler]** The series built in the container loop `tools/build-ubuntu-mutter-loop.sh`, run by the fleet operator on a non-Raft build host.
+  - Repository commit `55b31f44`; image `ubuntu:stonking`, digest `ed2128ea…`.
+  - Both trees reconstructed and matched their pins.
+  - The build used `-Dwerror=true` and emitted no warnings.
+  - `kms-utils`, `frame-clock`, `frame-clock-passive` and `frame-clock-timeline` passed 4/4, including the five new `vrr-frame-repeat` and `vrr-repeat-deadline` cases.
+  - The unmodified tree passed the same 4/4 in a separate run.
+  - The logs are private (sha256 `b4facbb4…` for the H2 run, `bd4f3b5e…` for the baseline).
+- **Not established:**
+  - The KMS-thread state machine has not run: the vkms tests are not built in this configuration.
+  - No hardware run yet. In particular, it is unmeasured whether i915 treats a same-buffer atomic flip as a VRR frame push.
+  - Not reviewed adversarially, not packaged, not installed.
+  - It moves to `patches/ubuntu-mutter`, with `SHA256SUMS` and `sources.json` updated, only after the attended measurement shows even holds.

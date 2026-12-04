@@ -1,0 +1,83 @@
+From c9dd8aa692fdb83f1e6130d8a5d89343e7c7579f Mon Sep 17 00:00:00 2001
+From: claude-agent <claude-agent@users.noreply.invalid>
+Date: Sun, 29 Nov 2026 13:00:00 -0500
+Subject: [PATCH 6/6] debian: Add the nativehdr17+vrrrepeat8 changelog entry
+ and test symbols
+
+Give the VRR repeat test build its own version, above the installed
++nativehdr17 and below the next registry revision, so APT and dpkg can
+tell it from both. Declare the four test exports added by patches
+0001 and 0002 (meta_calculate_vrr_frame_repeat,
+meta_calculate_vrr_repeat_deadline, meta_estimate_vrr_content_interval,
+meta_should_post_vrr_repeat): the package builds with
+DPKG_GENSYMBOLS_CHECK_LEVEL 4, which fails on undeclared new symbols,
+as Ubuntu108 did. The meson loop does not run dpkg-gensymbols, so it
+cannot catch this.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ debian/changelog              | 21 +++++++++++++++++++++
+ debian/libmutter-51-0.symbols |  4 ++++
+ 2 files changed, 25 insertions(+)
+
+diff --git a/debian/changelog b/debian/changelog
+index 9938c27..896176f 100644
+--- a/debian/changelog
++++ b/debian/changelog
+@@ -1,3 +1,24 @@
++mutter (51.0-1ubuntu3+nativehdr17+vrrrepeat8) UNRELEASED; urgency=medium
++
++  * Work-in-progress test build for frame-rate matching (H2): the
++    ubuntu-mutter series at nativehdr17 (109 patches, tree acc1f840) plus
++    wip/mutter-vrr-repeat 0000-0005. 0000 keeps one framebuffer per gbm_bo
++    (swap chain and DMA-BUF scanout) instead of one per frame, and drops
++    a swap-chain framebuffer when its gbm_bo is destroyed. A 3 ms jitter
++    guard also treats 25 and 50 Hz as colliding. Under
++    variable refresh, present each
++    content update whose interval collides with the panel's own repeats
++    (23.976, 24, 25 and 50 Hz on a 48 Hz minimum) as n evenly spaced flips of the
++    same primary plane buffer, placed from hardware presentation times.
++    Atomic path only; fixed-refresh and windowed paths unchanged.
++  * Declare the four new kms-utils test exports so dpkg-gensymbols at check
++    level 4 accepts the build.
++  * Owner-attended hardware measurement only. Not a registry release; the
++    version sorts above +nativehdr17 and below the next series revision.
++    No cadence, colour, optical or Dolby Vision acceptance is claimed.
++
++ -- claude-agent <claude-agent@users.noreply.invalid>  Fri, 04 Dec 2026 01:30:00 +0000
++
+ mutter (51.0-1ubuntu3+nativehdr10) UNRELEASED; urgency=medium
+ 
+   * Apply Night Light in linear light on BT.2100 outputs while retaining SDR
+diff --git a/debian/libmutter-51-0.symbols b/debian/libmutter-51-0.symbols
+index d0370f8..e593b05 100644
+--- a/debian/libmutter-51-0.symbols
++++ b/debian/libmutter-51-0.symbols
+@@ -86,6 +86,8 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
+  meta_button_function_get_type@Base 43.0
+  meta_calculate_drm_mode_refresh_rate@Base 43.0
+  meta_calculate_drm_mode_vblank_duration_us@Base 43.0
++ meta_calculate_vrr_frame_repeat@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat8~
++ meta_calculate_vrr_repeat_deadline@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat8~
+  meta_close_dialog_focus@Base 43.0
+  meta_close_dialog_get_type@Base 43.0
+  meta_close_dialog_hide@Base 43.0
+@@ -278,6 +280,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
+  meta_edge_type_get_type@Base 43.0
+  meta_edid_info_free@Base 47.0
+  meta_edid_info_new_parse@Base 43.0
++ meta_estimate_vrr_content_interval@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat8~
+  meta_evdev_button_to_clutter@Base 45.1
+  meta_evdev_tool_button_to_clutter@Base 47.0
+  meta_exit@Base 43.0
+@@ -733,6 +736,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
+  meta_shaped_texture_paint_to_bitmap@Base 51~beta
+  meta_shaped_texture_set_create_mipmaps@Base 43.0
+  meta_shaped_texture_set_mask_texture@Base 43.0
++ meta_should_post_vrr_repeat@Base 51.0-1ubuntu3+nativehdr17+vrrrepeat8~
+  meta_side_get_type@Base 43.0
+  meta_size_change_get_type@Base 43.0
+  meta_sound_player_get_type@Base 43.0
+-- 
+2.54.0 (Apple Git-157)
+

@@ -1,0 +1,510 @@
+# Frame-rate matching on the ROG — implementation design (E-9B301F9CFD)
+
+**Status:** design of record, written 2026-11-27 by the coordinating session.
+**Applies to:** Ubuntu 26.10, Mutter 51 on Wayland, the ROG's internal panel (Samsung ATNA60DL01-0, 2560×1600, 240 Hz, VRR, driven by i915 on Meteor Lake).
+
+Every statement is marked by where it comes from:
+
+- **[repo]** recorded in `rog_hdr_dv` (file named).
+- **[source]** read in upstream source on the main branch (Mutter 51.1, GTK 4.25.2, mpv master, Linux master). The shipped Ubuntu packages may differ, so each one a decision depends on is listed in section 3 to confirm.
+- **[hypothesis]** a predicted cause. It is to be tested by measurement, not assumed, and not fixed until measured.
+- **[decision]** a design choice made here. Deviate only after telling the coordinating session why.
+
+## 1. What "matched" means here
+
+A source frame is matched when it is on the panel for its own duration, `1/fps`, every time. Two things can break that:
+
+- **Quantisation:** the display only changes at fixed instants, so frame durations round to a multiple of the refresh period.
+- **Scheduling:** the player or compositor delivers a frame late, early, or twice.
+
+This panel's fixed mode is already forgiving. At 240 Hz the refresh period is 4.17 ms:
+
+| Source rate | Refreshes per frame at 240 Hz | Result at a fixed 240 Hz |
+|---|---|---|
+| 24, 30, 60 | 10, 8, 4 exactly | Even |
+| 23.976, 29.97, 59.94 | 10.01, 8.008, 4.004 | Even, with one frame held 4.17 ms longer every 1001/240 s = 4.17 s (one extra refresh per 100, 125 and 250 frames); *corrected 2026-11-27* |
+| 25 | 9.6 | Uneven: durations alternate between 9 and 10 refreshes (37.5 and 41.7 ms) |
+| 50 | 4.8 | Uneven: 4 and 5 refreshes (16.7 and 20.8 ms) |
+
+So the work is not "make 24p watchable". It is: remove the periodic long frame for the NTSC rates, make 25 and 50 fps even, prove the players are not adding scheduling errors on top, and then solve the case where quantisation is severe, which is an external 60 Hz display (3:2 pulldown for 24 fps).
+
+**[decision]** Acceptance thresholds, used throughout:
+
+| Mode | Pass for a ten-minute run |
+|---|---|
+| Variable refresh active | Every presented interval within 1.0 ms of `1/fps`; no repeated or dropped source frame |
+| Fixed refresh | Every presented interval within one refresh period of `1/fps`; the sequence of durations is the best rounding of the ideal timeline (no error accumulates, no extra long or short frame beyond what the table above predicts); no repeated or dropped source frame |
+
+## 2. What is already known
+
+- **[repo]** `docs/I915_VRR_FASTSET.md`: without `patches/linux/0005`, Mutter's fullscreen `VRR_ENABLED=1` commit fails with `drmModeAtomicCommit: Invalid argument`, because i915 turns PSR off when VRR turns on, which changed the set-context latency and forced a modeset. With the patch the toggle is a fastset.
+- **[repo]** The November 2 pass: stock mpv, silent HDR 24 fps fixture, `VRR_ENABLED` went 0 → 1 → 0 around fullscreen with no flip errors. It did not measure cadence. `docs/STATUS.md` says capture timestamps followed the source rate and that this "is not panel-cadence acceptance".
+- **[repo]** `patches/ubuntu-mesa-wayland-hdr/0002` keeps Vulkan Wayland FIFO deadlines in the compositor's clock. Before it, a request could be about 4 s late; after it the median was 16.17 ms on a 60 Hz compositor. mpv's Vulkan path depends on this.
+- **[repo]** No project patch to Mutter, GTK, gtk4paintablesink, mpv or WebKitGTK changes frame clocks, commit timing or sync defaults. plurx Player's launcher (`clients/linux-player/plurx_player/mpv.py`) sets no `video-sync`, `interpolation` or `display-fps` option, so mpv runs with `video-sync=audio`.
+- **[repo]** The internal panel is on i915 only. The NVIDIA GPU does not drive it (`docs/HARDWARE.md`).
+
+## 3. Facts to confirm first (read-only)
+
+Record each in the status page before designing a fix around it.
+
+**Read on the ROG, November 27 (read-only):**
+
+| Item | Result | How |
+|---|---|---|
+| 1. VRR range | **48–240 Hz**. The maximum frame time is 20.83 ms. The EDID's only native timings are 2560×1600 at 240.000 Hz and 60.000 Hz (same 1125.28 MHz clock, vtotal 1776 / 7104) | i915 debugfs `eDP-2/vrr_range`; EDID range descriptor; DisplayID type VII decode |
+| 2. Variable mode selected | Yes: `2560x1600@240.000+vrr` is current, refresh-rate-mode `variable` | `DisplayConfig.GetCurrentState`; `monitors.xml` `<ratemode>variable</ratemode>` |
+| 3. Mutter 51.0-1ubuntu3+nativehdr17 globals | `wp_presentation` 2, `wp_fifo_manager_v1` 1, `wp_commit_timing_manager_v1` 1, `wp_color_manager_v1` 2 | Raw Wayland registry query on the session socket |
+| 4. mpv 0.42.0 | Binds `wp_fifo_manager_v1` and `wp_presentation`, not `wp_commit_timing`. Display fps comes from `wl_output` (240 Hz), and a zero feedback interval falls back to 1/240 s. There is **no** presentation-v3 refresh-kind or "display follows" handling in 0.42; the `vo.c` behaviour in section 5 is mpv master | Binary interface strings; 0.42.0 `video/out/wayland_common.c`, `video/out/vo.c` |
+| GTK 4, WebKitGTK, waylandsink | GTK 4 binds `wp_presentation` only; the other two name none of the three protocols | Binary interface strings |
+| 5. Surface and feedback per player | Not yet checked; needs running players | — |
+
+1. The panel's VRR range: the EDID range-limits descriptor, and i915's view of it in debugfs for the connector. In particular whether the minimum is at or below 24 Hz, between 24 and 48 Hz, or 48 Hz.
+2. Whether the owner's session has the variable-refresh mode selected for the panel (`monitors.xml` and `DisplayConfig`), since **[source]** Mutter exposes VRR as a twin "variable" mode of each KMS mode and only enables VRR when that mode is current.
+3. The installed Mutter's protocol versions: `wp_presentation` (main advertises 2), `wp_fifo_v1` and `wp_commit_timing_v1` (both present on main). Read them with `wayland-info`.
+4. The installed mpv 0.42 package: whether it binds `wp_fifo` and `wp_presentation`, which Vulkan present mode it selects, and whether it has the variable-refresh handling in `vo.c` described in section 5.
+5. Which Wayland surface each player commits video on (toplevel, or a subsurface) and whether it asks for presentation feedback on that surface.
+
+## 4. The measurement
+
+Nothing is fixed before this exists. It must work for every player without modifying the player.
+
+### 4.1 Per-frame presentation times
+
+**[decision]** Three sources, used together:
+
+| Layer | What it gives | How |
+|---|---|---|
+| Client protocol trace | For each video commit, the time the compositor says it reached the screen, and the feedback flags | Run the player with `WAYLAND_DEBUG=1`, parse `wl_surface.commit`, `wp_presentation.feedback` and `wp_presentation_feedback.presented`/`discarded` for the video surface. Works for mpv, GTK and WebKit's UI process. If a player does not request feedback on its video surface (section 3, item 5), say so and use the next two layers for it. |
+| Kernel flip trace | When the CRTC actually flipped | Tracepoints `i915:intel_crtc_flip_done`, `i915:intel_plane_update_arm` and `drm:drm_vblank_event`, filtered to the panel's pipe, recorded by a Python tracefs instance (`tools/cadence/presentation_cadence.py capture`) that never leaves a tracer enabled. Needs root, so it runs only in an owner-attended window. It validates that the compositor's reported times are real flips and shows compositor-initiated repeats. *Changed from bpftrace 2026-11-27.* |
+| Content identity | Which source frame each refresh showed | The i915 pipe CRC of every refresh, read by holding debugfs `crtc-N/crc/data` open with the default `auto` source. The file is read-only, so Secure Boot lockdown permits it. Fixtures cycle through 16 distinct full-frame patterns, and a calibration pass frame-steps once through the cycle recording each pattern's CRC. The per-refresh stream then decodes to a frame index modulo 16, which exposes skipped as well as repeated source frames. It is not a timing source. *Replaces the screencast strip, 2026-11-27.* |
+
+Conditions on the CRC, set by the coordinating session:
+
+- Before trusting it, show that a paused frame gives a constant CRC with the pointer hidden, and that HDR output does not make it vary (dithering or a compositor overlay would).
+- Enabling it while PSR is active forces one full modeset (`intel_crtc_crc_setup_workarounds`), and PSR stays off while it is open. It is opened once per attended window, and the CRC source is switched off again before the window ends.
+
+Player-internal counters are recorded alongside, never instead: mpv's `frame-drop-count`, `mistimed-frame-count`, `vo-delayed-frame-count`, `vsync-jitter` and `avsync` over IPC; GStreamer QoS messages for Showtime and GtkVideo.
+
+### 4.2 Fixtures
+
+Generated with FFmpeg into an owned directory on the external drive, never committed:
+
+- 23.976, 24, 25, 29.97, 30, 50, 59.94 and 60 fps, 1080p, at least eleven minutes. Source frame n shows pattern n mod 16 (a distinct flat level) with a vertical bar that moves with the same period, so the owner can also see judder. The pictures repeat exactly every 16 frames for CRC decoding.
+- MP4 with a track timescale that divides the frame period exactly, so source timestamps carry no rounding.
+- One Matroska fixture at 23.976 fps as a separate case. Real titles are often Matroska, whose 1 ms timestamps give ±0.5 ms rounding that players must cope with. It is judged against the threshold separately, and the result says so.
+- A silent variant and one with a 1 kHz tick each second for the sync check.
+- One HDR10 and one Dolby Vision Profile 8.1 variant at 23.976 fps, built from the project's existing chart, for the picture-unchanged check.
+- One file that changes from 23.976 to 59.94 fps mid-stream.
+- *Changed 2026-11-27:* no screencast frame-index strip.
+
+### 4.3 Tooling and output
+
+`tools/cadence/` in `rog_hdr_dv`:
+
+- `make_fixtures.py`: the FFmpeg recipes (Python, unit-tested).
+- `parse_wayland_debug.py`: surface selection and per-commit presented times.
+- `presentation_cadence.py`:
+  - `capture`: tracefs flip trace and optional CRC hold, never leaving a tracer enabled.
+  - `analyze`: interval histogram, maximum deviation, repeats and drops, periodicity, CRC calibration decoding, and the pass/fail of section 1. Output is one JSON receipt per run under `evidence/`, with no raw captures.
+  - `model`: the timing predictions of section 12.
+- `host_load.py`: samples CPU, memory and IO pressure (PSI avg10), the load average and available memory once a second during each run (`host-load.jsonl`). Runs may share the laptop with light CI jobs, so analysis checks whether timing error tracks host load instead of assuming an idle machine. *Added 2026-11-29.*
+
+Unit tests for the parser and the analyser use synthetic traces, including the exact patterns in the section 1 table, and run in the Python fast lane.
+
+### 4.4 Where runs happen
+
+- A private nested or headless Mutter cannot show VRR, so it is used only to develop the tooling.
+- Real runs are on the ROG's own session. They play fullscreen video on the owner's display and change no setting.
+  - The flip-trace runs may run unattended at a quiet time the fleet coordinator picks, with the session unlocked (owner, 2026-11-28). Quiet means no heavy-build or GPU-using CI job, not a fully idle machine, and each run records host load.
+  - The CRC pass forces a modeset blink, so it stays owner-attended.
+
+## 5. Predicted causes, to be tested in this order
+
+Each is a hypothesis with the measurement that confirms or kills it and the place a fix would go. Do not write the fix first.
+
+### H1. mpv times frames to a 240 Hz grid even when VRR is active
+
+- **[source]** mpv learns that a display is variable-rate from `wp_presentation` version 3 feedback flags. Mutter advertises version 2, so mpv's refresh kind stays unknown. **[source]** Mutter reports a refresh interval of 0 on a variable mode, and mpv then falls back to the output mode's nominal rate, 240 Hz. With `video-sync=audio` and presentation feedback, mpv aims each frame half a refresh before the nearest refresh of that nominal grid. A fallback in `vo.c` infers "the display follows" only when more than half of frames are shown at once.
+- **Prediction:** fullscreen with VRR on, intervals still show the fixed-240 pattern from section 1.
+- **Test:** 23.976 and 25 fps fixtures, VRR mode selected, mpv fullscreen; compare the interval histogram with the fixed-mode table.
+- **Fix location if confirmed** (*updated 2026-11-27*): both halves are needed.
+  - Mutter advertises `wp_presentation` version 3 and sets the variable-rate flag on feedback while the view's frame clock is in variable mode. This is a small, upstreamable change in `src/wayland/meta-wayland-presentation-time.c`, and it tells every client.
+  - The project's mpv 0.42 series backports mpv master's variable-refresh handling. 0.42 has none, so without it the Mutter half changes nothing for mpv.
+  - Do not fix it with an mpv option in plurx Player's launcher.
+
+### H2. The panel's own repeat collides with film frames in variable mode (*replaced 2026-11-27*)
+
+- **[repo, read]** With a 48–240 Hz range the panel's maximum frame time is 20.83 ms. When no flip arrives by then, the hardware scans the same picture out again. **[source]** Neither Mutter nor i915 adds repeats of its own. Mutter's 30 Hz constant only bounds flush updates the KMS thread raises, such as a cursor move. It does not re-present video.
+- **Prediction:** a 23.976 fps frame (41.71 ms) arrives just after the second forced refresh has started (2 × 20.83 = 41.67 ms) and must wait out that refresh's minimum frame time. Durations alternate near 37.6 and 45.8 ms. 24.000 fps sits on the edge and may race either way. 25 fps and faster are unaffected. Variable mode can therefore be *worse* than fixed 240 Hz for film until the compositor compensates.
+- **Test:** flip trace and CRC stream at 23.976, 24 and 25 fps, in both fixed and variable mode, compared directly.
+- **Fix location if confirmed:** Mutter's frame clock presents each content frame as n even flips. n is the smallest integer with `content_interval / n` at or below the panel's maximum frame time less a safety margin. The margin is derived from the measured spread of flip latency (commit to flip-done) in the baselines and stated with its derivation.
+  - That gives n = 3 for 23.976 and 24 (13.9 ms), n = 2 for 25, 29.97 and 30, and n = 1 for 50 and above, for any margin up to 0.8 ms.
+  - The content interval comes from `wp_commit_timing_v1` targets when a client supplies them. Otherwise it comes from the measured update period of the fullscreen surface, because mpv 0.42 and GTK do not use commit-timing.
+  - The maximum frame time comes from the EDID minimum Mutter already holds (`meta_output_info_get_min_refresh_rate`). The hard-coded constant is not used for this.
+- **Implementation design** (*added 2026-11-29*). It was read from the deployed source, `51.0-1ubuntu3` plus this repository's series (candidate tree `acc1f840`). Neither the Ubuntu patches nor this repository's series touch the frame clock or the KMS deadline code, so upstream 51.0 has the same logic.
+  - **[source]** The VRR deadline logic lives in the KMS thread, not the main-thread frame clock:
+    - `meta_kms_crtc_determine_deadline` (`meta-kms-crtc.c`) computes the deadline.
+    - The deadline timer in `meta-kms-impl-device.c` calls it.
+    - `meta_kms_crtc_set_vrr_presentation_time` keeps `last_presentation_us` and a four-sample ring of presentation intervals.
+  - **[source]** The maximum frame time already comes from the EDID minimum. `meta_output_kms` passes `meta_output_info_get_min_refresh_rate` to `meta_kms_crtc_set_min_refresh_rate`, and `MAXIMUM_REFRESH_INTERVAL_US` (1/30 s) caps it.
+  - **[source]** The only update the KMS thread raises by itself is a cursor-only update, the `kms_update == NULL` branch. That branch aims at `last vblank + maximum refresh interval`, the same 20.83 ms at which the panel repeats, so it cannot fix the collision.
+  - **Design.**
+    - Keep the content interval T separately from the presentation ring. That ring would otherwise include the repeats.
+    - After each content flip in variable mode with T above the maximum frame time less the margin, re-post the current primary-plane buffer as repeat flips at `last content presentation + k·T/n`, for k = 1 … n−1.
+    - A new content update cancels any pending repeat.
+    - T is the `wp_commit_timing_v1` target spacing when a client supplies one, and otherwise the measured content update period.
+    - The repeats are anchored to hardware presentation times, not to main-thread dispatch.
+    - The KMS thread posts them itself, so main-loop timing (one candidate for H7) cannot move them.
+  - **Preconditions before any code:**
+    - The window-1b discriminator runs, so that H7's source is known: compositor commit, client GPU fence or i915 evasion.
+    - A Linux compiler loop for Mutter (section 10 step 5 and `docs/DEVELOPMENT.md` section 3). Neither exists yet.
+
+### H3. Extra flips from the cursor or on-screen display
+
+- **Prediction:** pointer motion or mpv's on-screen controller causes additional flips in variable mode, changing refresh intervals while visible. Source-frame cadence stays right.
+- **Test:** flip trace with the pointer still, moving, and with the OSD shown.
+- **Fix location:** Mutter (how cursor updates are folded into a variable-mode frame). Record only, unless the owner sees it; the report did not verify Mutter's cursor behaviour.
+
+### H4. The GTK players add main-loop jitter
+
+- **[source]** `gtk4paintablesink` hands each frame to the GTK main context through a bounded channel and invalidates the paintable; the picture is committed on GTK's next frame-clock paint. GTK is driven by `wl_surface` frame callbacks, binds `wp_presentation` at version 1, and uses neither `wp_fifo` nor `wp_commit_timing`. The offload subsurface commits itself.
+- **Prediction:** in fixed mode, quantisation as in section 1 plus occasional one-refresh errors when the main loop is busy. In variable mode, jitter equal to main-loop latency.
+- **Test:** Showtime and the GtkVideo widget with each fixture; compare with mpv on the same fixture.
+- **Fix location if it fails the threshold:** the sink and GTK, by giving each video commit its target time through `wp_commit_timing_v1` so the compositor, not the main loop, decides the instant. That is a larger change; measure before proposing it.
+
+### H5. WebKitGTK video rides the page compositor
+
+- Not verified in any source. **Test first**, same fixtures in the patched WebKitGTK, both for the independent HDR video plane and for the in-page SDR composition (`docs/WEBKIT_NATIVE_HDR.md` describes when each is used).
+
+### H6. Decode or mapping cannot keep up
+
+- A Dolby Vision or 4K title that drops frames is not a cadence problem. Separate it: the frame-index strip shows skipped source frames, and the player counters show drops. Record it and hand it to the owning effort; do not tune sync around it.
+
+## 6. Design rules for any fix
+
+1. **Fix in the owning component.** Compositor facts (variable-rate flag, even repeats) go in Mutter. A player that ignores a correct signal is fixed in that player. No per-player launch options to paper over a compositor gap.
+2. **No colour-path changes.** Nothing here may alter targets, descriptions or mapping. Verify with the held-frame comparison (section 8).
+3. **Upstreamable shape.** New Mutter patches go in `patches/ubuntu-mutter` and the upstream-facing series, written so they can be submitted; the existing series is current on upstream main and must stay so.
+4. **No timers that guess.** A fix uses presentation feedback, commit-timing targets or measured update periods. It does not add a watchdog or a retry.
+5. **A Mutter install is a compositor replacement.** It happens only in a coordinated owner-attended window with the rollback packages staged, as the project's operations document requires.
+
+## 7. Windowed playback
+
+**[decision]** Windowed video keeps a fixed refresh. **[source]** Mutter enables VRR only when a fullscreen candidate covers the view exactly, with no effects and unobscured. Driving the whole desktop at one window's rate would make everything else on screen judder.
+
+- Behaviour to document: at 240 Hz the error is bounded by 4.17 ms and follows the table in section 1.
+- Requirement: the fixed-mode threshold of section 1 holds windowed for every player. A player that does worse than the best rounding has a scheduling fault to attribute.
+
+## 8. Lifecycle and regression checks
+
+| Case | Check |
+|---|---|
+| Enter and leave fullscreen | `VRR_ENABLED` 0 → 1 → 0, no page-flip errors in the journal, `monitors.xml` and `DisplayConfig` unchanged afterwards |
+| Pause, resume, seek | No stuck repeat cadence after resume; first frame after a seek is not counted against the threshold, the next 100 are |
+| Mid-stream rate change | Intervals follow the new rate within one second |
+| Player exit and `SIGKILL` | Display returns to its prior state; no VRR left enabled with no fullscreen window |
+| Picture unchanged | Paused Dolby Vision and HDR10 frame captured with the pixel sampler, VRR mode on and off: identical |
+| Audio sync | mpv `avsync` over a full-length title stays within ±20 ms; for GStreamer players, the tick fixture's audio and flash align within the same bound by the owner's observation. State the measured value. |
+| Suspend and resume during playback | Record the result; a failure here belongs with the open suspend/resume acceptance in `docs/STATUS.md` |
+
+## 9. External displays and the NVIDIA route
+
+This is where quantisation is severe: a 60 Hz television shows 24 fps as 3:2 pulldown.
+
+- **[repo, read 2026-11-27]** The internal panel offers only 240 Hz and 60 Hz timings, so it has no 120 Hz or 100 Hz mode. Mode switching is relevant only to external displays.
+- **First establish the hardware facts** (read-only): which connector each external port is wired to, which GPU drives it, and what modes and VRR capability a connected display reports. If no external display is available, record criterion 7 as waiting on named hardware and stop here.
+- **[decision]** Preference order for an external display:
+  1. Variable refresh, if the display and the driving GPU support it. Sections 5 and 6 then apply unchanged.
+  2. Otherwise a mode whose refresh is an integer multiple of the content rate (120 Hz for 24, 30 and 60 fps; 100 Hz for 25 and 50 fps; 23.976 or 24 Hz as a last resort).
+- **Mode switching design, if case 2 is needed.** No Wayland protocol lets a client change the mode, so this needs a small session service using Mutter's `org.gnome.Mutter.DisplayConfig`:
+  - It applies a **temporary** configuration (never persisted to `monitors.xml`) when a client that has asked for it goes fullscreen on that output, and restores the previous configuration when the request ends.
+  - A request is tied to the requesting client's D-Bus connection. When the name vanishes, including on a crash, the service restores. That is ownership of a resource, not a playback watchdog.
+  - The request carries the content rate; the service chooses the mode. Players ask through one small API (mpv through a script hook in the package, GStreamer players through the sink's negotiated frame rate).
+  - HDR and the colour target must be re-read after the switch, since a mode change can change both.
+  - Write this as its own section of the design and send it to the coordinating session before building it. It is only worth building if an external display is actually in use.
+
+## 10. Order of work
+
+1. Section 3 facts, read-only.
+2. Tooling and fixtures (section 4), with unit tests, developed against a private compositor.
+3. Attended window 1: baseline every player, fixed mode and variable mode, fullscreen and windowed, with the flip trace. Produce the receipts.
+4. Attribute: confirm or kill H1–H6 from the receipts. Report the attribution to the coordinating session before writing fixes.
+5. Fixes in the owning components, each with a regression test where the component has a test suite.
+6. Attended window 2: install, repeat the failed measurements and the lifecycle table.
+7. External display facts and, if hardware exists, section 9.
+8. `docs/FRAME_RATE_MATCHING.md` (this design, updated with results), `README.md` and `docs/STATUS.md`.
+9. Review by the coordinating session, fast lane once, merge.
+
+## 11. Report back
+
+- The section 3 facts.
+- The baseline receipts and the attribution for each hypothesis, before any fix.
+- Anything that contradicts a **[source]** statement in the shipped packages.
+
+## 12. Results (dated)
+
+Sections 1–11 above are the design of record, written by the coordinating
+session. Corrections it agreed are marked with their date. Results are added here.
+
+### Corrections adopted 2026-11-27
+
+The frame-rate session sent five points back to the coordinating session, which agreed to all of them. They are now part of sections 1–9:
+
+- **A.** The section 1 beat period.
+- **B.** The new H2 mechanism.
+- **C.** The even-repeat count rule.
+- **D.** The VRR minimum comes from the EDID.
+- **E.** The two-part H1 fix and the absence of a 120 Hz mode.
+
+The measurement changes (pipe CRC, Python tracefs, Python tooling, MP4 plus one Matroska case) are also adopted. The section 3 facts moved into section 3.
+
+### Timing model (prediction, not measurement)
+
+`tools/cadence/presentation_cadence.py model` simulates presentation under fixed
+refresh, or under VRR where the hardware repeats at the maximum frame time
+and a late flip waits out that repeat's minimum frame time. Its predictions,
+pending the baselines:
+
+| Source rate | Fixed 240 Hz | VRR 48–240, no repeats | VRR with 3 even repeats |
+|---|---|---|---|
+| 23.976 | 4.17 ms long hold every 4.17 s | alternating 37.6 / 45.8 ms | even |
+| 24 | even | even only with zero commit jitter; 0.2 ms breaks it | even |
+| 25 | 9/10-refresh alternation | even | even |
+| 29.97, 59.94 | long hold every 4.17 s | even | — |
+| 30, 60 | even | even | — |
+| 50 | 4/5-refresh alternation | even | — |
+
+With ±1 ms of uniform commit jitter, every rate fails the 1.0 ms
+variable-refresh threshold. Even cadence under VRR therefore also needs
+clients to target presentation times.
+
+### Measurement tooling (November 27; unit-tested, no player run yet)
+
+- **`tools/cadence/presentation_cadence.py`**
+  - `capture` (root, attended) records `intel_crtc_flip_done`, `intel_plane_update_arm`, `drm_vblank_event`, `drm_vblank_event_queued`, `drm_vblank_event_delivered` and `intel_pipe_crc` into a private tracefs instance with the mono clock. It removes the instance on exit or `SIGTERM`. `--crc-crtc N` holds the pipe CRC open for the run.
+  - Flip detection: a flip is a `flip_done` where emitted, else each `drm_vblank_event_delivered` with no earlier `drm_vblank_event_queued` of the same (file, crtc, seq), timed by the same-seq `drm_vblank_event` or the delivery timestamp (report `flip_source` "delivered"). `drm_vblank_event` alone is traced on every vblank interrupt and is not a completion. Old traces without delivered events fall back to arm-latched vblanks (`flip_source` "vblank-latched", unreliable under VRR).
+  - `calibrate` turns a frame-stepped CRC capture into the 16 pattern CRCs (plus the sync flash). It refuses a cycle that does not repeat, or two patterns with one CRC.
+  - `analyze --calibration` decodes every refresh to a pattern index and reports skipped source frames, earlier frames shown again and pictures outside the fixture (for example an OSD), alongside the timing verdict. Without a calibration it reports change-only identity.
+  - `model` gives the predictions above.
+  - A 3 s run on the ROG with the display off created and removed its instance. That shows only the capture lifecycle.
+- **`tools/cadence/parse_wayland_debug.py`** pairs `wp_presentation.feedback` requests with their surface, even when object ids are reused. It records `presented` time, refresh and flags or `discarded`, picks the video surface, and reports the same metrics.
+- **`tools/cadence/make_fixtures.py`** builds fixtures:
+  - Variants: `standard` (MP4, click and sync flash), `silent`, `matroska` (23.976 only, default 1 ms timestamps) and `rate-change` (23.976 then 59.94, timescale 120000).
+  - Source frame n is pattern n mod 16: a flat level and a bar moving with the same period.
+  - Encoding is intra-only at constant QP with adaptive quantisation off, because inter prediction made frame n and n+16 decode differently.
+  - The 16 pictures are rendered once and looped, because `geq` per pixel is slow.
+  - The rate-change file is two segment encodes joined by the concat demuxer, because joining in a filter graph rounded the 59.94 segment onto the 23.976 grid.
+  - On the ROG on November 27, `framemd5` of 4 s encodes of each variant read 16 distinct pictures plus the flash, all repeating exactly. Durations read back as 1001/24000 and 3600/90000. The 20 s rate-change file read 240 frames at 5005 then 599 at 2002 (per 120000). Matroska read back 41 ms, as expected.
+- **`tools/cadence/mpv_counters.py`** samples mpv's `avsync`, drop, mistimed and delayed-frame counters, `vsync-*`, fps and `playback-time`/`pause` over `--input-ipc-server` once per interval, matching replies by request id and ignoring events. `summarise` skips the first S seconds and paused samples, reports max and p99 of |avsync| and counter deltas, and passes or fails against design section 8's ±20 ms (AC-6). Unit-tested against a fake server only; not yet run on the laptop.
+- **`presentation_cadence.py lifecycle`** (AC-4): `snapshot` records `display_snapshot` plus the sha256 and size of `monitors.xml` (missing is recorded). `compare` fails on any change to `VRR_ENABLED` (from the CRTC properties), to a CRTC's `uapi` enable, active, mode name or timing in `i915_display_info` (the panel's 240 Hz and 60 Hz timings share the name) (`ACTIVE` and `MODE_ID` are atomic-only and not returned by the property query; an unreadable `i915_display_info` fails), to `monitors.xml`, or to a connector `vrr_range`, or on any non-empty journal line; it reports whether the free-text display blobs changed without failing on them. Unit-tested only; not yet run on the laptop.
+- **`tools/cadence/run-one.sh`** (extended, not yet run on the laptop) takes a `lifecycle snapshot` before the player and after it, compares them with the run's `journal-flip.txt` and saves `lifecycle.json`, printing the verdict on the summary line. With `MPV_IPC=1` it appends `--input-ipc-server` to the player argv and samples `mpv_counters.py` into `mpv-counters.jsonl`. `CAPTURE_ARGS` is passed to `capture` (for example `--crc-crtc 152`). With `EXPECT_VRR=1` it writes `validity.json`, invalid when `vrr_samples` never show `VRR_ENABLED=1` on CRTC 152.
+- **`tools/cadence/window-1b.sh`** (not yet run) is the flip-trace phase of the owner-attended window: two H3 runs at 24 fps (on-screen display; pointer moved by the owner), then plurx Player arguments, GtkVideo, Showtime and WebKitGTK at 23.976, 24, 25 and 30 fps, fullscreen and windowed, 45 s each. It refuses to start if any run label already exists, keeps batch 2's Showtime `toggle-fullscreen` call (retried until the window is on the bus), and snapshots the display at its start and end so the whole window is compared.
+- **`tools/cadence/window-crc.sh`** (not yet run) is the CRC phase, run last with the owner present because opening the CRC blinks the screen once. It frame-steps a paused fullscreen 24 fps fixture 20 times for `calibrate` (frame 0 carries the sync flash), records a 15 s paused sanity run (one distinct CRC expected), then 60 s CRC runs of plurx Player arguments fullscreen at all four rates and windowed at 23.976.
+- **`tools/cadence/make_webkit_page.py`** writes `fixtures/page-RATE.html`: a muted, autoplaying, looping video filling the viewport, whose playback-quality counts are written to `document.title` every second so the `WAYLAND_DEBUG` log shows them in `xdg_toplevel.set_title`.
+- **`tools/cadence/summarise_runs.py`** (extended) reports `playback_confirmed` (WebKit: total frames in the page titles increasing; other players: client commit rate within 10% of the source rate), and includes each run's `validity.json` and `lifecycle.json` verdicts.
+- **Tests:** `tests/test_presentation_cadence.py`, `tests/test_parse_wayland_debug.py`, `tests/test_generate_cadence_fixtures.py` (43 checks).
+
+### Baselines 2026-11-27, analysed 2026-11-28
+
+- **What ran.** Batch 1: mpv, fullscreen, 60 s. Batch 2: mpv diagnostics, plurx Player arguments, GtkVideo, Showtime and WebKitGTK at 23.976, 25 and 30 fps, fullscreen and windowed.
+  - HDR10 fixtures, with the panel in its variable mode, so fullscreen meant VRR on and windowed meant fixed 240 Hz.
+  - No CRC was captured. The sanitized receipt is [frame-rate-baseline-20261128.json](../evidence/frame-rate-baseline-20261128.json).
+- **Instrument fault.** [source, `drm_vblank.c`] `drm_vblank_event` is traced once per vblank interrupt, not per page-flip completion.
+  - Under VRR it can precede its arm, and some flips have none. Flip-level verdicts from these traces are therefore unreliable under VRR.
+  - `capture` now records `drm_vblank_event_delivered` and `drm_vblank_event_queued`. `analyze` labels each report's `flip_source`.
+  - Plane arms and client commits are unaffected.
+- **H1: not observed.** mpv 0.42 commits evenly at the source rate in every mode (interval sd 0.10–0.18 ms). There are no 240 Hz grid steps.
+- **H2: confirmed at the hardware level.** At 23.976 fps under VRR, a frame arriving 44 µs after a forced repeat began was held until that refresh's 4.17 ms minimum ended, giving a 45.84 ms interval. How often this happens is not yet measured.
+- **H7 (new): 1.7–2.7 ms (sd) of jitter between the client's commit and the primary-plane arm under VRR.**
+  - Every mpv frame is armed exactly once.
+  - At 30 fps, flips follow arms within 0.3 ms, so this jitter is the presented cadence: only 35% of intervals are within 1.0 ms.
+  - *Corrected 2026-11-29:* the arms are emitted from the i915 commit worker (kworker), after it waits for the client buffer's fence. The jitter is therefore not yet attributable to Mutter. It could equally be:
+    - the client's GPU render;
+    - i915 vblank evasion.
+  - The capture now records Mutter's atomic ioctls and `intel_pipe_update_*`, and window-1b adds mpv `wlshm` and `dmabuf-wayland` runs, which have no client GPU render. These separate the three. The fix location follows from that result.
+- **H4: confirmed.** GtkVideo and Showtime commit with 6–10 ms sd.
+- **H5: indicated, but the WebKit runs did not confirm playback.**
+- **H3: one run toggled VRR three times.**
+- **Fixed refresh, windowed mpv at 23.976.** About 20% of intervals are one refresh off, against one in 100 for the best rounding. It is not yet attributed between mpv and Mutter.
+
+### Discriminating flip pass 2026-11-30 (partial)
+
+- **What ran.** window-1b from commit `b777fbf8`, flip source `delivered`, unattended with the session unlocked and a pass-scoped idle inhibitor. The heavy and Android CI runners were stopped; general CI ran, and each run recorded its host load (CPU pressure `some` avg10 at most 12).
+  - It stopped after 11 runs, at 01:31 UTC, on its own 2 GiB memory limit, during `gtkvideo-fs-24000-1001`. That run is invalid.
+  - The ten completed runs are valid: VRR engaged, no page-flip errors, lifecycle unchanged. They are `h3-osd-fs-24`, the eight mpv `wlshm` and `dmabuf-wayland` discriminators at 23.976, 24, 25 and 30 fps, and `plurxargs-fs-24000-1001`.
+  - The pointer case was skipped (unattended). GtkVideo, Showtime, WebKit and all windowed cases are still to run, with a larger memory limit.
+- **[measured] H2 confirmed and dominant at 23.976 and 24 fps.** Presented holds, middle 80% of each run (about 900 frames):
+  - **23.976 and 24 fps, in every path** (mpv with Plurx Player's arguments, `dmabuf-wayland`, and `wlshm`, which has no client GPU render):
+    - about 38% of holds are 35.5–39.5 ms (≈37.6);
+    - about 38% are 43.5–47 ms (≈45.8);
+    - only 21–25% are within 2 ms of 41.7.
+  - **25 fps:** 82% within 39.5–43.5 ms and 18% at 35.5–39.5 ms (dmabuf).
+  - **30 fps:** 96% within 32.5–35.5 ms.
+- **[measured] H7 attributed to Mutter, at 0.5–1.1 ms sd (smaller than the batch-2 estimate).**
+  - Client `wl_surface.commit` intervals: sd 0.03–0.09 ms.
+  - Mutter's atomic-ioctl intervals (all from its `KMS thread`): sd 0.46–1.09 ms.
+  - Primary-plane arm intervals: sd 0.57–1.20 ms.
+  - Ioctl-to-arm latency: p95 1.5–1.85 ms, steady.
+  - i915 vblank-evasion wait: at most 16 µs. *Withdrawn 2026-12-02:* those `intel_pipe_update_*` events came only from the fixed-refresh seconds before and after playback. While VRR is on, PSR is off and i915 programs the planes through the DSB, which traces no pipe update, so the analyzer had matched every arm to a stale event. Evasion during playback is unmeasured.
+  - The jitter is therefore added between the client's commit and Mutter's KMS commit, where the ioctl intervals jitter. It is not the client GPU, because `wlshm`, with no client render, shows the same.
+  - The composited `wlshm` path jitters more (arm sd 0.8–1.2 ms) than `dmabuf-wayland` (0.57–0.69 ms).
+  - Batch 2's 1.7–2.7 ms arm sd was recorded with unknown CI load. It is superseded for magnitude, not for direction.
+- **Consequence.** H2 is the main error at film rates. The H2 series anchors its repeats to hardware presentation times, so H7 does not change it. H7 is a separate, smaller fix in Mutter's commit dispatch.
+- **Instrument note.** `flip_done` is never emitted on this kernel. `delivered` is the flip source.
+
+### December 2 — attended vrrrepeat1 window
+
+**Install.** The H2 series was installed as `+vrrrepeat1` with the owner present, then rolled back to nativehdr17. The owner reported the desktop normal both times. The lifecycle compares passed (mode, refresh, VRR, monitors.xml), and no compositor crash was found.
+
+**Measured.** Per-source-frame holds, fullscreen mpv dmabuf, before → after:
+
+| Rate | Held at 37.6/45.8 ms | Within 1 ms of the period |
+|---|---|---|
+| 24 fps | 73% → 12% | 23% → 43% |
+| 23.976 fps | 76% → 14% | 21% → 35% |
+| 25 fps | — | 92% → 49% |
+| 30 fps | — | 97% → 14% |
+
+**Corrected rule.** The repeat rule in section 5 (H2, correction C) was wrong for 25–30 fps. Repeats there create the collision that the content alone avoids. Repeats are needed only when content becomes due within one minimum refresh plus a margin after one of the panel's own repeats begins, or within the margin before one. On this panel that is 23.976 and 24 fps; every other rate gets one flip. Revision 2 of the series implements this. It was built and unit-tested on a fleet build host on 2026-12-03 (below) and is not yet installed.
+
+**CRC.** Per-refresh CRC is unavailable on this laptop. The tool's path used the CRTC object ID instead of the index, and, independently, Secure Boot lockdown denies the CRC node to root ("debugfs access is restricted"). Content identity needs another method.
+
+**Revision 2 built (2026-12-03 00:01 UTC).** The fleet controller built `2cc0700` on a fleet build host in the pinned Ubuntu image: 4003/4003 build steps, and the four Meson suites (kms-utils, frame-clock, frame-clock-passive, frame-clock-timeline) passed. It produced nine packages at `51.0-1ubuntu3+nativehdr17+vrrrepeat2`. The archive and every package checksum were verified independently. Nothing has been installed.
+
+**Where the 24 fps content-after-repeat delay is (analysis of the same traces).**
+
+- [measured] The kernel never waited for the preceding repeat. In 2,605 arms at 24 fps and 2,600 at 23.976 fps, no flip completed between Mutter's atomic ioctl and the arm. The dependency on the previous commit is not the delay.
+- [measured] Repeat commits are slow too. Repeats reuse a buffer whose fence signalled long before, yet their ioctl-to-arm time is also about 2.3 ms. Arms after a gap of 16 ms or more take 3.05 ms median, against 1.64 ms after shorter gaps. The baseline's single content arm per frame took 1.19 ms. A wait on the new frame's decode fence cannot explain this alone. The delay is in the start of i915's commit worker or in work inside the commit that grows with idle time.
+- [measured, source] Under VRR, i915 commits through the DSB. No `intel_pipe_update_*` events appear during playback, only in the fixed-refresh seconds around it, because PSR is off while VRR is on. The arm tracepoint then marks the DSB being written, not the hardware arm. The earlier evasion figure is withdrawn (section above).
+- Next capture: `capture` also records `dma_fence_signaled` and i915's commit work item being queued and started (`workqueue_*`, unfiltered and matched by the name `intel_atomic_commit_work`; a symbol filter resolved to xe's copy of that function on lab5 and recorded nothing). `analyze` reports `commit_work` (ioctl → queued → started → pipe update) and `arm_gate` (whether a fence signal or a flip completion released each arm). Together these separate worker scheduling, fence waits and in-commit work at the next attended window.
+
+### December 3 — stock captures before the vrrrepeat2 install
+
+- **What ran.** The owner approved the install, keeping it if it passed. Three stock captures (nativehdr17) ran with the `2dfd653` tools. The window then closed at the fleet controller's own logout cutoff before the owner saw the request. Nothing was installed.
+- **[measured] Stock commits are slow on this boot.** Median ioctl-to-arm at 24 fps is 2.90 ms (p95 4.92), against 1.19 ms on Nov 30 with the same packages. 23.976 fps: 2.60 ms. Windowed 24 fps: 3.49 ms. The display state is identical; the laptop was rebooted between the two (kernel `7.3.0-nativehdr3` now). The Dec 2 comparison of vrrrepeat1 against Nov 30 therefore crossed a boot, so its "slower after repeats" result is not attributable to the series.
+- **[measured] Not a fence wait.** The decoder's i915 fences signal before Mutter's ioctl; a fence signalled between ioctl and arm in 5 of about 915 commits.
+- **Instrument.** The workqueue filter resolved to xe's `intel_atomic_commit_work` and recorded nothing. The events are now unfiltered.
+
+
+### December 3 — vrrrepeat2 window, unattended
+
+**[measured]** At the owner's direction, the fleet controller ran this window without him at the laptop:
+
+1. A normal logout reached the verified greeter.
+2. vrrrepeat2 was installed.
+3. A one-shot GDM autologin signed him back in. The autologin was removed straight after, and the persistent configuration stayed byte-identical.
+4. An automated desktop lifecycle check passed.
+
+Three same-boot stock runs and nine vrrrepeat2 runs were captured. Holds are per source frame, from presentation feedback, with the first 6 s and the last 3 s skipped:
+
+| dmabuf, fullscreen | stock (same boot) | vrrrepeat2 |
+|---|---|---|
+| 24, within 1 ms / collision | 14.7% / 53.9% | 35.3% / 12.6% |
+| 23.976 | 12.2% / 54.1% | 34.5% / 12.3% |
+| 25 | (Nov 30: 91.9% / 1.1%) | 34.8% / 20.1% |
+| 30 | (Nov 30: 97.0% / 0.1%) | 37.5% / 5.4% |
+| windowed 24 | 0.1% / 19.3% | 0.3% / 22.8% |
+
+The criterion for 25 and 30 fps failed, so the build was rolled back. Stock was restored, the session locked, and the pin and autologin removed.
+
+**Cause for 25 fps:**
+- 25 fps still got three flips per content frame.
+- Patch 0004 used the CRTC's measured flip evasion as the collision margin.
+- With commits of about 3 ms on this boot, that margin of about 4 ms narrows the repeat-free band to about 8.2–16.8 ms after a panel repeat.
+- 25 Hz content arrives 19.2 ms after one, outside that band, so it gets repeats.
+- The flips are already committed that far ahead, so the evasion was counted twice.
+
+**Revision 3:** the margin is the vblank period plus a fixed 800 µs guard. Only 23.976 and 24 Hz collide on this panel.
+
+**30 fps:** there were no repeats, yet only 37.5% of holds were within 1 ms. There is no same-boot stock 30 fps run, and stock 24 on this boot is itself below its Nov 30 figure. The next window therefore records stock 25 and 30 before installing.
+
+### Coordinated windows for the vrrrepeat series (owner decision, 2026-12-03)
+
+The owner approved standing unattended installs of each vrrrepeat revision on this branch, in chat and recorded as effort ask A-27FE47F4. For this series, this approval defines a coordinated window. Its bounds:
+
+- Agents do the logout and sign-in: a normal logout at the verified greeter, and a one-shot autologin that is removed straight after.
+- Stock is measured on the same boot first, including 25 and 30 fps.
+- The keep criteria are fixed before each window.
+- Any failure triggers an automatic rollback, and the stock packages stay recoverable.
+- No logout happens while the owner is actively using the session.
+- The approval ends when the series merges or is dropped.
+
+### December 3–4 — framebuffer reuse and the 3 ms guard (vrrrepeat5 and 7, unattended)
+
+**A measured contributor on the degraded boots.** Scheduler stack traces of the KMS thread, captured with the 075cf91 tools, show where each atomic commit waits:
+
+- **[measured]** Each commit sleeps about 1.1 ms (median) in `guc_send_invalidate_tlb ← gen8_ggtt_insert_entries ← i915_dpt_pin_to_ggtt ← intel_plane_pin_fb`.
+- **[measured]** Mutter created a framebuffer once per commit: ADDFB2 and CLOSEFB counts equal the commit count.
+- On Meteor Lake each new framebuffer binds a new display page table into the GGTT, and that bind waits for a GuC TLB invalidation. The wait is longer while the GuC also serves media work.
+- Wake-to-run latency was about 3 µs, which rules out CPU contention.
+- **Not shown:** that this wait explains the gap between November 30 (92–97% within 1 ms at 25 and 30 fps) and the later boots. Stock Mutter creates a framebuffer per commit on every boot, November 30 included. With the wait removed, no rate rises above about 54%. That difference remains unexplained.
+
+**Fix (patch 0000):** keep one framebuffer per gbm_bo.
+- This covers both the onscreen's swap chain and DMA-BUF scanout.
+- A swap-chain framebuffer is dropped as soon as its gbm_bo is destroyed.
+
+**vrrrepeat5 (ddfb859), same-boot stock baseline.** All fixed criteria passed:
+- ADDFB2 ran once per capture.
+- The commit ioctl's median sleep fell from 1.1 ms to 0.04 ms.
+- The GuC stack is gone.
+
+**Two causes remained in v5:**
+- 25 fps met the panel's second forced repeat: 13.6% of holds were longer than 44.8 ms.
+- Presentation spread about ±2 ms (p99 +3 ms), while the client's commits were even to ±0.3 ms. The KMS commit waits for the composition to render, so render-time variance becomes presentation-time variance under VRR.
+
+**Revision 7 (e1f4ce4).** The collision guard is 3 ms, sized from that p99:
+- 25 Hz gets three flips and 50 Hz two.
+- Revision 6 (the gbm_bo lifetime fix alone) was built but not measured.
+
+Measured holds for dmabuf fullscreen (Dec 4; stock from the same boot):
+
+| Rate | Stock ≤1 ms / ≤2 ms | v7 ≤1 ms / ≤2 ms | Stock / v7 collision band | Stock / v7 held > period + 12% |
+|---|---|---|---|---|
+| 23.976 | 12.8 / 26.4 | 49.7 / 83.1 | 53.8 / 3.4 | 1.2 / 0.8 |
+| 24 | 16.7 / 26.6 | 47.2 / 78.4 | 55.0 / 5.7 | 0.3 / 0.2 |
+| 25 | 36.1 / 57.2 | 49.7 / 82.9 | 35.7 / 16.4 | 18.3 / 0.4 |
+| 30 | 42.4 / 74.0 | 54.4 / 85.8 | 4.4 / 1.5 | 2.1 / 0.6 |
+| 50 | 30.2 / 41.1 | 51.4 / 81.7 | – | 28.4 / 5.5 |
+| 59.94 | 44.9 / 73.2 | 43.0 / 72.2 | – | 13.0 / 13.5 |
+| 60 | 45.4 / 74.7 | 47.6 / 75.9 | – | 12.5 / 11.5 |
+| windowed 24 | 0.1 / 0.1 | 0.0 / 0.0 | 22.2 / 2.9 | 50.4 / 50.8 |
+
+- **Plurx (`plurxargs`), fullscreen:** within 1 ms was 27–33% at every rate. The collision band read 4.0–6.2% at film rates and 12.6% at 25 fps, against v5's 17.2%.
+- **Errors:** none. All 12 cases ran with no page-flip error and no lifecycle failure.
+- **Restore:** stock was restored and relocked afterwards.
+
+**Against the owner's four criteria, v7 passes:**
+- Film collision is at most 15%.
+- 25 and 30 fps are at least stock minus 5 points.
+- Windowed is no worse.
+- There were no errors.
+
+**The extra gate the coordinator added for this window was missed.** That gate was 25 fps collision ≤ 15%, and the result was 16.4%.
+
+- At a 40 ms period, the collision band (36.6–38.6 ms) holds ordinary early jitter from the ±2 ms compositor spread.
+- The panel-repeat signature at 25 fps is a hold of about 46 ms. Holds longer than period + 12% fell from 13.6% (v5) and 18.3% (stock) to 0.4%.
+- The miss is recorded as a miss, not redefined as a pass.
+- **[measured, post hoc]** In v7 the band is symmetric around the period: 16.1% at 36.6–38.6 ms against 15.8% in the mirror band at 41.4–43.4 ms. Stock (17.4% against 2.9%) and v5 (12.7% against 3.9%) were lopsided. Their holds stopped at 42 ms and jumped to 46 ms, where the panel's repeat cuts in. In v7, holds fill 42–44 ms.
+- This supports the jitter reading, but it is exploratory, not an acceptance result.
+- **Metric for later windows (pre-registered).** For non-film rates the repeat metric is "held > period + 12%", with a limit of ≤ 2%. Only a future window can grant the claim that 25 fps no longer collides; until then it remains an open evidence limit.
+
+**vrrrepeat8 smoke (Dec 4, unattended; held-out acceptance).** Revision 8 (`1cd6d16`) holds the review fixes; its cadence logic is unchanged. FFmpeg on the laptop had moved to `+rogdv4.3`, so stock was captured fresh on the same stack first. The four gates were fixed before the window. Holds were scored with the same 6 s / 3 s trim.
+
+| dmabuf, fullscreen | Stock ≤1 ms | v8 ≤1 ms | Stock / v8 collision band | Stock / v8 held > period + 12% |
+|---|---|---|---|---|
+| 24 | 12.6% | 49.1% | 52.2 / 4.0% | 0.9 / 0.8% |
+| 25 | 35.6% | 52.2% | 33.9 / 16.1% | 19.3 / 0.11% |
+
+- All four gates passed: within 1 ms at least stock minus 5 points at 24 and 25; collision at most 15% at 24; at most 2% held over period + 12% at 25; and no errors.
+- The 25 fps result is the pre-registered metric's first held-out test. It grants the claim that **25 fps content no longer collides with the panel's forced repeats** on this laptop. The v7 collision-band miss stays recorded as a miss.
+- The controller's own analysis of the same archive gives 49.84/52.30% within 1 ms and 0.20% held long at 25 fps. The small differences come from the trim.
+- Stock was restored and the seat relocked afterwards.
+
+**Evidence limits.**
+- Each rate was measured once per build, on one boot.
+- Nothing has exercised a monitor reconfiguration while a repeat buffer is held. The revision 8 fix (flush on discard) rests on a source trace of every onscreen dispose path. No ASan or valgrind run covers it: vkms is believed not to expose `vrr_capable`, which is unverified. A display blank and unblank during 24 fps playback is a candidate for a later window, if the owner approves it.
+
+**Not yet achieved.**
+- No rate reaches the November 30 single-run level of about 92–97% within 1 ms.
+- At 59.94 and 60 fps, 11.5–13.5% of frames are still held longer than period + 12%. The series leaves that unchanged from stock.
+- Plurx fullscreen is only 27–33% within 1 ms at every rate. The residual is the ±2 ms compositor render-latency spread. The next hypothesis: present at a fixed target latency after the client's commit, so that render variance does not reach the panel. Mutter 51 has wp_commit_timing and a target presentation time in its frame clock. Windowed playback is unchanged and is out of this series' scope.

@@ -1,0 +1,2546 @@
+{
+ "schema": "frame-rate-baseline-receipt-v1",
+ "effort": "E-9B301F9CFD",
+ "host": "lab5 (ROG internal panel, variable-refresh mode selected)",
+ "captured": "2026-11-27",
+ "analysed": "2026-11-28",
+ "caveat": "Flip-level fields come from drm_vblank_event pairing (flip_source vblank-latched), which is unreliable while VRR is active; plane-arm and client-commit fields are reliable. No CRC content identity: AC-1 'presented once' is not shown.",
+ "batch_1": {
+  "skip_s": 6.0,
+  "window_s": 48.0,
+  "runs": [
+   {
+    "label": "mpv-fs-24",
+    "rate": "24/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "738 frames off the median by more than 0.75 ms; 183 holds longer than 1.5 source periods",
+     "frames": 969,
+     "expected_frames": 1151.0,
+     "frame_deficit": 182.0,
+     "median_ms": 41.5124,
+     "min_ms": 4.1644,
+     "max_ms": 87.5017,
+     "stdev_ms": 16.8341,
+     "off_median": 738,
+     "long_holds": 183,
+     "irregular_every_s": 0.046,
+     "refresh_histogram": {
+      "1": 1,
+      "2": 1,
+      "3": 582,
+      "4": 201,
+      "5": 1,
+      "7": 182,
+      "8": 1
+     },
+     "cursor_only_flips": 0
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 38.887 ms differs from the 41.667 ms source period; 1541 frames off the median by more than 0.75 ms",
+     "frames": 1727,
+     "expected_frames": 1151.1,
+     "frame_deficit": -575.9,
+     "median_ms": 38.887,
+     "min_ms": 0.0,
+     "max_ms": 52.098,
+     "stdev_ms": 19.8637,
+     "off_median": 1541,
+     "long_holds": 0,
+     "irregular_every_s": 0.04,
+     "discarded": 1,
+     "flags": {
+      "vsync": 1728,
+      "hw_clock": 1728,
+      "hw_completion": 1728
+     },
+     "refresh_ns": {
+      "4166661": 1728
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1,
+      0
+     ],
+     "fraction_on": 0.916
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "mpv-fs-24",
+     "seconds": 60,
+     "player_rc": 0,
+     "argv": "mpv --fs --length=60 --no-terminal fixtures/hdr10-standard/cadence-hdr10-24-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "mpv-fs-24000-1001",
+    "rate": "24000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "743 frames off the median by more than 0.75 ms; 218 holds longer than 1.5 source periods",
+     "frames": 933,
+     "expected_frames": 1150.0,
+     "frame_deficit": 217.0,
+     "median_ms": 41.6117,
+     "min_ms": 4.1659,
+     "max_ms": 87.5026,
+     "stdev_ms": 18.1819,
+     "off_median": 743,
+     "long_holds": 218,
+     "irregular_every_s": 0.046,
+     "refresh_histogram": {
+      "1": 1,
+      "3": 518,
+      "4": 196,
+      "7": 218
+     },
+     "cursor_only_flips": 0
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 38.859 ms differs from the 41.708 ms source period; 1534 frames off the median by more than 0.75 ms",
+     "frames": 1725,
+     "expected_frames": 1150.0,
+     "frame_deficit": -575.0,
+     "median_ms": 38.859,
+     "min_ms": 0.0,
+     "max_ms": 47.908,
+     "stdev_ms": 19.8734,
+     "off_median": 1534,
+     "long_holds": 0,
+     "irregular_every_s": 0.04,
+     "discarded": 1,
+     "flags": {
+      "vsync": 1726,
+      "hw_clock": 1726,
+      "hw_completion": 1726
+     },
+     "refresh_ns": {
+      "4166661": 1726
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1,
+      0
+     ],
+     "fraction_on": 0.916
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "mpv-fs-24000-1001",
+     "seconds": 60,
+     "player_rc": 0,
+     "argv": "mpv --fs --length=60 --no-terminal fixtures/hdr10-standard/cadence-hdr10-24000-1001-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "mpv-fs-25",
+    "rate": "25/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "730 frames off the median by more than 0.75 ms; 136 holds longer than 1.5 source periods",
+     "frames": 1064,
+     "expected_frames": 1199.1,
+     "frame_deficit": 135.1,
+     "median_ms": 40.1323,
+     "min_ms": 10.2789,
+     "max_ms": 92.1673,
+     "stdev_ms": 14.338,
+     "off_median": 730,
+     "long_holds": 136,
+     "irregular_every_s": 0.042,
+     "refresh_histogram": {
+      "2": 4,
+      "3": 854,
+      "4": 69,
+      "5": 1,
+      "7": 136
+     },
+     "cursor_only_flips": 0
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 38.092 ms differs from the 40.000 ms source period; 1643 frames off the median by more than 0.75 ms",
+     "frames": 1799,
+     "expected_frames": 1199.0,
+     "frame_deficit": -600.0,
+     "median_ms": 38.092,
+     "min_ms": 0.0,
+     "max_ms": 53.968,
+     "stdev_ms": 19.0943,
+     "off_median": 1643,
+     "long_holds": 0,
+     "irregular_every_s": 0.039,
+     "discarded": 1,
+     "flags": {
+      "vsync": 1800,
+      "hw_clock": 1800,
+      "hw_completion": 1800
+     },
+     "refresh_ns": {
+      "4166661": 1800
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1,
+      0
+     ],
+     "fraction_on": 0.916
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "mpv-fs-25",
+     "seconds": 60,
+     "player_rc": 0,
+     "argv": "mpv --fs --length=60 --no-terminal fixtures/hdr10-standard/cadence-hdr10-25-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "mpv-fs-30",
+    "rate": "30/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "980 frames off the median by more than 0.75 ms",
+     "frames": 1439,
+     "expected_frames": 1438.9,
+     "frame_deficit": -0.1,
+     "median_ms": 33.2776,
+     "min_ms": 27.5891,
+     "max_ms": 39.855,
+     "stdev_ms": 1.8476,
+     "off_median": 980,
+     "long_holds": 0,
+     "irregular_every_s": 0.035,
+     "refresh_histogram": {
+      "2": 1,
+      "3": 1438
+     },
+     "cursor_only_flips": 0
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 32.112 ms differs from the 33.333 ms source period; 1788 frames off the median by more than 0.75 ms",
+     "frames": 2159,
+     "expected_frames": 1439.0,
+     "frame_deficit": -720.0,
+     "median_ms": 32.112,
+     "min_ms": 0.0,
+     "max_ms": 39.855,
+     "stdev_ms": 15.7887,
+     "off_median": 1788,
+     "long_holds": 0,
+     "irregular_every_s": 0.033,
+     "discarded": 1,
+     "flags": {
+      "vsync": 2160,
+      "hw_clock": 2160,
+      "hw_completion": 2160
+     },
+     "refresh_ns": {
+      "4166661": 2160
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1,
+      0
+     ],
+     "fraction_on": 0.924
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "mpv-fs-30",
+     "seconds": 60,
+     "player_rc": 0,
+     "argv": "mpv --fs --length=60 --no-terminal fixtures/hdr10-standard/cadence-hdr10-30-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "mpv-fs-30000-1001",
+    "rate": "30000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "945 frames off the median by more than 0.75 ms; 1 holds longer than 1.5 source periods",
+     "frames": 1436,
+     "expected_frames": 1436.9,
+     "frame_deficit": 0.9,
+     "median_ms": 33.3811,
+     "min_ms": 26.4032,
+     "max_ms": 66.6688,
+     "stdev_ms": 1.9727,
+     "off_median": 945,
+     "long_holds": 1,
+     "irregular_every_s": 0.035,
+     "refresh_histogram": {
+      "2": 2,
+      "3": 1432,
+      "4": 1,
+      "6": 1
+     },
+     "cursor_only_flips": 0
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 32.151 ms differs from the 33.367 ms source period; 1800 frames off the median by more than 0.75 ms",
+     "frames": 2156,
+     "expected_frames": 1437.1,
+     "frame_deficit": -718.9,
+     "median_ms": 32.151,
+     "min_ms": 0.0,
+     "max_ms": 45.834,
+     "stdev_ms": 15.8009,
+     "off_median": 1800,
+     "long_holds": 0,
+     "irregular_every_s": 0.033,
+     "discarded": 1,
+     "flags": {
+      "vsync": 2157,
+      "hw_clock": 2157,
+      "hw_completion": 2157
+     },
+     "refresh_ns": {
+      "4166661": 2157
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1,
+      0
+     ],
+     "fraction_on": 0.908
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "mpv-fs-30000-1001",
+     "seconds": 60,
+     "player_rc": 0,
+     "argv": "mpv --fs --length=60 --no-terminal fixtures/hdr10-standard/cadence-hdr10-30000-1001-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "mpv-win-24",
+    "rate": "24/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "1117 frames off the median by more than 0.75 ms",
+     "frames": 1161,
+     "expected_frames": 1149.8,
+     "frame_deficit": -11.2,
+     "median_ms": 41.6676,
+     "min_ms": 4.1656,
+     "max_ms": 55.5425,
+     "stdev_ms": 7.5576,
+     "off_median": 1117,
+     "long_holds": 0,
+     "irregular_every_s": 0.044,
+     "refresh_histogram": {
+      "1": 4,
+      "2": 1,
+      "3": 1,
+      "4": 3,
+      "5": 4,
+      "6": 5,
+      "7": 4,
+      "8": 347,
+      "9": 178,
+      "10": 99,
+      "11": 309,
+      "12": 196,
+      "13": 2,
+      "3408283845": 7,
+      "3408283846": 1
+     },
+     "cursor_only_flips": 0
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 33.335 ms differs from the 41.667 ms source period; 1395 frames off the median by more than 0.75 ms",
+     "frames": 1728,
+     "expected_frames": 1151.6,
+     "frame_deficit": -576.4,
+     "median_ms": 33.335,
+     "min_ms": 0.0,
+     "max_ms": 54.335,
+     "stdev_ms": 20.4363,
+     "off_median": 1395,
+     "long_holds": 0,
+     "irregular_every_s": 0.038,
+     "discarded": 2,
+     "flags": {
+      "vsync": 1729,
+      "hw_clock": 1729,
+      "hw_completion": 1729
+     },
+     "refresh_ns": {
+      "4166661": 1729
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "mpv-win-24",
+     "seconds": 60,
+     "player_rc": 0,
+     "argv": "mpv --geometry=1280x720 --length=60 --no-terminal fixtures/hdr10-standard/cadence-hdr10-24-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "mpv-win-24000-1001",
+    "rate": "24000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "1110 frames off the median by more than 0.75 ms",
+     "frames": 1163,
+     "expected_frames": 1150.0,
+     "frame_deficit": -13.0,
+     "median_ms": 41.6684,
+     "min_ms": 4.1667,
+     "max_ms": 51.5361,
+     "stdev_ms": 7.5842,
+     "off_median": 1110,
+     "long_holds": 0,
+     "irregular_every_s": 0.045,
+     "refresh_histogram": {
+      "1": 6,
+      "2": 1,
+      "3": 1,
+      "4": 5,
+      "5": 3,
+      "6": 3,
+      "7": 8,
+      "8": 320,
+      "9": 192,
+      "10": 97,
+      "11": 338,
+      "12": 183,
+      "3408283845": 6
+     },
+     "cursor_only_flips": 0
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 33.335 ms differs from the 41.708 ms source period; 1416 frames off the median by more than 0.75 ms",
+     "frames": 1724,
+     "expected_frames": 1149.1,
+     "frame_deficit": -574.9,
+     "median_ms": 33.335,
+     "min_ms": 0.0,
+     "max_ms": 52.925,
+     "stdev_ms": 20.4214,
+     "off_median": 1416,
+     "long_holds": 0,
+     "irregular_every_s": 0.038,
+     "discarded": 2,
+     "flags": {
+      "vsync": 1725,
+      "hw_clock": 1725,
+      "hw_completion": 1725
+     },
+     "refresh_ns": {
+      "4166661": 1725
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "mpv-win-24000-1001",
+     "seconds": 60,
+     "player_rc": 0,
+     "argv": "mpv --geometry=1280x720 --length=60 --no-terminal fixtures/hdr10-standard/cadence-hdr10-24000-1001-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "mpv-win-25",
+    "rate": "25/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 33.335 ms differs from the 40.000 ms source period; 966 frames off the median by more than 0.75 ms",
+     "frames": 1341,
+     "expected_frames": 1199.0,
+     "frame_deficit": -142.0,
+     "median_ms": 33.3349,
+     "min_ms": 4.1646,
+     "max_ms": 51.4552,
+     "stdev_ms": 12.7855,
+     "off_median": 966,
+     "long_holds": 0,
+     "irregular_every_s": 0.047,
+     "refresh_histogram": {
+      "1": 94,
+      "2": 20,
+      "3": 22,
+      "4": 15,
+      "5": 25,
+      "6": 14,
+      "7": 140,
+      "8": 375,
+      "9": 70,
+      "10": 50,
+      "11": 431,
+      "12": 69,
+      "3408283845": 16
+     },
+     "cursor_only_flips": 0
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 33.333 ms differs from the 40.000 ms source period; 1362 frames off the median by more than 0.75 ms",
+     "frames": 1799,
+     "expected_frames": 1199.0,
+     "frame_deficit": -600.0,
+     "median_ms": 33.333,
+     "min_ms": 0.0,
+     "max_ms": 58.335,
+     "stdev_ms": 19.7645,
+     "off_median": 1362,
+     "long_holds": 0,
+     "irregular_every_s": 0.033,
+     "discarded": 2,
+     "flags": {
+      "vsync": 1800,
+      "hw_clock": 1800,
+      "hw_completion": 1800
+     },
+     "refresh_ns": {
+      "4166661": 1800
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "mpv-win-25",
+     "seconds": 60,
+     "player_rc": 0,
+     "argv": "mpv --geometry=1280x720 --length=60 --no-terminal fixtures/hdr10-standard/cadence-hdr10-25-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "mpv-win-30",
+    "rate": "30/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "407 frames off the median by more than 0.75 ms; 1 holds longer than 1.5 source periods",
+     "frames": 1453,
+     "expected_frames": 1439.0,
+     "frame_deficit": -14.0,
+     "median_ms": 33.3335,
+     "min_ms": 4.1667,
+     "max_ms": 59.6288,
+     "stdev_ms": 3.7061,
+     "off_median": 407,
+     "long_holds": 1,
+     "irregular_every_s": 0.062,
+     "refresh_histogram": {
+      "1": 4,
+      "2": 4,
+      "3": 2,
+      "4": 10,
+      "5": 9,
+      "6": 5,
+      "7": 187,
+      "8": 1046,
+      "9": 175,
+      "10": 2,
+      "11": 8,
+      "14": 1
+     },
+     "cursor_only_flips": 0
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "1116 frames off the median by more than 0.75 ms; 1 holds longer than 1.5 source periods",
+     "frames": 2160,
+     "expected_frames": 1439.9,
+     "frame_deficit": -720.1,
+     "median_ms": 33.332,
+     "min_ms": 0.0,
+     "max_ms": 63.794,
+     "stdev_ms": 15.8872,
+     "off_median": 1116,
+     "long_holds": 1,
+     "irregular_every_s": 0.038,
+     "discarded": 2,
+     "flags": {
+      "vsync": 2161,
+      "hw_clock": 2161,
+      "hw_completion": 2161
+     },
+     "refresh_ns": {
+      "4166661": 2161
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "mpv-win-30",
+     "seconds": 60,
+     "player_rc": 0,
+     "argv": "mpv --geometry=1280x720 --length=60 --no-terminal fixtures/hdr10-standard/cadence-hdr10-30-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "mpv-win-30000-1001",
+    "rate": "30000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "313 frames off the median by more than 0.75 ms",
+     "frames": 1454,
+     "expected_frames": 1437.1,
+     "frame_deficit": -16.9,
+     "median_ms": 33.3335,
+     "min_ms": 4.1653,
+     "max_ms": 47.0989,
+     "stdev_ms": 3.466,
+     "off_median": 313,
+     "long_holds": 0,
+     "irregular_every_s": 0.062,
+     "refresh_histogram": {
+      "1": 4,
+      "2": 7,
+      "3": 2,
+      "4": 6,
+      "5": 8,
+      "6": 5,
+      "7": 139,
+      "8": 1141,
+      "9": 137,
+      "11": 5
+     },
+     "cursor_only_flips": 0
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "978 frames off the median by more than 0.75 ms",
+     "frames": 2157,
+     "expected_frames": 1438.0,
+     "frame_deficit": -719.0,
+     "median_ms": 33.333,
+     "min_ms": 0.0,
+     "max_ms": 47.099,
+     "stdev_ms": 15.8235,
+     "off_median": 978,
+     "long_holds": 0,
+     "irregular_every_s": 0.067,
+     "discarded": 2,
+     "flags": {
+      "vsync": 2158,
+      "hw_clock": 2158,
+      "hw_completion": 2158
+     },
+     "refresh_ns": {
+      "4166661": 2158
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "mpv-win-30000-1001",
+     "seconds": 60,
+     "player_rc": 0,
+     "argv": "mpv --geometry=1280x720 --length=60 --no-terminal fixtures/hdr10-standard/cadence-hdr10-30000-1001-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "selftest-1",
+    "rate": "1/1",
+    "flips": {
+     "verdict": "incomplete",
+     "reason": "fewer than three presentations in the window",
+     "frames": 0,
+     "cursor_only_flips": 0
+    },
+    "vrr": {
+     "sequence": [],
+     "fraction_on": null
+    },
+    "page_flip_errors": null,
+    "run": {}
+   }
+  ]
+ },
+ "batch_2": {
+  "skip_s": 6.0,
+  "window_s": 30.0,
+  "runs": [
+   {
+    "label": "diag-mpvgl-fs-24",
+    "rate": "24/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "454 frames off the median by more than 0.75 ms; 78 holds longer than 1.5 source periods",
+     "frames": 562,
+     "expected_frames": 666.7,
+     "frame_deficit": 104.7,
+     "median_ms": 41.2362,
+     "min_ms": 4.1654,
+     "max_ms": 600.2187,
+     "stdev_ms": 48.5878,
+     "off_median": 454,
+     "long_holds": 78,
+     "irregular_every_s": 0.046,
+     "refresh_histogram": {
+      "1": 5,
+      "2": 22,
+      "3": 368,
+      "4": 88,
+      "6": 1,
+      "7": 70,
+      "8": 1,
+      "29": 1,
+      "31": 1,
+      "68": 1,
+      "111": 1,
+      "141": 1,
+      "142": 1,
+      "143": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 41.705,
+      "stdev": 2.6651,
+      "min": 7.173,
+      "max": 47.429
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 40.875 ms differs from the 41.667 ms source period; 465 frames off the median by more than 0.75 ms",
+     "frames": 578,
+     "expected_frames": 578.1,
+     "frame_deficit": 0.1,
+     "median_ms": 40.8755,
+     "min_ms": 32.622,
+     "max_ms": 47.435,
+     "stdev_ms": 3.751,
+     "off_median": 465,
+     "long_holds": 0,
+     "irregular_every_s": 0.046,
+     "discarded": 0,
+     "flags": {
+      "vsync": 579,
+      "hw_clock": 579,
+      "hw_completion": 579
+     },
+     "refresh_ns": {
+      "4166661": 579
+     },
+     "buffer_commit_interval_ms": {
+      "median": 41.667,
+      "stdev": 0.1272,
+      "min": 40.95,
+      "max": 42.4
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1,
+      0
+     ],
+     "fraction_on": 0.819
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "diag-mpvgl-fs-24",
+     "seconds": 30,
+     "player_rc": 0,
+     "argv": "mpv --fs --gpu-api=opengl --length=30 --no-terminal FIXTURES/hdr10-standard/cadence-hdr10-24-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "diag-mpvgl-win-24",
+    "rate": "24/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 37.502 ms differs from the 41.667 ms source period; 623 frames off the median by more than 0.75 ms; 7 holds longer than 1.5 source periods",
+     "frames": 683,
+     "expected_frames": 709.3,
+     "frame_deficit": 26.3,
+     "median_ms": 37.5015,
+     "min_ms": 4.1648,
+     "max_ms": 600.9561,
+     "stdev_ms": 46.6817,
+     "off_median": 623,
+     "long_holds": 7,
+     "irregular_every_s": 0.045,
+     "refresh_histogram": {
+      "1": 21,
+      "2": 19,
+      "3": 8,
+      "4": 1,
+      "5": 3,
+      "6": 1,
+      "7": 8,
+      "8": 230,
+      "9": 63,
+      "10": 26,
+      "11": 110,
+      "12": 179,
+      "14": 1,
+      "27": 1,
+      "71": 1,
+      "78": 1,
+      "143": 2,
+      "144": 2,
+      "3408283845": 5,
+      "3408283846": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 38.498,
+      "stdev": 7.1398,
+      "min": 4.565,
+      "max": 59.465
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 47.093 ms differs from the 41.667 ms source period; 469 frames off the median by more than 0.75 ms; 3 holds longer than 1.5 source periods",
+     "frames": 574,
+     "expected_frames": 577.0,
+     "frame_deficit": 3.0,
+     "median_ms": 47.093,
+     "min_ms": 29.165,
+     "max_ms": 76.938,
+     "stdev_ms": 7.5245,
+     "off_median": 469,
+     "long_holds": 3,
+     "irregular_every_s": 0.049,
+     "discarded": 0,
+     "flags": {
+      "vsync": 575,
+      "hw_clock": 575,
+      "hw_completion": 575
+     },
+     "refresh_ns": {
+      "4166661": 575
+     },
+     "buffer_commit_interval_ms": {
+      "median": 41.668,
+      "stdev": 0.1084,
+      "min": 41.125,
+      "max": 42.247
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "diag-mpvgl-win-24",
+     "seconds": 30,
+     "player_rc": 0,
+     "argv": "mpv --geometry=1280x720 --gpu-api=opengl --length=30 --no-terminal FIXTURES/hdr10-standard/cadence-hdr10-24-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "diag-mpvmailbox-fs-24",
+    "rate": "24/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "445 frames off the median by more than 0.75 ms; 112 holds longer than 1.5 source periods",
+     "frames": 577,
+     "expected_frames": 694.6,
+     "frame_deficit": 117.6,
+     "median_ms": 41.4044,
+     "min_ms": 4.1661,
+     "max_ms": 976.1675,
+     "stdev_ms": 43.9925,
+     "off_median": 445,
+     "long_holds": 112,
+     "irregular_every_s": 0.046,
+     "refresh_histogram": {
+      "1": 4,
+      "2": 8,
+      "3": 345,
+      "4": 107,
+      "5": 1,
+      "7": 110,
+      "50": 1,
+      "68": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 41.614,
+      "stdev": 2.0328,
+      "min": 33.858,
+      "max": 49.037
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 83.984 ms differs from the 41.667 ms source period; 232 frames off the median by more than 0.75 ms; 289 holds longer than 1.5 source periods",
+     "frames": 289,
+     "expected_frames": 578.1,
+     "frame_deficit": 289.1,
+     "median_ms": 83.984,
+     "min_ms": 74.902,
+     "max_ms": 91.667,
+     "stdev_ms": 3.0361,
+     "off_median": 232,
+     "long_holds": 289,
+     "irregular_every_s": 0.085,
+     "discarded": 0,
+     "flags": {
+      "vsync": 290,
+      "hw_clock": 290,
+      "hw_completion": 290
+     },
+     "refresh_ns": {
+      "4166661": 290
+     },
+     "buffer_commit_interval_ms": {
+      "median": 41.668,
+      "stdev": 0.1345,
+      "min": 41.066,
+      "max": 42.215
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1,
+      0
+     ],
+     "fraction_on": 0.861
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "diag-mpvmailbox-fs-24",
+     "seconds": 30,
+     "player_rc": 0,
+     "argv": "mpv --fs --vulkan-swap-mode=mailbox --length=30 --no-terminal FIXTURES/hdr10-standard/cadence-hdr10-24-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "diag-mpvmailbox-win-24",
+    "rate": "24/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "665 frames off the median by more than 0.75 ms; 6 holds longer than 1.5 source periods",
+     "frames": 694,
+     "expected_frames": 705.8,
+     "frame_deficit": 11.8,
+     "median_ms": 41.6665,
+     "min_ms": 4.1648,
+     "max_ms": 600.7299,
+     "stdev_ms": 39.9528,
+     "off_median": 665,
+     "long_holds": 6,
+     "irregular_every_s": 0.038,
+     "refresh_histogram": {
+      "1": 25,
+      "2": 21,
+      "3": 4,
+      "5": 2,
+      "7": 3,
+      "8": 184,
+      "9": 105,
+      "10": 59,
+      "11": 186,
+      "12": 98,
+      "13": 1,
+      "57": 1,
+      "70": 1,
+      "87": 1,
+      "115": 1,
+      "143": 1,
+      "144": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 39.129,
+      "stdev": 7.1711,
+      "min": 3.576,
+      "max": 53.292
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 83.318 ms differs from the 41.667 ms source period; 245 frames off the median by more than 0.75 ms; 287 holds longer than 1.5 source periods",
+     "frames": 287,
+     "expected_frames": 573.8,
+     "frame_deficit": 286.8,
+     "median_ms": 83.318,
+     "min_ms": 75.0,
+     "max_ms": 90.969,
+     "stdev_ms": 2.4727,
+     "off_median": 245,
+     "long_holds": 287,
+     "irregular_every_s": 0.085,
+     "discarded": 0,
+     "flags": {
+      "vsync": 288,
+      "hw_clock": 288,
+      "hw_completion": 288
+     },
+     "refresh_ns": {
+      "4166661": 288
+     },
+     "buffer_commit_interval_ms": {
+      "median": 41.665,
+      "stdev": 0.1659,
+      "min": 40.968,
+      "max": 42.374
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "diag-mpvmailbox-win-24",
+     "seconds": 30,
+     "player_rc": 0,
+     "argv": "mpv --geometry=1280x720 --vulkan-swap-mode=mailbox --length=30 --no-terminal FIXTURES/hdr10-standard/cadence-hdr10-24-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "gtkvideo-fs-24000-1001",
+    "rate": "24000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "619 frames off the median by more than 0.75 ms; 43 holds longer than 1.5 source periods",
+     "frames": 681,
+     "expected_frames": 718.5,
+     "frame_deficit": 37.5,
+     "median_ms": 41.5623,
+     "min_ms": 4.1658,
+     "max_ms": 97.9743,
+     "stdev_ms": 12.5894,
+     "off_median": 619,
+     "long_holds": 43,
+     "irregular_every_s": 0.046,
+     "refresh_histogram": {
+      "1": 3,
+      "2": 10,
+      "3": 465,
+      "4": 160,
+      "5": 1,
+      "6": 1,
+      "7": 36,
+      "8": 5
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 41.71,
+      "stdev": 8.3448,
+      "min": 3.333,
+      "max": 66.076
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "659 frames off the median by more than 0.75 ms; 1 holds longer than 1.5 source periods",
+     "frames": 719,
+     "expected_frames": 718.2,
+     "frame_deficit": -0.8,
+     "median_ms": 41.337,
+     "min_ms": 24.998,
+     "max_ms": 66.671,
+     "stdev_ms": 6.4851,
+     "off_median": 659,
+     "long_holds": 1,
+     "irregular_every_s": 0.046,
+     "discarded": 0,
+     "flags": {
+      "vsync": 720,
+      "hw_clock": 720,
+      "hw_completion": 720
+     },
+     "refresh_ns": {
+      "0": 720
+     },
+     "buffer_commit_interval_ms": {
+      "median": 41.784,
+      "stdev": 6.8772,
+      "min": 3.833,
+      "max": 63.209
+     },
+     "surface": 56
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1
+     ],
+     "fraction_on": 0.946
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "gtkvideo-fs-24000-1001",
+     "seconds": 40,
+     "player_rc": 124,
+     "argv": "python3 tools/gtk_video_window.py FIXTURES/hdr10-standard/cadence-hdr10-24000-1001-1920x1080-660s.mp4 40 --fullscreen"
+    }
+   },
+   {
+    "label": "gtkvideo-fs-25",
+    "rate": "25/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 39.192 ms differs from the 40.000 ms source period; 653 frames off the median by more than 0.75 ms; 16 holds longer than 1.5 source periods",
+     "frames": 746,
+     "expected_frames": 749.5,
+     "frame_deficit": 3.5,
+     "median_ms": 39.1924,
+     "min_ms": 4.1656,
+     "max_ms": 92.3911,
+     "stdev_ms": 7.9465,
+     "off_median": 653,
+     "long_holds": 16,
+     "irregular_every_s": 0.041,
+     "refresh_histogram": {
+      "1": 1,
+      "2": 2,
+      "3": 593,
+      "4": 142,
+      "5": 2,
+      "7": 5,
+      "8": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 39.2755,
+      "stdev": 7.1591,
+      "min": 9.426,
+      "max": 75.414
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 39.122 ms differs from the 40.000 ms source period; 660 frames off the median by more than 0.75 ms; 10 holds longer than 1.5 source periods",
+     "frames": 750,
+     "expected_frames": 748.9,
+     "frame_deficit": -1.1,
+     "median_ms": 39.122,
+     "min_ms": 25.001,
+     "max_ms": 75.414,
+     "stdev_ms": 6.9241,
+     "off_median": 660,
+     "long_holds": 10,
+     "irregular_every_s": 0.041,
+     "discarded": 0,
+     "flags": {
+      "vsync": 751,
+      "hw_clock": 751,
+      "hw_completion": 751
+     },
+     "refresh_ns": {
+      "0": 751
+     },
+     "buffer_commit_interval_ms": {
+      "median": 39.876,
+      "stdev": 6.2868,
+      "min": 13.84,
+      "max": 64.905
+     },
+     "surface": 56
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1
+     ],
+     "fraction_on": 0.935
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "gtkvideo-fs-25",
+     "seconds": 40,
+     "player_rc": 124,
+     "argv": "python3 tools/gtk_video_window.py FIXTURES/hdr10-standard/cadence-hdr10-25-1920x1080-660s.mp4 40 --fullscreen"
+    }
+   },
+   {
+    "label": "gtkvideo-fs-30",
+    "rate": "30/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 32.537 ms differs from the 33.333 ms source period; 722 frames off the median by more than 0.75 ms; 24 holds longer than 1.5 source periods",
+     "frames": 841,
+     "expected_frames": 840.1,
+     "frame_deficit": -0.9,
+     "median_ms": 32.5369,
+     "min_ms": 4.1684,
+     "max_ms": 76.2767,
+     "stdev_ms": 6.563,
+     "off_median": 722,
+     "long_holds": 24,
+     "irregular_every_s": 0.034,
+     "refresh_histogram": {
+      "1": 1,
+      "2": 71,
+      "3": 727,
+      "4": 37,
+      "5": 1,
+      "6": 2,
+      "7": 2
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 32.499,
+      "stdev": 6.4389,
+      "min": 2.977,
+      "max": 60.32
+     }
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1
+     ],
+     "fraction_on": 0.946
+    },
+    "page_flip_errors": null,
+    "run": {}
+   },
+   {
+    "label": "gtkvideo-win-24000-1001",
+    "rate": "24000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 33.335 ms differs from the 41.708 ms source period; 736 frames off the median by more than 0.75 ms; 16 holds longer than 1.5 source periods",
+     "frames": 855,
+     "expected_frames": 718.3,
+     "frame_deficit": -136.7,
+     "median_ms": 33.3351,
+     "min_ms": 4.1648,
+     "max_ms": 71.6447,
+     "stdev_ms": 16.4404,
+     "off_median": 736,
+     "long_holds": 16,
+     "irregular_every_s": 0.042,
+     "refresh_histogram": {
+      "1": 79,
+      "2": 47,
+      "3": 15,
+      "4": 9,
+      "5": 16,
+      "6": 50,
+      "7": 104,
+      "8": 119,
+      "9": 59,
+      "10": 27,
+      "11": 144,
+      "12": 85,
+      "13": 39,
+      "14": 30,
+      "15": 18,
+      "16": 5,
+      "17": 2,
+      "3408283845": 7
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 34.84,
+      "stdev": 21.3886,
+      "min": 1.603,
+      "max": 457.089
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 37.502 ms differs from the 41.708 ms source period; 670 frames off the median by more than 0.75 ms; 16 holds longer than 1.5 source periods",
+     "frames": 739,
+     "expected_frames": 718.5,
+     "frame_deficit": -20.5,
+     "median_ms": 37.502,
+     "min_ms": 4.164,
+     "max_ms": 71.645,
+     "stdev_ms": 12.3065,
+     "off_median": 670,
+     "long_holds": 16,
+     "irregular_every_s": 0.047,
+     "discarded": 0,
+     "flags": {
+      "vsync": 740,
+      "hw_clock": 740,
+      "hw_completion": 740
+     },
+     "refresh_ns": {
+      "0": 740
+     },
+     "buffer_commit_interval_ms": {
+      "median": 41.095,
+      "stdev": 8.0317,
+      "min": 4.054,
+      "max": 64.458
+     },
+     "surface": 56
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "gtkvideo-win-24000-1001",
+     "seconds": 40,
+     "player_rc": 124,
+     "argv": "python3 tools/gtk_video_window.py FIXTURES/hdr10-standard/cadence-hdr10-24000-1001-1920x1080-660s.mp4 40"
+    }
+   },
+   {
+    "label": "gtkvideo-win-25",
+    "rate": "25/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "768 frames off the median by more than 0.75 ms; 1 holds longer than 1.5 source periods",
+     "frames": 768,
+     "expected_frames": 749.7,
+     "frame_deficit": -18.3,
+     "median_ms": 39.5835,
+     "min_ms": 4.1653,
+     "max_ms": 61.7529,
+     "stdev_ms": 11.1006,
+     "off_median": 768,
+     "long_holds": 1,
+     "irregular_every_s": 0.038,
+     "refresh_histogram": {
+      "1": 7,
+      "2": 4,
+      "3": 5,
+      "4": 12,
+      "5": 24,
+      "6": 37,
+      "7": 129,
+      "8": 132,
+      "9": 39,
+      "10": 17,
+      "11": 199,
+      "12": 124,
+      "13": 25,
+      "14": 4,
+      "15": 1,
+      "3408283845": 8,
+      "3408283846": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 37.002,
+      "stdev": 11.8456,
+      "min": 1.884,
+      "max": 61.845
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 47.092 ms differs from the 40.000 ms source period; 544 frames off the median by more than 0.75 ms; 2 holds longer than 1.5 source periods",
+     "frames": 749,
+     "expected_frames": 748.2,
+     "frame_deficit": -0.8,
+     "median_ms": 47.092,
+     "min_ms": 12.498,
+     "max_ms": 62.827,
+     "stdev_ms": 9.9068,
+     "off_median": 544,
+     "long_holds": 2,
+     "irregular_every_s": 0.05,
+     "discarded": 0,
+     "flags": {
+      "vsync": 750,
+      "hw_clock": 750,
+      "hw_completion": 750
+     },
+     "refresh_ns": {
+      "0": 750
+     },
+     "buffer_commit_interval_ms": {
+      "median": 40.023,
+      "stdev": 7.1372,
+      "min": 3.727,
+      "max": 60.371
+     },
+     "surface": 56
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "gtkvideo-win-25",
+     "seconds": 40,
+     "player_rc": 124,
+     "argv": "python3 tools/gtk_video_window.py FIXTURES/hdr10-standard/cadence-hdr10-25-1920x1080-660s.mp4 40"
+    }
+   },
+   {
+    "label": "plurxargs-fs-24000-1001",
+    "rate": "24000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "448 frames off the median by more than 0.75 ms; 151 holds longer than 1.5 source periods",
+     "frames": 566,
+     "expected_frames": 717.0,
+     "frame_deficit": 151.0,
+     "median_ms": 41.6657,
+     "min_ms": 35.4096,
+     "max_ms": 87.5021,
+     "stdev_ms": 18.974,
+     "off_median": 448,
+     "long_holds": 151,
+     "irregular_every_s": 0.046,
+     "refresh_histogram": {
+      "3": 307,
+      "4": 108,
+      "7": 151
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 41.754,
+      "stdev": 1.8606,
+      "min": 34.111,
+      "max": 48.02
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 38.893 ms differs from the 41.708 ms source period; 941 frames off the median by more than 0.75 ms",
+     "frames": 1077,
+     "expected_frames": 718.0,
+     "frame_deficit": -359.0,
+     "median_ms": 38.893,
+     "min_ms": 0.0,
+     "max_ms": 48.002,
+     "stdev_ms": 19.8674,
+     "off_median": 941,
+     "long_holds": 0,
+     "irregular_every_s": 0.04,
+     "discarded": 1,
+     "flags": {
+      "vsync": 1078,
+      "hw_clock": 1078,
+      "hw_completion": 1078
+     },
+     "refresh_ns": {
+      "4166661": 1078
+     },
+     "buffer_commit_interval_ms": {
+      "median": 41.707,
+      "stdev": 0.1452,
+      "min": 40.992,
+      "max": 42.347
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1,
+      0
+     ],
+     "fraction_on": 0.87
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "plurxargs-fs-24000-1001",
+     "seconds": 40,
+     "player_rc": 0,
+     "argv": "mpv --no-config --fs --no-terminal --vo=gpu-next --gpu-api=vulkan --hwdec=auto-safe --target-colorspace-hint=yes --force-seekable=yes --ytdl=no --osc=no --script=/usr/lib/plurx-player/plurx_player/scripts/cinema.lua --length=40 FIXTURES/hdr10-standard/cadence-hdr10-24000-1001-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "plurxargs-fs-25",
+    "rate": "25/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "528 frames off the median by more than 0.75 ms; 29 holds longer than 1.5 source periods",
+     "frames": 834,
+     "expected_frames": 749.0,
+     "frame_deficit": -85.0,
+     "median_ms": 39.6482,
+     "min_ms": 4.1652,
+     "max_ms": 466.6657,
+     "stdev_ms": 20.9822,
+     "off_median": 528,
+     "long_holds": 29,
+     "irregular_every_s": 0.041,
+     "refresh_histogram": {
+      "1": 25,
+      "2": 61,
+      "3": 648,
+      "4": 60,
+      "5": 5,
+      "6": 2,
+      "7": 32,
+      "25": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 39.724,
+      "stdev": 17.6071,
+      "min": 3.807,
+      "max": 465.906
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 39.071 ms differs from the 40.000 ms source period; 872 frames off the median by more than 0.75 ms; 2 holds longer than 1.5 source periods",
+     "frames": 1089,
+     "expected_frames": 748.9,
+     "frame_deficit": -340.1,
+     "median_ms": 39.071,
+     "min_ms": 0.0,
+     "max_ms": 952.685,
+     "stdev_ms": 33.8853,
+     "off_median": 872,
+     "long_holds": 2,
+     "irregular_every_s": 0.04,
+     "discarded": 25,
+     "flags": {
+      "vsync": 1090,
+      "hw_clock": 1090,
+      "hw_completion": 1090
+     },
+     "refresh_ns": {
+      "4166661": 1090
+     },
+     "buffer_commit_interval_ms": {
+      "median": 40.0025,
+      "stdev": 0.1675,
+      "min": 37.614,
+      "max": 42.385
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      1,
+      0,
+      1,
+      0,
+      1,
+      0
+     ],
+     "fraction_on": 0.913
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "plurxargs-fs-25",
+     "seconds": 40,
+     "player_rc": 0,
+     "argv": "mpv --no-config --fs --no-terminal --vo=gpu-next --gpu-api=vulkan --hwdec=auto-safe --target-colorspace-hint=yes --force-seekable=yes --ytdl=no --osc=no --script=/usr/lib/plurx-player/plurx_player/scripts/cinema.lua --length=40 FIXTURES/hdr10-standard/cadence-hdr10-25-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "plurxargs-fs-30",
+    "rate": "30/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "659 frames off the median by more than 0.75 ms; 1 holds longer than 1.5 source periods",
+     "frames": 899,
+     "expected_frames": 899.0,
+     "frame_deficit": 0.0,
+     "median_ms": 33.2785,
+     "min_ms": 14.8024,
+     "max_ms": 53.5079,
+     "stdev_ms": 2.3558,
+     "off_median": 659,
+     "long_holds": 1,
+     "irregular_every_s": 0.035,
+     "refresh_histogram": {
+      "2": 4,
+      "3": 894,
+      "6": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 33.273,
+      "stdev": 2.2946,
+      "min": 14.83,
+      "max": 41.152
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 31.818 ms differs from the 33.333 ms source period; 1155 frames off the median by more than 0.75 ms",
+     "frames": 1349,
+     "expected_frames": 899.1,
+     "frame_deficit": -449.9,
+     "median_ms": 31.818,
+     "min_ms": 0.0,
+     "max_ms": 39.2,
+     "stdev_ms": 15.8179,
+     "off_median": 1155,
+     "long_holds": 0,
+     "irregular_every_s": 0.033,
+     "discarded": 1,
+     "flags": {
+      "vsync": 1350,
+      "hw_clock": 1350,
+      "hw_completion": 1350
+     },
+     "refresh_ns": {
+      "4166661": 1350
+     },
+     "buffer_commit_interval_ms": {
+      "median": 33.342,
+      "stdev": 0.1765,
+      "min": 32.311,
+      "max": 34.403
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1,
+      0
+     ],
+     "fraction_on": 0.87
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "plurxargs-fs-30",
+     "seconds": 40,
+     "player_rc": 0,
+     "argv": "mpv --no-config --fs --no-terminal --vo=gpu-next --gpu-api=vulkan --hwdec=auto-safe --target-colorspace-hint=yes --force-seekable=yes --ytdl=no --osc=no --script=/usr/lib/plurx-player/plurx_player/scripts/cinema.lua --length=40 FIXTURES/hdr10-standard/cadence-hdr10-30-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "plurxargs-win-24000-1001",
+    "rate": "24000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "697 frames off the median by more than 0.75 ms",
+     "frames": 725,
+     "expected_frames": 717.9,
+     "frame_deficit": -7.1,
+     "median_ms": 41.6678,
+     "min_ms": 4.1645,
+     "max_ms": 51.9696,
+     "stdev_ms": 7.5072,
+     "off_median": 697,
+     "long_holds": 0,
+     "irregular_every_s": 0.045,
+     "refresh_histogram": {
+      "1": 1,
+      "2": 4,
+      "4": 2,
+      "5": 1,
+      "6": 1,
+      "7": 3,
+      "8": 212,
+      "9": 117,
+      "10": 52,
+      "11": 206,
+      "12": 120,
+      "3408283845": 5,
+      "3408283846": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 39.485,
+      "stdev": 6.5356,
+      "min": 5.434,
+      "max": 50.157
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 33.335 ms differs from the 41.708 ms source period; 875 frames off the median by more than 0.75 ms",
+     "frames": 1079,
+     "expected_frames": 719.2,
+     "frame_deficit": -359.8,
+     "median_ms": 33.335,
+     "min_ms": 0.0,
+     "max_ms": 51.97,
+     "stdev_ms": 20.4439,
+     "off_median": 875,
+     "long_holds": 0,
+     "irregular_every_s": 0.037,
+     "discarded": 2,
+     "flags": {
+      "vsync": 1080,
+      "hw_clock": 1080,
+      "hw_completion": 1080
+     },
+     "refresh_ns": {
+      "4166661": 1080
+     },
+     "buffer_commit_interval_ms": {
+      "median": 41.71,
+      "stdev": 0.1576,
+      "min": 40.956,
+      "max": 42.366
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "plurxargs-win-24000-1001",
+     "seconds": 40,
+     "player_rc": 0,
+     "argv": "mpv --no-config --geometry=1280x720 --no-terminal --vo=gpu-next --gpu-api=vulkan --hwdec=auto-safe --target-colorspace-hint=yes --force-seekable=yes --ytdl=no --osc=no --script=/usr/lib/plurx-player/plurx_player/scripts/cinema.lua --length=40 FIXTURES/hdr10-standard/cadence-hdr10-24000-1001-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "plurxargs-win-25",
+    "rate": "25/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 33.335 ms differs from the 40.000 ms source period; 543 frames off the median by more than 0.75 ms",
+     "frames": 769,
+     "expected_frames": 749.2,
+     "frame_deficit": -19.8,
+     "median_ms": 33.3352,
+     "min_ms": 4.1657,
+     "max_ms": 51.2662,
+     "stdev_ms": 9.7031,
+     "off_median": 543,
+     "long_holds": 0,
+     "irregular_every_s": 0.051,
+     "refresh_histogram": {
+      "1": 5,
+      "2": 4,
+      "3": 11,
+      "4": 2,
+      "5": 3,
+      "6": 6,
+      "7": 134,
+      "8": 226,
+      "9": 8,
+      "10": 7,
+      "11": 266,
+      "12": 85,
+      "3408283845": 12
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 34.667,
+      "stdev": 8.6431,
+      "min": 3.197,
+      "max": 51.9
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 33.333 ms differs from the 40.000 ms source period; 826 frames off the median by more than 0.75 ms",
+     "frames": 1124,
+     "expected_frames": 749.0,
+     "frame_deficit": -375.0,
+     "median_ms": 33.333,
+     "min_ms": 0.0,
+     "max_ms": 52.725,
+     "stdev_ms": 19.8299,
+     "off_median": 826,
+     "long_holds": 0,
+     "irregular_every_s": 0.033,
+     "discarded": 2,
+     "flags": {
+      "vsync": 1125,
+      "hw_clock": 1125,
+      "hw_completion": 1125
+     },
+     "refresh_ns": {
+      "4166661": 1125
+     },
+     "buffer_commit_interval_ms": {
+      "median": 40.001,
+      "stdev": 0.1047,
+      "min": 39.382,
+      "max": 40.599
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "plurxargs-win-25",
+     "seconds": 40,
+     "player_rc": 0,
+     "argv": "mpv --no-config --geometry=1280x720 --no-terminal --vo=gpu-next --gpu-api=vulkan --hwdec=auto-safe --target-colorspace-hint=yes --force-seekable=yes --ytdl=no --osc=no --script=/usr/lib/plurx-player/plurx_player/scripts/cinema.lua --length=40 FIXTURES/hdr10-standard/cadence-hdr10-25-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "plurxargs-win-30",
+    "rate": "30/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "206 frames off the median by more than 0.75 ms; 1 holds longer than 1.5 source periods",
+     "frames": 900,
+     "expected_frames": 899.1,
+     "frame_deficit": -0.9,
+     "median_ms": 33.3335,
+     "min_ms": 12.4984,
+     "max_ms": 51.1096,
+     "stdev_ms": 2.4374,
+     "off_median": 206,
+     "long_holds": 1,
+     "irregular_every_s": 0.062,
+     "refresh_histogram": {
+      "3": 1,
+      "4": 2,
+      "5": 1,
+      "6": 1,
+      "7": 99,
+      "8": 694,
+      "9": 99,
+      "11": 2,
+      "12": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 33.307,
+      "stdev": 1.7254,
+      "min": 11.949,
+      "max": 49.833
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "676 frames off the median by more than 0.75 ms; 1 holds longer than 1.5 source periods",
+     "frames": 1349,
+     "expected_frames": 899.0,
+     "frame_deficit": -450.0,
+     "median_ms": 33.333,
+     "min_ms": 0.0,
+     "max_ms": 51.11,
+     "stdev_ms": 15.839,
+     "off_median": 676,
+     "long_holds": 1,
+     "irregular_every_s": 0.062,
+     "discarded": 2,
+     "flags": {
+      "vsync": 1350,
+      "hw_clock": 1350,
+      "hw_completion": 1350
+     },
+     "refresh_ns": {
+      "4166661": 1350
+     },
+     "buffer_commit_interval_ms": {
+      "median": 33.335,
+      "stdev": 0.1664,
+      "min": 32.379,
+      "max": 34.205
+     },
+     "surface": 5
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "plurxargs-win-30",
+     "seconds": 40,
+     "player_rc": 0,
+     "argv": "mpv --no-config --geometry=1280x720 --no-terminal --vo=gpu-next --gpu-api=vulkan --hwdec=auto-safe --target-colorspace-hint=yes --force-seekable=yes --ytdl=no --osc=no --script=/usr/lib/plurx-player/plurx_player/scripts/cinema.lua --length=40 FIXTURES/hdr10-standard/cadence-hdr10-30-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "showtime-fs-24000-1001",
+    "rate": "24000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 36.781 ms differs from the 41.708 ms source period; 689 frames off the median by more than 0.75 ms; 1 holds longer than 1.5 source periods",
+     "frames": 720,
+     "expected_frames": 718.4,
+     "frame_deficit": -1.6,
+     "median_ms": 36.7815,
+     "min_ms": 11.5941,
+     "max_ms": 66.669,
+     "stdev_ms": 9.1682,
+     "off_median": 689,
+     "long_holds": 1,
+     "irregular_every_s": 0.038,
+     "refresh_histogram": {
+      "2": 3,
+      "3": 410,
+      "4": 306,
+      "5": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 36.883,
+      "stdev": 9.0753,
+      "min": 11.621,
+      "max": 65.859
+     }
+    },
+    "client": {
+     "verdict": "incomplete",
+     "reason": "fewer than three presentations in the window",
+     "frames": 0,
+     "discarded": 1,
+     "flags": {},
+     "refresh_ns": {},
+     "surface": 67
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1,
+      0
+     ],
+     "fraction_on": 0.793
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "showtime-fs-24000-1001",
+     "seconds": 40,
+     "player_rc": 1,
+     "argv": "showtime FIXTURES/hdr10-standard/cadence-hdr10-24000-1001-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "showtime-fs-25",
+    "rate": "25/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 12.500 ms differs from the 40.000 ms source period; 1340 frames off the median by more than 0.75 ms; 12 holds longer than 1.5 source periods",
+     "frames": 1457,
+     "expected_frames": 748.1,
+     "frame_deficit": -708.9,
+     "median_ms": 12.5003,
+     "min_ms": 4.1643,
+     "max_ms": 881.2426,
+     "stdev_ms": 27.959,
+     "off_median": 1340,
+     "long_holds": 12,
+     "irregular_every_s": 0.017,
+     "refresh_histogram": {
+      "1": 322,
+      "2": 331,
+      "3": 117,
+      "4": 113,
+      "5": 50,
+      "6": 49,
+      "7": 108,
+      "8": 142,
+      "9": 30,
+      "10": 6,
+      "11": 46,
+      "12": 32,
+      "13": 75,
+      "14": 30,
+      "15": 2,
+      "16": 1,
+      "20": 1,
+      "211": 1,
+      "3408283845": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 11.282,
+      "stdev": 27.1484,
+      "min": 1.195,
+      "max": 880.219
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 166.667 ms differs from the 40.000 ms source period; 12 frames off the median by more than 0.75 ms; 9 holds longer than 1.5 source periods",
+     "frames": 13,
+     "expected_frames": 53.9,
+     "frame_deficit": 40.9,
+     "median_ms": 166.667,
+     "min_ms": 50.0,
+     "max_ms": 402.146,
+     "stdev_ms": 109.9411,
+     "off_median": 12,
+     "long_holds": 9,
+     "irregular_every_s": 0.197,
+     "discarded": 1,
+     "flags": {
+      "vsync": 14,
+      "hw_clock": 14,
+      "hw_completion": 14
+     },
+     "refresh_ns": {
+      "0": 14
+     },
+     "buffer_commit_interval_ms": {
+      "median": 32.8205,
+      "stdev": 480.6618,
+      "min": 5.997,
+      "max": 3621.39
+     },
+     "surface": 67
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "showtime-fs-25",
+     "seconds": 40,
+     "player_rc": 1,
+     "argv": "showtime FIXTURES/hdr10-standard/cadence-hdr10-25-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "showtime-win-24000-1001",
+    "rate": "24000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 37.500 ms differs from the 41.708 ms source period; 715 frames off the median by more than 0.75 ms; 51 holds longer than 1.5 source periods",
+     "frames": 736,
+     "expected_frames": 718.2,
+     "frame_deficit": -17.8,
+     "median_ms": 37.5002,
+     "min_ms": 4.1654,
+     "max_ms": 79.3027,
+     "stdev_ms": 15.3657,
+     "off_median": 715,
+     "long_holds": 51,
+     "irregular_every_s": 0.046,
+     "refresh_histogram": {
+      "1": 3,
+      "2": 6,
+      "3": 4,
+      "4": 10,
+      "5": 51,
+      "6": 105,
+      "7": 112,
+      "8": 69,
+      "9": 21,
+      "10": 8,
+      "11": 59,
+      "12": 65,
+      "13": 91,
+      "14": 69,
+      "15": 36,
+      "16": 19,
+      "17": 4,
+      "19": 1,
+      "3408283845": 3
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 37.091,
+      "stdev": 14.9348,
+      "min": 4.274,
+      "max": 76.312
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 47.095 ms differs from the 41.708 ms source period; 666 frames off the median by more than 0.75 ms; 51 holds longer than 1.5 source periods",
+     "frames": 717,
+     "expected_frames": 716.8,
+     "frame_deficit": -0.2,
+     "median_ms": 47.095,
+     "min_ms": 12.5,
+     "max_ms": 84.636,
+     "stdev_ms": 15.2113,
+     "off_median": 666,
+     "long_holds": 51,
+     "irregular_every_s": 0.048,
+     "discarded": 0,
+     "flags": {
+      "vsync": 718,
+      "hw_clock": 718,
+      "hw_completion": 718
+     },
+     "refresh_ns": {
+      "0": 718
+     },
+     "buffer_commit_interval_ms": {
+      "median": 40.49,
+      "stdev": 9.0925,
+      "min": 22.771,
+      "max": 66.781
+     },
+     "surface": 67
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "showtime-win-24000-1001",
+     "seconds": 40,
+     "player_rc": 124,
+     "argv": "showtime FIXTURES/hdr10-standard/cadence-hdr10-24000-1001-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "showtime-win-25",
+    "rate": "25/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 12.498 ms differs from the 40.000 ms source period; 1449 frames off the median by more than 0.75 ms; 23 holds longer than 1.5 source periods",
+     "frames": 1576,
+     "expected_frames": 749.2,
+     "frame_deficit": -826.8,
+     "median_ms": 12.498,
+     "min_ms": 4.1645,
+     "max_ms": 587.1303,
+     "stdev_ms": 22.679,
+     "off_median": 1449,
+     "long_holds": 23,
+     "irregular_every_s": 0.017,
+     "refresh_histogram": {
+      "1": 531,
+      "2": 254,
+      "3": 127,
+      "4": 97,
+      "5": 82,
+      "6": 81,
+      "7": 85,
+      "8": 29,
+      "9": 32,
+      "10": 23,
+      "11": 62,
+      "12": 64,
+      "13": 60,
+      "14": 27,
+      "15": 9,
+      "16": 3,
+      "17": 2,
+      "19": 1,
+      "23": 1,
+      "36": 1,
+      "141": 1,
+      "3408283845": 2,
+      "3408283846": 2
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 10.146,
+      "stdev": 27.2751,
+      "min": 0.758,
+      "max": 754.242
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 45.833 ms differs from the 40.000 ms source period; 631 frames off the median by more than 0.75 ms; 46 holds longer than 1.5 source periods",
+     "frames": 683,
+     "expected_frames": 749.6,
+     "frame_deficit": 66.6,
+     "median_ms": 45.833,
+     "min_ms": 16.666,
+     "max_ms": 616.297,
+     "stdev_ms": 26.1402,
+     "off_median": 631,
+     "long_holds": 46,
+     "irregular_every_s": 0.047,
+     "discarded": 19,
+     "flags": {
+      "vsync": 684,
+      "hw_clock": 684,
+      "hw_completion": 684
+     },
+     "refresh_ns": {
+      "0": 684
+     },
+     "buffer_commit_interval_ms": {
+      "median": 45.183,
+      "stdev": 9.7593,
+      "min": 21.582,
+      "max": 103.795
+     },
+     "surface": 67
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "showtime-win-25",
+     "seconds": 40,
+     "player_rc": 124,
+     "argv": "showtime FIXTURES/hdr10-standard/cadence-hdr10-25-1920x1080-660s.mp4"
+    }
+   },
+   {
+    "label": "webkit-fs-24000-1001",
+    "rate": "24000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 16.667 ms differs from the 41.708 ms source period; 102 frames off the median by more than 0.75 ms; 1 holds longer than 1.5 source periods",
+     "frames": 179,
+     "expected_frames": 212.3,
+     "frame_deficit": 33.3,
+     "median_ms": 16.6668,
+     "min_ms": 4.166,
+     "max_ms": 5855.1671,
+     "stdev_ms": 435.1761,
+     "off_median": 102,
+     "long_holds": 1,
+     "irregular_every_s": 0.021,
+     "refresh_histogram": {
+      "1": 1,
+      "2": 5,
+      "3": 45,
+      "4": 77,
+      "5": 39,
+      "6": 8,
+      "7": 1,
+      "8": 2,
+      "1405": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 16.442,
+      "stdev": 4.1215,
+      "min": 6.881,
+      "max": 34.678
+     }
+    },
+    "client": {
+     "verdict": "incomplete",
+     "reason": "fewer than three presentations in the window",
+     "frames": 0,
+     "discarded": 0,
+     "flags": {},
+     "refresh_ns": {},
+     "buffer_commit_interval_ms": {
+      "median": 26.148,
+      "stdev": 347924.3152,
+      "min": 3.631,
+      "max": 1895291.268
+     },
+     "surface": 60
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "webkit-fs-24000-1001",
+     "seconds": 40,
+     "player_rc": 124,
+     "argv": "/usr/lib/x86_64-linux-gnu/webkitgtk-6.0/MiniBrowser --full-screen --autoplay-policy=allow file://FIXTURES/page-24000-1001.html"
+    }
+   },
+   {
+    "label": "webkit-fs-25",
+    "rate": "25/1",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 4.168 ms differs from the 40.000 ms source period; 876 frames off the median by more than 0.75 ms; 30 holds longer than 1.5 source periods",
+     "frames": 1858,
+     "expected_frames": 745.2,
+     "frame_deficit": -1112.8,
+     "median_ms": 4.1682,
+     "min_ms": 4.1645,
+     "max_ms": 2011.1008,
+     "stdev_ms": 71.9176,
+     "off_median": 876,
+     "long_holds": 30,
+     "irregular_every_s": 0.017,
+     "refresh_histogram": {
+      "1": 982,
+      "2": 223,
+      "3": 114,
+      "4": 321,
+      "5": 127,
+      "6": 14,
+      "7": 3,
+      "8": 11,
+      "9": 13,
+      "10": 2,
+      "11": 6,
+      "12": 5,
+      "13": 7,
+      "17": 1,
+      "19": 1,
+      "20": 1,
+      "22": 1,
+      "24": 1,
+      "29": 1,
+      "30": 1,
+      "32": 1,
+      "43": 1,
+      "45": 2,
+      "48": 1,
+      "61": 1,
+      "66": 1,
+      "70": 1,
+      "72": 1,
+      "83": 1,
+      "84": 1,
+      "88": 1,
+      "94": 1,
+      "98": 1,
+      "110": 1,
+      "117": 2,
+      "121": 1,
+      "150": 1,
+      "155": 1,
+      "256": 1,
+      "304": 1,
+      "482": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 5.789,
+      "stdev": 81.3018,
+      "min": 1.956,
+      "max": 2009.385
+     }
+    },
+    "client": {
+     "verdict": "uneven",
+     "reason": "median 8.333 ms differs from the 40.000 ms source period; 22 frames off the median by more than 0.75 ms; 3 holds longer than 1.5 source periods",
+     "frames": 47,
+     "expected_frames": 587.9,
+     "frame_deficit": 540.9,
+     "median_ms": 8.333,
+     "min_ms": 4.165,
+     "max_ms": 20534.818,
+     "stdev_ms": 2965.5471,
+     "off_median": 22,
+     "long_holds": 3,
+     "irregular_every_s": 0.021,
+     "discarded": 0,
+     "flags": {
+      "vsync": 48,
+      "hw_clock": 48,
+      "hw_completion": 48
+     },
+     "refresh_ns": {
+      "0": 48
+     },
+     "buffer_commit_interval_ms": {
+      "median": 8.4795,
+      "stdev": 2974.1717,
+      "min": 3.89,
+      "max": 20535.169
+     },
+     "surface": 60
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "webkit-fs-25",
+     "seconds": 40,
+     "player_rc": 124,
+     "argv": "/usr/lib/x86_64-linux-gnu/webkitgtk-6.0/MiniBrowser --full-screen --autoplay-policy=allow file://FIXTURES/page-25.html"
+    }
+   },
+   {
+    "label": "webkit-win-24000-1001",
+    "rate": "24000/1001",
+    "flips": {
+     "verdict": "uneven",
+     "reason": "median 4.167 ms differs from the 41.708 ms source period; 859 frames off the median by more than 0.75 ms; 45 holds longer than 1.5 source periods",
+     "frames": 2669,
+     "expected_frames": 718.9,
+     "frame_deficit": -1950.1,
+     "median_ms": 4.1673,
+     "min_ms": 4.1644,
+     "max_ms": 872.7104,
+     "stdev_ms": 36.413,
+     "off_median": 859,
+     "long_holds": 45,
+     "irregular_every_s": 0.013,
+     "refresh_histogram": {
+      "1": 1811,
+      "2": 553,
+      "3": 181,
+      "4": 48,
+      "5": 11,
+      "6": 1,
+      "7": 13,
+      "8": 2,
+      "11": 4,
+      "12": 7,
+      "13": 4,
+      "14": 5,
+      "15": 1,
+      "18": 1,
+      "19": 1,
+      "20": 1,
+      "22": 1,
+      "27": 1,
+      "31": 1,
+      "32": 1,
+      "33": 1,
+      "36": 2,
+      "39": 1,
+      "45": 1,
+      "51": 3,
+      "52": 1,
+      "61": 1,
+      "62": 1,
+      "63": 1,
+      "67": 1,
+      "69": 1,
+      "78": 1,
+      "81": 1,
+      "90": 1,
+      "94": 1,
+      "132": 1,
+      "146": 1,
+      "209": 1
+     },
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 4.4115,
+      "stdev": 33.0839,
+      "min": 1.835,
+      "max": 871.499
+     }
+    },
+    "client": {
+     "verdict": "incomplete",
+     "reason": "fewer than three presentations in the window",
+     "frames": 0,
+     "discarded": 0,
+     "flags": {},
+     "refresh_ns": {},
+     "buffer_commit_interval_ms": {
+      "median": 16.897,
+      "stdev": 211.126,
+      "min": 3.855,
+      "max": 1382.135
+     },
+     "surface": 60
+    },
+    "vrr": {
+     "sequence": [
+      0,
+      1
+     ],
+     "fraction_on": 0.391
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "webkit-win-24000-1001",
+     "seconds": 40,
+     "player_rc": 0,
+     "argv": "/usr/lib/x86_64-linux-gnu/webkitgtk-6.0/MiniBrowser --autoplay-policy=allow file://FIXTURES/page-24000-1001.html"
+    }
+   },
+   {
+    "label": "webkit-win-25",
+    "rate": "25/1",
+    "flips": {
+     "verdict": "incomplete",
+     "reason": "fewer than three presentations in the window",
+     "frames": 1,
+     "cursor_only_flips": 0,
+     "arm_interval_ms": {
+      "median": 16.644,
+      "stdev": 112.7837,
+      "min": 12.576,
+      "max": 1386.668
+     }
+    },
+    "client": {
+     "verdict": "incomplete",
+     "reason": "fewer than three presentations in the window",
+     "frames": 0,
+     "discarded": 0,
+     "flags": {},
+     "refresh_ns": {},
+     "buffer_commit_interval_ms": {
+      "median": 16.704,
+      "stdev": 29500.9962,
+      "min": 13.759,
+      "max": 375437.995
+     },
+     "surface": 60
+    },
+    "vrr": {
+     "sequence": [
+      0
+     ],
+     "fraction_on": 0.0
+    },
+    "page_flip_errors": 0,
+    "run": {
+     "label": "webkit-win-25",
+     "seconds": 40,
+     "player_rc": 124,
+     "argv": "/usr/lib/x86_64-linux-gnu/webkitgtk-6.0/MiniBrowser --autoplay-policy=allow file://FIXTURES/page-25.html"
+    }
+   }
+  ]
+ }
+}

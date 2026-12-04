@@ -1,0 +1,817 @@
+From fdd05c708b69d721ba97ea3293b2165ffbed7197 Mon Sep 17 00:00:00 2001
+From: claude-agent <claude-agent@users.noreply.invalid>
+Date: Sun, 29 Nov 2026 12:16:19 -0500
+Subject: [PATCH 5/5] kms/impl-device: Present VRR content frames as evenly
+ spaced flips
+
+With variable refresh rate the panel scans the current frame out again
+by itself when no flip arrives within its maximum refresh interval. A
+content update due just after such a refresh began must wait until it
+completes. 23.976 Hz video on a 48-240 Hz panel (41.71 ms per frame
+against two 20.83 ms refreshes) is therefore held alternately for about
+37.6 and 45.8 ms.
+
+When the content interval T exceeds the panel's maximum refresh interval
+less the measured flip evasion, present each content update as n evenly
+spaced flips: the content flip followed by n - 1 repeats of the same
+primary plane buffer at the content flip's hardware presentation time
+plus k * T / n. This is presentation scheduling derived from T and page
+flip timestamps, not a watchdog: nothing waits for or retries anything.
+
+- T is measured from content flips only, i.e. updates assigning a new
+  primary plane buffer. The spacing of client target times is preferred
+  where updates carry them (wp_commit_timing_v1). Otherwise T is the
+  measured update period of the last four content flips: the mean of
+  the intervals near their median, ignoring one outlier such as a
+  dropped frame, and undefined for content slower than 16 Hz on a 48 Hz
+  panel. Repeats and cursor-only flips feed neither T nor the existing
+  VRR presentation interval ring.
+- A repeat is an ordinary atomic commit setting the primary plane's
+  FB_ID to the framebuffer it already scans out. The simple KMS
+  interface has no plane commits, so repeats are not armed with it.
+- Repeats are posted by the existing deadline timer, which carries any
+  pending cursor update along with the next repeat. Without a deadline
+  timer, i.e. with the KMS thread at normal priority, there are no
+  repeats; this is logged once per CRTC under the KMS deadline debug
+  topic.
+- A repeat carries a single pixel of damage, as plane assignments cannot
+  express empty damage, so that panel self refresh with selective
+  updates does not transfer the whole frame again.
+- Repeats produce no frame feedback; the compositor's presentation time
+  remains that of the content flip.
+- A new content update without a target presentation time replaces any
+  repeat not posted yet. A content update targeting a later
+  presentation time stays pending while the repeats aimed before its
+  target are posted, and goes at its own deadline. A repeat is only
+  posted if it leaves the next content update, at that target or at the
+  expected time from T, the shortest refresh interval plus the flip
+  evasion. If a repeat commit fails while such an update is deferred,
+  the update is scheduled again. A repeat already in flight is waited
+  for like any other flip. Repeats stop when variable refresh rate is
+  disabled, on mode sets, when the device is disabled or shut down and
+  when page flips are discarded.
+- The KMS thread keeps its own reference on the repeated buffer until
+  the next content flip has been presented, and drops it on the main
+  thread, as the cursor manager does with cursor buffers. Releasing
+  does not touch the CRTC, and the CRTC frames are now freed before the
+  CRTCs when updating the device state fails.
+- meta_kms_discard_pending_page_flips() dispatches those releases before
+  it returns. Its callers go on to destroy onscreens, and a repeated
+  buffer locked from an onscreen's gbm_surface releases its gbm_bo to
+  that surface when finalized, so a release still queued would touch a
+  destroyed surface. Shutdown already flushes the KMS thread's
+  callbacks. The flush also dispatches any page flip feedback still
+  queued, synchronously inside rebuild_views() instead of from the main
+  loop shortly after; the onscreens are still alive at that point.
+
+The generic device code checks for the atomic implementation and marks
+repeat commits with a flag around do_process(); a capability query on
+the implementation class may be the better shape upstream.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/backends/native/meta-kms-impl-device.c | 554 ++++++++++++++++++++-
+ src/backends/native/meta-kms.c             |   7 +
+ 2 files changed, 559 insertions(+), 2 deletions(-)
+
+diff --git a/src/backends/native/meta-kms-impl-device.c b/src/backends/native/meta-kms-impl-device.c
+index 78ac4e0..3e03b14 100644
+--- a/src/backends/native/meta-kms-impl-device.c
++++ b/src/backends/native/meta-kms-impl-device.c
+@@ -35,6 +35,7 @@
+ #include "backends/native/meta-kms-crtc-private.h"
+ #include "backends/native/meta-kms-crtc.h"
+ #include "backends/native/meta-kms-device-private.h"
++#include "backends/native/meta-kms-impl-device-atomic.h"
+ #include "backends/native/meta-kms-impl.h"
+ #include "backends/native/meta-kms-mode-private.h"
+ #include "backends/native/meta-kms-page-flip-private.h"
+@@ -61,6 +62,23 @@ enum
+ 
+ static GParamSpec *obj_props[N_PROPS];
+ 
++#define N_CONTENT_INTERVAL_SAMPLES 4
++
++typedef enum _CrtcFlipKind
++{
++  CRTC_FLIP_KIND_NONE,
++  CRTC_FLIP_KIND_CONTENT,
++  CRTC_FLIP_KIND_REPEAT,
++  CRTC_FLIP_KIND_OTHER,
++} CrtcFlipKind;
++
++/* A primary plane assignment kept for repeats, owning a buffer reference */
++typedef struct _RepeatAssignment
++{
++  MetaThread *thread;
++  MetaKmsPlaneAssignment plane_assignment;
++} RepeatAssignment;
++
+ typedef struct _CrtcDeadline
+ {
+   MetaKmsImplDevice *impl_device;
+@@ -88,6 +106,36 @@ typedef struct _CrtcDeadline
+     MetaKmsCrtc *latch_crtc;
+     GSource *source;
+   } submitted_update;
++
++  /* Repeats of content updates on variable refresh rate outputs */
++  struct {
++    /* What the flip awaiting page flip feedback presents */
++    CrtcFlipKind pending_flip_kind;
++    int64_t pending_target_presentation_time_us;
++
++    /* Primary plane assignment of the content update awaiting page flip
++     * feedback, and of the one on screen. Each owns a reference on its
++     * buffer.
++     */
++    RepeatAssignment *pending_assignment;
++    RepeatAssignment *assignment;
++
++    /* Content interval, measured from content flips only */
++    int64_t last_content_presentation_us;
++    int64_t last_content_target_us;
++    int64_t content_interval_us[N_CONTENT_INTERVAL_SAMPLES];
++    int n_content_intervals;
++    int content_interval_idx;
++
++    /* Repeats of the content update on screen */
++    int64_t anchor_us;
++    int64_t interval_us;
++    int n_flips;
++    int next_flip;
++    int armed_flip;
++    gboolean is_posting;
++    gboolean logged_no_deadline_timer;
++  } repeat;
+ } CrtcFrame;
+ 
+ typedef enum _MetaDeadlineTimerState
+@@ -1198,10 +1246,11 @@ meta_kms_impl_device_update_states (MetaKmsImplDevice *impl_device,
+   return changes;
+ 
+ err:
++  /* CRTC frames refer to their CRTCs */
++  g_clear_pointer (&priv->crtc_frames, g_hash_table_unref);
+   g_clear_list (&priv->planes, g_object_unref);
+   g_clear_list (&priv->crtcs, g_object_unref);
+   g_clear_list (&priv->connectors, g_object_unref);
+-  g_clear_pointer (&priv->crtc_frames, g_hash_table_unref);
+ 
+   return META_KMS_RESOURCE_CHANGE_FULL;
+ }
+@@ -1400,6 +1449,441 @@ arm_crtc_frame_deadline_timer (CrtcFrame *crtc_frame,
+   crtc_frame->deadline.armed = TRUE;
+ }
+ 
++/*
++ * Frame repeats
++ *
++ * With variable refresh rate the panel scans the current frame out again by
++ * itself when no flip arrives within its maximum refresh interval. A content
++ * update due just after such a refresh began waits until the refresh is
++ * complete, so content whose interval is slightly above a multiple of the
++ * maximum refresh interval is presented with uneven durations.
++ *
++ * Instead, each content update is presented as n evenly spaced flips, the
++ * content flip itself followed by n - 1 repeats of the same primary plane
++ * buffer; see meta_kms_crtc_calculate_vrr_frame_repeat(). The repeats are
++ * aimed at the hardware presentation time of the content flip plus
++ * k * T / n, where T is the content interval. T is measured from content
++ * flips only; repeats and cursor-only flips do not count. This schedules
++ * presentation from T and presentation feedback; nothing waits for or
++ * retries anything. A repeat is a normal atomic commit of the primary plane
++ * with the framebuffer it already scans out, and produces no frame feedback
++ * towards the compositor, whose presentation time remains that of the
++ * content flip. A new content update replaces any repeat not posted yet,
++ * except the repeats aimed before the target presentation time of a content
++ * update that has one. Repeats are posted from the deadline timer, which
++ * also carries any pending cursor update with them.
++ */
++
++/*
++ * Releasing does not touch the CRTC or plane of the assignment, which may
++ * already be gone when the CRTC frames are freed.
++ */
++static void
++release_repeat_assignment (RepeatAssignment **repeat_assignment)
++{
++  RepeatAssignment *to_release;
++  MetaDrmBuffer *buffer;
++
++  to_release = g_steal_pointer (repeat_assignment);
++  if (!to_release)
++    return;
++
++  buffer = g_steal_pointer (&to_release->plane_assignment.buffer);
++  if (buffer)
++    {
++      /* As with cursor buffers, drop the reference on the main thread, which
++       * also owns the other references and where the buffer was created.
++       */
++      meta_thread_queue_callback (to_release->thread,
++                                  NULL, NULL,
++                                  buffer,
++                                  g_object_unref);
++    }
++
++  g_free (to_release);
++}
++
++static RepeatAssignment *
++copy_repeat_assignment (CrtcFrame                    *crtc_frame,
++                        const MetaKmsPlaneAssignment *plane_assignment)
++{
++  MetaKmsDevice *device = meta_kms_crtc_get_device (crtc_frame->crtc);
++  RepeatAssignment *copy;
++
++  copy = g_new0 (RepeatAssignment, 1);
++  copy->thread = META_THREAD (meta_kms_device_get_kms (device));
++  copy->plane_assignment = *plane_assignment;
++  copy->plane_assignment.update = NULL;
++  copy->plane_assignment.fb_damage = NULL;
++  g_object_ref (copy->plane_assignment.buffer);
++
++  return copy;
++}
++
++static gboolean
++can_repeat_frames (CrtcFrame *crtc_frame)
++{
++  MetaKmsCrtc *crtc = crtc_frame->crtc;
++  MetaKmsDevice *device = meta_kms_crtc_get_device (crtc);
++
++  /* A repeat is an atomic commit setting the primary plane's FB_ID to the
++   * framebuffer it already scans out. The simple KMS interface has no plane
++   * commits; it would have to issue a legacy page flip instead, a different
++   * kernel interface whose behaviour on variable refresh rate outputs is not
++   * what is measured here. Repeats are hence not armed with it, i.e. n is 1.
++   */
++  if (!META_IS_KMS_IMPL_DEVICE_ATOMIC (crtc_frame->impl_device))
++    return FALSE;
++
++  /* Repeats are posted by the deadline timer, which the KMS thread does not
++   * use when it runs at normal priority with deadline timers enabled.
++   */
++  if (!crtc_frame->deadline.source)
++    {
++      if (!crtc_frame->repeat.logged_no_deadline_timer &&
++          meta_kms_crtc_get_current_state (crtc)->vrr.enabled)
++        {
++          meta_topic (META_DEBUG_KMS_DEADLINE,
++                      "CRTC %d not repeating frames: no deadline timer",
++                      meta_kms_crtc_get_id (crtc));
++          crtc_frame->repeat.logged_no_deadline_timer = TRUE;
++        }
++
++      return FALSE;
++    }
++
++  /* Repeats are aimed at page flip timestamps. */
++  if (!meta_kms_device_uses_monotonic_clock (device))
++    return FALSE;
++
++  return meta_kms_crtc_get_current_state (crtc)->vrr.enabled;
++}
++
++static void
++cancel_frame_repeats (CrtcFrame *crtc_frame)
++{
++  crtc_frame->repeat.n_flips = 0;
++  crtc_frame->repeat.next_flip = 0;
++  crtc_frame->repeat.armed_flip = 0;
++}
++
++static void
++reset_frame_repeats (CrtcFrame *crtc_frame)
++{
++  cancel_frame_repeats (crtc_frame);
++
++  release_repeat_assignment (&crtc_frame->repeat.pending_assignment);
++  release_repeat_assignment (&crtc_frame->repeat.assignment);
++
++  crtc_frame->repeat.last_content_presentation_us = 0;
++  crtc_frame->repeat.last_content_target_us = 0;
++  crtc_frame->repeat.n_content_intervals = 0;
++  crtc_frame->repeat.content_interval_idx = 0;
++}
++
++static gboolean
++is_content_update (CrtcFrame     *crtc_frame,
++                   MetaKmsUpdate *update)
++{
++  MetaKmsPlaneAssignment *plane_assignment;
++
++  plane_assignment =
++    meta_kms_update_get_primary_plane_assignment (update, crtc_frame->crtc);
++
++  return (plane_assignment &&
++          plane_assignment->buffer &&
++          !(plane_assignment->flags &
++            META_KMS_ASSIGN_PLANE_FLAG_FB_UNCHANGED));
++}
++
++/* Called for every update processed on the CRTC, before its flip. */
++static void
++update_repeat_flip_kind (CrtcFrame     *crtc_frame,
++                         MetaKmsUpdate *update)
++{
++  MetaKmsPlaneAssignment *plane_assignment;
++
++  if (crtc_frame->repeat.is_posting)
++    {
++      crtc_frame->repeat.pending_flip_kind = CRTC_FLIP_KIND_REPEAT;
++      return;
++    }
++
++  if (meta_kms_update_get_mode_sets (update))
++    {
++      crtc_frame->repeat.pending_flip_kind = CRTC_FLIP_KIND_OTHER;
++      reset_frame_repeats (crtc_frame);
++      return;
++    }
++
++  plane_assignment =
++    meta_kms_update_get_primary_plane_assignment (update, crtc_frame->crtc);
++  if (plane_assignment && !plane_assignment->buffer)
++    {
++      /* The primary plane is being disabled */
++      crtc_frame->repeat.pending_flip_kind = CRTC_FLIP_KIND_OTHER;
++      reset_frame_repeats (crtc_frame);
++      return;
++    }
++
++  if (!is_content_update (crtc_frame, update))
++    {
++      crtc_frame->repeat.pending_flip_kind = CRTC_FLIP_KIND_OTHER;
++      return;
++    }
++
++  cancel_frame_repeats (crtc_frame);
++
++  crtc_frame->repeat.pending_flip_kind = CRTC_FLIP_KIND_CONTENT;
++  crtc_frame->repeat.pending_target_presentation_time_us =
++    meta_kms_update_get_target_presentation_time (update);
++
++  release_repeat_assignment (&crtc_frame->repeat.pending_assignment);
++  if (can_repeat_frames (crtc_frame))
++    {
++      crtc_frame->repeat.pending_assignment =
++        copy_repeat_assignment (crtc_frame, plane_assignment);
++    }
++}
++
++/*
++ * The content interval is estimated from the last few intervals between
++ * content updates, the spacing of their target times where they have one;
++ * see meta_estimate_vrr_content_interval().
++ */
++static int64_t
++get_content_interval (CrtcFrame *crtc_frame)
++{
++  const MetaKmsCrtcState *crtc_state =
++    meta_kms_crtc_get_current_state (crtc_frame->crtc);
++
++  if (crtc_frame->repeat.n_content_intervals < N_CONTENT_INTERVAL_SAMPLES)
++    return 0;
++
++  return meta_estimate_vrr_content_interval (crtc_frame->repeat.content_interval_us,
++                                             N_CONTENT_INTERVAL_SAMPLES,
++                                             crtc_state->vrr.max_refresh_interval_us);
++}
++
++static void
++handle_content_presented (CrtcFrame *crtc_frame,
++                          int64_t    presentation_time_us)
++{
++  int64_t target_us = crtc_frame->repeat.pending_target_presentation_time_us;
++  int64_t interval_us = 0;
++  int64_t content_interval_us;
++  int n_flips;
++
++  /* Prefer the spacing of the client's target times, e.g. from
++   * wp_commit_timing_v1, and otherwise measure the content update period.
++   */
++  if (target_us && crtc_frame->repeat.last_content_target_us)
++    interval_us = target_us - crtc_frame->repeat.last_content_target_us;
++  else if (crtc_frame->repeat.last_content_presentation_us)
++    interval_us = presentation_time_us -
++                  crtc_frame->repeat.last_content_presentation_us;
++
++  crtc_frame->repeat.last_content_target_us = target_us;
++  crtc_frame->repeat.last_content_presentation_us = presentation_time_us;
++
++  if (interval_us > 0)
++    {
++      int idx = crtc_frame->repeat.content_interval_idx;
++
++      crtc_frame->repeat.content_interval_us[idx] = interval_us;
++      crtc_frame->repeat.content_interval_idx =
++        (idx + 1) % N_CONTENT_INTERVAL_SAMPLES;
++      crtc_frame->repeat.n_content_intervals =
++        MIN (crtc_frame->repeat.n_content_intervals + 1,
++             N_CONTENT_INTERVAL_SAMPLES);
++    }
++
++  /* The previous content buffer is no longer scanned out */
++  release_repeat_assignment (&crtc_frame->repeat.assignment);
++  crtc_frame->repeat.assignment =
++    g_steal_pointer (&crtc_frame->repeat.pending_assignment);
++
++  if (!crtc_frame->repeat.assignment)
++    return;
++
++  if (!can_repeat_frames (crtc_frame))
++    {
++      reset_frame_repeats (crtc_frame);
++      return;
++    }
++
++  content_interval_us = get_content_interval (crtc_frame);
++  if (!content_interval_us)
++    return;
++
++  n_flips = meta_kms_crtc_calculate_vrr_frame_repeat (crtc_frame->crtc,
++                                                      content_interval_us);
++  if (n_flips < 2)
++    return;
++
++  crtc_frame->repeat.anchor_us = presentation_time_us;
++  crtc_frame->repeat.interval_us = content_interval_us;
++  crtc_frame->repeat.n_flips = n_flips;
++  crtc_frame->repeat.next_flip = 1;
++
++  meta_topic (META_DEBUG_KMS_DEADLINE,
++              "CRTC %d presenting content interval %" G_GINT64_FORMAT " µs "
++              "as %d flips",
++              meta_kms_crtc_get_id (crtc_frame->crtc),
++              content_interval_us,
++              n_flips);
++}
++
++static void
++discard_repeat_flip (CrtcFrame *crtc_frame)
++{
++  if (crtc_frame->repeat.pending_flip_kind == CRTC_FLIP_KIND_CONTENT)
++    {
++      release_repeat_assignment (&crtc_frame->repeat.pending_assignment);
++    }
++
++  crtc_frame->repeat.pending_flip_kind = CRTC_FLIP_KIND_NONE;
++  cancel_frame_repeats (crtc_frame);
++}
++
++/*
++ * Arms the deadline timer for the next repeat, replacing any deadline of a
++ * cursor-only update, which is then posted together with the repeat.
++ *
++ * A pending update targeting a later presentation time, e.g. through
++ * wp_commit_timing_v1, stays pending while the repeats aimed before its
++ * target are posted; it is posted at its own deadline after them. A repeat
++ * always has the earlier deadline: it is aimed before the target, and its
++ * flip evasion includes the vertical blanking period the update's deadline
++ * is derived with. A pending update without a target goes first.
++ */
++static gboolean
++maybe_arm_frame_repeat (CrtcFrame *crtc_frame)
++{
++  int64_t next_deadline_us = 0;
++  int64_t next_presentation_us = 0;
++  int64_t pending_target_us = 0;
++  int64_t evasion_us;
++  int flip;
++
++  crtc_frame->repeat.armed_flip = 0;
++
++  if (!crtc_frame->repeat.next_flip)
++    return FALSE;
++
++  if (crtc_frame->pending_page_flip ||
++      crtc_frame->await_flush)
++    return FALSE;
++
++  if (crtc_frame->pending_update)
++    {
++      pending_target_us =
++        meta_kms_update_get_target_presentation_time (crtc_frame->pending_update);
++
++      /* Without a target, the pending update goes first */
++      if (!pending_target_us)
++        return FALSE;
++    }
++
++  if (!can_repeat_frames (crtc_frame))
++    {
++      reset_frame_repeats (crtc_frame);
++      return FALSE;
++    }
++
++  evasion_us = meta_kms_crtc_get_flip_evasion (crtc_frame->crtc);
++  flip =
++    meta_calculate_vrr_repeat_deadline (crtc_frame->repeat.anchor_us,
++                                        crtc_frame->repeat.interval_us,
++                                        crtc_frame->repeat.n_flips,
++                                        crtc_frame->repeat.next_flip,
++                                        evasion_us,
++                                        g_get_monotonic_time (),
++                                        &next_deadline_us,
++                                        &next_presentation_us);
++  if (!flip)
++    {
++      cancel_frame_repeats (crtc_frame);
++      return FALSE;
++    }
++
++  /* Never post a repeat that could delay the next content update */
++  if (!meta_should_post_vrr_repeat (crtc_frame->pending_update != NULL,
++                                    pending_target_us,
++                                    crtc_frame->repeat.anchor_us +
++                                    crtc_frame->repeat.interval_us,
++                                    next_presentation_us,
++                                    meta_kms_crtc_get_min_refresh_interval (crtc_frame->crtc),
++                                    evasion_us))
++    {
++      /* Later repeats would come even closer to the next content update */
++      if (!crtc_frame->pending_update)
++        cancel_frame_repeats (crtc_frame);
++      return FALSE;
++    }
++
++  crtc_frame->repeat.armed_flip = flip;
++
++  crtc_frame->deadline.armed = FALSE;
++  arm_crtc_frame_deadline_timer (crtc_frame,
++                                 next_deadline_us,
++                                 next_presentation_us);
++
++  return TRUE;
++}
++
++static MetaKmsUpdate *
++create_repeat_update (CrtcFrame *crtc_frame)
++{
++  MetaKmsDevice *device = meta_kms_crtc_get_device (crtc_frame->crtc);
++  MetaKmsPlaneAssignment *plane_assignment;
++  const MetaFixed16Rectangle *src_rect;
++  MtkRectangle damage_rect;
++  g_autoptr (MtkRegion) damage = NULL;
++  MetaKmsUpdate *update;
++  int flip;
++
++  flip = crtc_frame->repeat.armed_flip;
++  crtc_frame->repeat.armed_flip = 0;
++  crtc_frame->repeat.next_flip = flip + 1;
++
++  if (!crtc_frame->repeat.assignment ||
++      !can_repeat_frames (crtc_frame))
++    {
++      reset_frame_repeats (crtc_frame);
++      return NULL;
++    }
++
++  meta_topic (META_DEBUG_KMS_DEADLINE,
++              "CRTC %d posting repeat %d of %d",
++              meta_kms_crtc_get_id (crtc_frame->crtc),
++              flip,
++              crtc_frame->repeat.n_flips - 1);
++
++  update = meta_kms_update_new (device);
++  meta_kms_update_realize (update, crtc_frame->impl_device);
++  plane_assignment =
++    meta_kms_update_reassign_plane (update,
++                                    &crtc_frame->repeat.assignment->plane_assignment);
++
++  /* The framebuffer is unchanged, but plane assignments cannot express empty
++   * damage, and without damage clips the whole plane counts as damaged. Mark
++   * a single pixel as damaged, so that with selective updates on panel self
++   * refresh the whole frame is not transferred again.
++   */
++  src_rect = &plane_assignment->src_rect;
++  damage_rect = (MtkRectangle) {
++    .x = meta_fixed_16_to_int (src_rect->x),
++    .y = meta_fixed_16_to_int (src_rect->y),
++    .width = 1,
++    .height = 1,
++  };
++  damage = mtk_region_create_rectangle (&damage_rect);
++  meta_kms_plane_assignment_set_fb_damage (plane_assignment, damage);
++
++  return update;
++}
++
+ static gboolean
+ ensure_deadline_timer_armed (MetaKmsImplDevice *impl_device,
+                              CrtcFrame         *crtc_frame)
+@@ -1412,6 +1896,12 @@ ensure_deadline_timer_armed (MetaKmsImplDevice *impl_device,
+   if (!meta_kms_crtc_get_current_state (crtc_frame->crtc)->is_drm_mode_valid)
+     return FALSE;
+ 
++  /* A cursor-only update goes out with the next repeat, if there is one. A
++   * pending update targeted after the next repeat stays pending until then.
++   */
++  if (maybe_arm_frame_repeat (crtc_frame))
++    return TRUE;
++
+   kms_update = crtc_frame->pending_update;
+   if (kms_update)
+     {
+@@ -1492,6 +1982,7 @@ crtc_page_flip_feedback_flipped (MetaKmsCrtc  *crtc,
+   CrtcFrame *crtc_frame = user_data;
+   struct timeval page_flip_timeval;
+   int64_t presentation_time_us;
++  CrtcFlipKind flip_kind;
+ 
+   page_flip_timeval = (struct timeval) {
+     .tv_sec = tv_sec,
+@@ -1500,14 +1991,22 @@ crtc_page_flip_feedback_flipped (MetaKmsCrtc  *crtc,
+   presentation_time_us = meta_timeval_to_microseconds (&page_flip_timeval);
+   meta_kms_crtc_set_presentation_time (crtc, presentation_time_us);
+ 
++  flip_kind = crtc_frame->repeat.pending_flip_kind;
++  crtc_frame->repeat.pending_flip_kind = CRTC_FLIP_KIND_NONE;
++
++  /* Repeats must not shorten the intervals VRR updates are expected at */
+   if (crtc_frame->kms_ready_time_us &&
+       !crtc_frame->pending_update &&
++      flip_kind != CRTC_FLIP_KIND_REPEAT &&
+       meta_kms_crtc_get_current_state (crtc)->vrr.enabled)
+     {
+       meta_kms_crtc_set_vrr_presentation_time (crtc, presentation_time_us);
+       crtc_frame->kms_ready_time_us = 0;
+     }
+ 
++  if (flip_kind == CRTC_FLIP_KIND_CONTENT)
++    handle_content_presented (crtc_frame, presentation_time_us);
++
+   if (crtc_frame->deadline.is_deadline_page_flip &&
+       meta_is_topic_enabled (META_DEBUG_KMS_DEADLINE))
+     {
+@@ -1539,6 +2038,10 @@ crtc_page_flip_feedback_flipped (MetaKmsCrtc  *crtc,
+     }
+ 
+   notify_crtc_frame_ready (crtc_frame);
++
++  /* With an update pending, scheduling it has armed any repeat before it */
++  if (!crtc_frame->pending_update)
++    maybe_arm_frame_repeat (crtc_frame);
+ }
+ 
+ static void
+@@ -1547,6 +2050,9 @@ crtc_page_flip_feedback_ready (MetaKmsCrtc *crtc,
+ {
+   CrtcFrame *crtc_frame = user_data;
+ 
++  /* Without a page flip event there is no presentation time to aim at */
++  discard_repeat_flip (crtc_frame);
++
+   notify_crtc_frame_ready (crtc_frame);
+ }
+ 
+@@ -1556,6 +2062,7 @@ crtc_page_flip_feedback_mode_set_fallback (MetaKmsCrtc *crtc,
+ {
+   CrtcFrame *crtc_frame = user_data;
+ 
++  discard_repeat_flip (crtc_frame);
+   crtc_frame->pending_page_flip = FALSE;
+ }
+ 
+@@ -1566,6 +2073,7 @@ crtc_page_flip_feedback_discarded (MetaKmsCrtc  *crtc,
+ {
+   CrtcFrame *crtc_frame = user_data;
+ 
++  discard_repeat_flip (crtc_frame);
+   crtc_frame->pending_page_flip = FALSE;
+ }
+ 
+@@ -1672,6 +2180,8 @@ do_process (MetaKmsImplDevice *impl_device,
+       meta_kms_feedback_set_ready_time_us (feedback,
+                                            crtc_frame->kms_ready_time_us);
+ 
++      update_repeat_flip_kind (crtc_frame, update);
++
+       cursor_assignment =
+         meta_kms_update_get_cursor_plane_assignment (update, latch_crtc);
+       if (cursor_assignment)
+@@ -1732,6 +2242,7 @@ crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
+   ssize_t ret;
+   int64_t dispatch_time_us, update_done_time_us;
+   int64_t lateness_us, duration_us;
++  gboolean is_repeat = FALSE;
+ 
+   dispatch_time_us = g_get_monotonic_time ();
+ 
+@@ -1774,6 +2285,13 @@ crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
+         }
+     }
+ 
++  /* Nothing pending, or an update deferred to a target after the repeat */
++  if (!update && crtc_frame->repeat.armed_flip)
++    {
++      update = create_repeat_update (crtc_frame);
++      is_repeat = update != NULL;
++    }
++
+   update = meta_kms_impl_filter_update (impl,
+                                         crtc_frame->crtc,
+                                         update,
+@@ -1793,10 +2311,26 @@ crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
+       update = g_steal_pointer (&crtc_frame->pending_update);
+     }
+ 
++  crtc_frame->repeat.is_posting = is_repeat;
+   feedback = do_process (impl_device,
+                          crtc_frame->crtc,
+                          update,
+                          META_KMS_UPDATE_FLAG_NONE);
++  crtc_frame->repeat.is_posting = FALSE;
++
++  if (is_repeat && !meta_kms_feedback_did_pass (feedback))
++    {
++      cancel_frame_repeats (crtc_frame);
++
++      /* No page flip will follow; schedule an update that was deferred for
++       * the repeat at its own deadline.
++       */
++      if (crtc_frame->pending_update)
++        {
++          meta_kms_impl_device_schedule_process (impl_device, crtc);
++          return GINT_TO_POINTER (TRUE);
++        }
++    }
+ 
+   update_done_time_us = g_get_monotonic_time ();
+   /* Calculate how long after the planned start of deadline dispatch it finished */
+@@ -1853,6 +2387,7 @@ crtc_frame_free (CrtcFrame *crtc_frame)
+   g_clear_pointer (&crtc_frame->pending_update, meta_kms_update_free);
+   g_clear_pointer (&crtc_frame->submitted_update.kms_update, meta_kms_update_free);
+   g_clear_pointer (&crtc_frame->submitted_update.source, g_source_destroy);
++  reset_frame_repeats (crtc_frame);
+   g_free (crtc_frame);
+ }
+ 
+@@ -1963,6 +2498,14 @@ queue_update (MetaKmsImplDevice *impl_device,
+ {
+   g_assert (update);
+ 
++  /* New content to be posted as soon as possible replaces the repeats of the
++   * content on screen. Content targeting a later presentation time leaves
++   * the repeats aimed before its target in place.
++   */
++  if (is_content_update (crtc_frame, update) &&
++      !meta_kms_update_get_target_presentation_time (update))
++    cancel_frame_repeats (crtc_frame);
++
+   if (crtc_frame->pending_update)
+     {
+       meta_kms_update_merge_from (crtc_frame->pending_update, update);
+@@ -2268,6 +2811,7 @@ meta_kms_impl_device_await_flush (MetaKmsImplDevice *impl_device,
+ 
+   crtc_frame = ensure_crtc_frame (impl_device, crtc);
+   crtc_frame->await_flush = TRUE;
++  cancel_frame_repeats (crtc_frame);
+ 
+   if (crtc_frame->deadline.armed)
+     disarm_crtc_frame_deadline_timer (crtc_frame);
+@@ -2352,6 +2896,9 @@ disarm_all_frame_sources (MetaKmsImplDevice *impl_device)
+       crtc_frame->pending_page_flip = FALSE;
+       disarm_crtc_frame_deadline_timer (crtc_frame);
+ 
++      /* Mode sets, device disabling and shutdown */
++      reset_frame_repeats (crtc_frame);
++
+       discard_update (impl_device, &crtc_frame->pending_update);
+       discard_update (impl_device, &crtc_frame->submitted_update.kms_update);
+       g_clear_pointer (&crtc_frame->submitted_update.source, g_source_destroy);
+@@ -2471,7 +3018,10 @@ meta_kms_impl_device_discard_pending_page_flips (MetaKmsImplDevice *impl_device)
+ 
+       g_hash_table_iter_init (&iter, priv->crtc_frames);
+       while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &crtc_frame))
+-        discard_update (impl_device, &crtc_frame->pending_update);
++        {
++          discard_update (impl_device, &crtc_frame->pending_update);
++          reset_frame_repeats (crtc_frame);
++        }
+ 
+       l = priv->inhibited_updates;
+       while (l)
+diff --git a/src/backends/native/meta-kms.c b/src/backends/native/meta-kms.c
+index ad58cea..3f389cc 100644
+--- a/src/backends/native/meta-kms.c
++++ b/src/backends/native/meta-kms.c
+@@ -106,6 +106,13 @@ meta_kms_discard_pending_page_flips (MetaKms *kms)
+                                meta_kms_discard_pending_page_flips_in_impl,
+                                NULL,
+                                NULL);
++
++  /* Discarding drops the buffers the KMS thread kept for repeating frames,
++   * and queues their release to this thread. Dispatch it now, before the
++   * caller destroys the onscreens those buffers came from: a buffer locked
++   * from a gbm_surface releases its gbm_bo to that surface when finalized.
++   */
++  meta_thread_flush_callbacks (META_THREAD (kms));
+ }
+ 
+ static gpointer
+-- 
+2.54.0 (Apple Git-157)
+

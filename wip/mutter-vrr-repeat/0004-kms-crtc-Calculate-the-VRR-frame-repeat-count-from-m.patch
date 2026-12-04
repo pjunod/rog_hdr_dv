@@ -1,0 +1,166 @@
+From 24ccc8690b52ee734420803e4791681a19e671cb Mon Sep 17 00:00:00 2001
+From: claude-agent <claude-agent@users.noreply.invalid>
+Date: Sun, 29 Nov 2026 12:10:47 -0500
+Subject: [PATCH 4/5] kms/crtc: Calculate the VRR frame repeat count from
+ measured limits
+
+Add meta_kms_crtc_calculate_vrr_frame_repeat(), returning how many evenly
+spaced flips present a content update of a given interval without the
+panel repeating it by itself.
+
+The longest flip interval is the panel's own maximum refresh interval,
+from the minimum refresh rate the output reports, rather than the 1/30 s
+bound used for flush updates. The shortest flip interval is the refresh
+interval of the mode, exposed as meta_kms_crtc_get_min_refresh_interval().
+
+The margin around the panel's own repeats is the vertical blanking period
+plus a fixed 3 ms guard for presentation jitter. A composited update
+presents up to about 3 ms after its even schedule (99th percentile on the
+test laptop, measured once framebuffers were reused), because its commit
+waits for the composition to render. With an 800 us guard, 25 Hz content
+(1.7 ms before the panel's second repeat on a 48 Hz minimum) still met
+that repeat in 13% of frames and was held 46 ms instead of 40 ms. With
+3 ms, 23.976, 24 and 25 Hz get three flips and 50 Hz two; 29.97, 30,
+59.94 and 60 Hz are left alone. The guard is empirical (one panel, one
+load) and compensates for the render-latency spread rather than removing
+it; it should shrink once updates are presented at a target latency.
+
+The margin is deliberately not the measured flip evasion, exposed as
+meta_kms_crtc_get_flip_evasion() for the repeat deadlines: flips are
+already committed that far ahead of their presentation time. Counting it
+again tied the margin to commit latency, which was about 3 ms while every
+commit also bound a new framebuffer and now is about 0.05 ms.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/backends/native/meta-kms-crtc-private.h |  7 ++
+ src/backends/native/meta-kms-crtc.c         | 96 +++++++++++++++++++++
+ 2 files changed, 103 insertions(+)
+
+diff --git a/src/backends/native/meta-kms-crtc-private.h b/src/backends/native/meta-kms-crtc-private.h
+index 46bbbaf..6551024 100644
+--- a/src/backends/native/meta-kms-crtc-private.h
++++ b/src/backends/native/meta-kms-crtc-private.h
+@@ -71,5 +71,12 @@ gboolean meta_kms_crtc_determine_deadline (MetaKmsCrtc    *crtc,
+                                            int64_t        *out_next_presentation_us,
+                                            GError        **error);
+ 
++int64_t meta_kms_crtc_get_flip_evasion (MetaKmsCrtc *crtc);
++
++int64_t meta_kms_crtc_get_min_refresh_interval (MetaKmsCrtc *crtc);
++
++int meta_kms_crtc_calculate_vrr_frame_repeat (MetaKmsCrtc *crtc,
++                                              int64_t      content_interval_us);
++
+ void meta_kms_crtc_set_is_leased (MetaKmsCrtc *crtc,
+                                   gboolean     leased);
+diff --git a/src/backends/native/meta-kms-crtc.c b/src/backends/native/meta-kms-crtc.c
+index 29799a8..db8b8bf 100644
+--- a/src/backends/native/meta-kms-crtc.c
++++ b/src/backends/native/meta-kms-crtc.c
+@@ -805,6 +805,102 @@ get_max_refresh_interval (MetaKmsCrtc *crtc)
+               MAXIMUM_REFRESH_INTERVAL_US);
+ }
+ 
++/*
++ * The time a flip needs from its commit until the scanout it is meant for
++ * begins: the measured deadline evasion, which follows the duration and the
++ * lateness of past commits on this CRTC, plus the vertical blanking period.
++ * meta_kms_crtc_determine_deadline() subtracts the same quantity from a
++ * presentation time to get the deadline of an update.
++ */
++int64_t
++meta_kms_crtc_get_flip_evasion (MetaKmsCrtc *crtc)
++{
++  if (!crtc->current_state.is_drm_mode_valid)
++    return 0;
++
++  return meta_kms_crtc_get_deadline_evasion (crtc) +
++         meta_calculate_drm_mode_vblank_duration_us (&crtc->current_state.drm_mode);
++}
++
++/*
++ * The refresh interval of the mode, i.e. the shortest refresh interval with
++ * variable refresh rate, or 0 without a valid mode.
++ */
++int64_t
++meta_kms_crtc_get_min_refresh_interval (MetaKmsCrtc *crtc)
++{
++  float refresh_rate;
++
++  if (!crtc->current_state.is_drm_mode_valid)
++    return 0;
++
++  refresh_rate =
++    meta_calculate_drm_mode_refresh_rate (&crtc->current_state.drm_mode);
++  if (refresh_rate <= 0.0f)
++    return 0;
++
++  return (int64_t) (0.5 + G_USEC_PER_SEC / refresh_rate);
++}
++
++/*
++ * The guard around the panel's own repeats when deciding whether content
++ * collides with them: the vertical blanking period plus a fixed allowance
++ * for presentation jitter. A composited content update presents up to
++ * about 3 ms after its even schedule (the 99th percentile measured on a
++ * 48-240 Hz panel), because its commit waits for the composition to
++ * render. 25 Hz content, 1.7 ms before the panel's second repeat on a
++ * 48 Hz minimum, and 50 Hz content, 0.8 ms before its first, are inside
++ * that allowance. The value is empirical: one measurement on one panel
++ * under one load. It compensates for the render-latency spread rather than
++ * removing it, and should shrink once updates are presented at a target
++ * latency. The flip evasion is not part of it: flips are already
++ * committed that far ahead of their presentation time (see
++ * meta_kms_crtc_determine_deadline()).
++ */
++#define VRR_COLLISION_GUARD_US 3000
++
++static int64_t
++get_vrr_collision_margin (MetaKmsCrtc *crtc)
++{
++  return VRR_COLLISION_GUARD_US +
++         meta_calculate_drm_mode_vblank_duration_us (&crtc->current_state.drm_mode);
++}
++
++/*
++ * Returns the number of evenly spaced flips that present one content update
++ * with the given interval without the panel repeating it by itself, or 1 if
++ * no repeat is needed or possible; see meta_calculate_vrr_frame_repeat().
++ *
++ * The longest flip interval is the panel's own maximum refresh interval, from
++ * the minimum refresh rate the output reports, not the shorter interval
++ * get_max_refresh_interval() bounds Mutter's own flush updates with. It is
++ * reduced by get_vrr_collision_margin(), not by the flip evasion, which the
++ * repeat deadlines already include. The shortest flip interval is the
++ * refresh interval of the mode.
++ */
++int
++meta_kms_crtc_calculate_vrr_frame_repeat (MetaKmsCrtc *crtc,
++                                          int64_t      content_interval_us)
++{
++  const MetaKmsCrtcState *crtc_state = &crtc->current_state;
++  int64_t min_refresh_interval_us;
++
++  if (!crtc_state->is_drm_mode_valid ||
++      !crtc_state->vrr.enabled ||
++      crtc_state->vrr.max_refresh_interval_us <= 0)
++    return 1;
++
++  min_refresh_interval_us = meta_kms_crtc_get_min_refresh_interval (crtc);
++  if (!min_refresh_interval_us)
++    return 1;
++
++  return meta_calculate_vrr_frame_repeat (content_interval_us,
++                                          crtc_state->vrr.max_refresh_interval_us,
++                                          min_refresh_interval_us,
++                                          get_vrr_collision_margin (crtc),
++                                          NULL);
++}
++
+ gboolean
+ meta_kms_crtc_target_is_after_expected (int64_t expected_presentation_time_us,
+                                         int64_t target_presentation_time_us)
+-- 
+2.54.0 (Apple Git-157)
+

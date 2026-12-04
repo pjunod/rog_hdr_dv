@@ -1,0 +1,83 @@
+From 214954eda913bca83ba9ff259d91fc0ffc30c373 Mon Sep 17 00:00:00 2001
+From: claude-agent <claude-agent@users.noreply.invalid>
+Date: Sun, 29 Nov 2026 12:10:13 -0500
+Subject: [PATCH 3/5] kms/update: Add a function assigning a plane assignment
+ again
+
+Add meta_kms_update_reassign_plane(), which assigns the buffer of an
+existing plane assignment to the same plane again, with the same
+rectangles, flags and plane properties. The source assignment may be a
+copy kept after its update was processed.
+
+The buffer is set as a new framebuffer, so the kernel sees a real plane
+update. This will be used to repeat a content frame on variable refresh
+rate outputs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/backends/native/meta-kms-update-private.h |  3 ++
+ src/backends/native/meta-kms-update.c         | 34 +++++++++++++++++++
+ 2 files changed, 37 insertions(+)
+
+diff --git a/src/backends/native/meta-kms-update-private.h b/src/backends/native/meta-kms-update-private.h
+index 9d5ab31..824a27e 100644
+--- a/src/backends/native/meta-kms-update-private.h
++++ b/src/backends/native/meta-kms-update-private.h
+@@ -193,6 +193,9 @@ void meta_kms_plane_assignment_set_color_encoding (MetaKmsPlaneAssignment
+ void meta_kms_plane_assignment_set_color_range (MetaKmsPlaneAssignment      *plane_assignment,
+                                                 MetaKmsPlaneYCbCrColorRange  range);
+ 
++MetaKmsPlaneAssignment * meta_kms_update_reassign_plane (MetaKmsUpdate                *update,
++                                                         const MetaKmsPlaneAssignment *other_assignment);
++
+ META_EXPORT_TEST
+ MetaKmsPlaneAssignment * meta_kms_update_get_primary_plane_assignment (MetaKmsUpdate *update,
+                                                                        MetaKmsCrtc   *crtc);
+diff --git a/src/backends/native/meta-kms-update.c b/src/backends/native/meta-kms-update.c
+index 475660e..7478c39 100644
+--- a/src/backends/native/meta-kms-update.c
++++ b/src/backends/native/meta-kms-update.c
+@@ -327,6 +327,40 @@ meta_kms_update_unassign_plane (MetaKmsUpdate *update,
+   return plane_assignment;
+ }
+ 
++/*
++ * Assigns the buffer of @other_assignment to its plane again, with the same
++ * source and destination rectangles, flags and plane properties.
++ * @other_assignment may be a copy whose update no longer exists. The buffer
++ * is set as a new framebuffer, i.e. META_KMS_ASSIGN_PLANE_FLAG_FB_UNCHANGED
++ * is cleared. Damage is not copied. The caller is responsible for keeping
++ * the buffer alive until the update has been processed.
++ */
++MetaKmsPlaneAssignment *
++meta_kms_update_reassign_plane (MetaKmsUpdate                *update,
++                                const MetaKmsPlaneAssignment *other_assignment)
++{
++  MetaKmsPlaneAssignment *plane_assignment;
++
++  g_return_val_if_fail (other_assignment->buffer, NULL);
++
++  plane_assignment =
++    meta_kms_update_assign_plane (update,
++                                  other_assignment->crtc,
++                                  other_assignment->plane,
++                                  other_assignment->buffer,
++                                  other_assignment->src_rect,
++                                  other_assignment->dst_rect,
++                                  other_assignment->flags &
++                                  ~META_KMS_ASSIGN_PLANE_FLAG_FB_UNCHANGED);
++
++  plane_assignment->rotation = other_assignment->rotation;
++  plane_assignment->cursor_hotspot = other_assignment->cursor_hotspot;
++  plane_assignment->color_encoding = other_assignment->color_encoding;
++  plane_assignment->color_range = other_assignment->color_range;
++
++  return plane_assignment;
++}
++
+ void
+ meta_kms_update_mode_set (MetaKmsUpdate *update,
+                           MetaKmsCrtc   *crtc,
+-- 
+2.54.0 (Apple Git-157)
+
