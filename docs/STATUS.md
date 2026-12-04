@@ -1,5 +1,15 @@
 # Status — what is working and what remains
 
+**December 3, 2026 — authored FLAC channel layouts.**
+The GStreamer Good candidate reads valid FLAC channel-mask metadata before
+negotiating PCM. This preserves the side-surround positions declared by a
+six-channel file, preserves explicitly unpositioned audio and keeps the
+default for missing, partial or inconsistent assignments. Debian packaging
+pins the deployed adaptive HLS libgcrypt backend. The Ubuntu source, existing
+RTP security patches and installed recovery package are retained. The
+corrected Debian build and package qualification are in progress.
+[Decoder source and regression](../patches/ubuntu-gst-plugins-good-dovi/0010-flacdec-preserve-authored-channel-positions.patch).
+
 **November 29, 2026 — packaged WebKitGTK DTS channel labels verified.**
 GStreamer bad12 maps the DTS core three-front, two-surround layout to
 side surrounds. The exact decoder passed WebKitGTK 5.1 and stereo checks.

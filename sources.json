@@ -981,8 +981,8 @@
       "component": "ubuntu-gst-plugins-good-dovi",
       "base_commit": "3b885453eb48ba92afb374e6445ce2853dfe32af",
       "base_tree": "c82eb36cbfd3367a4c350956c86322c1be29bd98",
-      "candidate_commit": "a77b312a829f9896d2fb0b246cb0017e085aea6b",
-      "candidate_tree": "ae1db6c29a9e547172bc7693ec698b9b5ade03dd",
+      "candidate_commit": "0e8344b3f7a5cb4bddb4e818f80d6ed03a9fd71a",
+      "candidate_tree": "aafd8cf3479522a9bddf2a124cdddcdf6d8ed121",
       "source_origin": {
         "kind": "ubuntu-source-package",
         "package": "gst-plugins-good1.0",
@@ -1021,13 +1021,15 @@
         "0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch",
         "0007-debian-version-the-filter-forwarding-deinterlacer.patch",
         "0008-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch",
-        "0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch"
+        "0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch",
+        "0010-flacdec-preserve-authored-channel-positions.patch",
+        "0011-debian-retain-the-adaptive-HLS-crypto-backend.patch"
       ],
-      "patch_count": 9,
-      "candidate_status": "Rebased the existing Dolby series onto Ubuntu 1.28.7-1ubuntu0.1, retaining CVE-2026-111183 RTP L8/L16/L24 depayloading channel-count bounds. Strict generated git-am replay matches the complete 1795-path candidate tree ae1db6c29a9e547172bc7693ec698b9b5ade03dd. Imported authorship is retained; refreshed patch envelopes and packaging contexts bind the new source base. Focused compiler link loop established with GCC 15.3 and GStreamer 1.28.7 headers/libraries. Normal binary package compilation succeeded with unit tests disabled; every post-build quilt-applied tracked path and executable mode matches the pinned candidate. Focused test execution, runtime qualification and installation remain pending; prior acceptance receipts remain historical. Adds a source-bound guarded-array regression for the retained Ubuntu RTP helper at 1/64/65/128 channels and capacities 0/1/64; test execution remains pending.",
-      "previous_candidate_commit": "d19e8df9670a6ed4e60be4200dab35cfce855cef",
-      "previous_candidate_tree": "2595a47937313572c8e3a03f92e80a16283322fd",
-      "candidate_package_version": "1.28.7-1ubuntu0.1+rogdv4",
+      "patch_count": 11,
+      "candidate_status": "The next GStreamer Good build interprets authored FLAC channel masks before PCM negotiation, retaining default order for missing or inconsistent masks. The in-tree regression uses a synthetic six-channel fixture to verify tags, fallback and unchanged samples. Debian packaging explicitly retains the installed adaptive HLS libgcrypt backend. The prior installed rogdv4 source remains the rollback pin, including Ubuntu RTP channel-count security fixes. Normal Debian build and signed package qualification are pending.",
+      "previous_candidate_commit": "a77b312a829f9896d2fb0b246cb0017e085aea6b",
+      "previous_candidate_tree": "ae1db6c29a9e547172bc7693ec698b9b5ade03dd",
+      "candidate_package_version": "1.28.7-1ubuntu0.1+rogdv5",
       "previous_source_origin": {
         "kind": "ubuntu-source-package",
         "artifacts": [

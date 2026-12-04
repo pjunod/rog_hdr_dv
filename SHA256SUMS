@@ -388,6 +388,8 @@ f3c18bb5dcd9a49bbd2985399e18368662f3a0bb266696f4ff4473b387d78b09  patches/ubuntu
 35ba57175443883f0e5dd3ad80a548dccbff004f6ef7ef9ca201be89ed0dbdc6  patches/ubuntu-gst-plugins-base-rpu/0007-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch
 7c6314f74709f2adc39d77b712e14a9dc6d232ef054011add14ce8b5b700eb14  patches/ubuntu-gst-plugins-good-dovi/0008-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch
 b04b7111238ced245521c7f72a8edc134c416bdd145e1e95c919f5103ae306b0  patches/ubuntu-gst-plugins-good-dovi/0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch
+75be312d865319909229f0aa497666b4e00c71573fe984a9a3339e19a976cacf  patches/ubuntu-gst-plugins-good-dovi/0010-flacdec-preserve-authored-channel-positions.patch
+e14f261a8f31c7b5f6bed242d7b71d29579cba87fb5534bc4ebf4b84b37fbc70  patches/ubuntu-gst-plugins-good-dovi/0011-debian-retain-the-adaptive-HLS-crypto-backend.patch
 27cd19fe6df8be03a7e86e3724b90389718cad2ec803b823ac6437ac581cc363  patches/ubuntu-gst-plugins-base-rpu/0008-debian-preserve-private-ABI-version-ordering-on-Ubuntu-security.patch
 c58a2402ca732269cb06bbcded5ac2a21cb961ebda9867da27c4e6183c380a05  patches/ubuntu-gst-plugins-bad-rpu/0019-play-refresh-paused-subtitles-at-the-current-accurate-position.patch
 5f5d814106f9de28adcc021cb1ed59cf8f8dd2227532e87f98099ac081adcd1b  patches/ubuntu-gst-plugins-bad-rpu/0020-debian-version-the-paused-subtitle-refresh.patch
