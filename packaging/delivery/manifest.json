@@ -263,7 +263,7 @@
         "amd64"
       ],
       "shadows_ubuntu": true,
-      "version": "1.28.7-1ubuntu0.1+rogdv4",
+      "version": "1.28.7-1ubuntu0.1+rogdv5",
       "reconcile_with": "patches/ubuntu-gst-plugins-good-dovi",
       "forgejo": {
         "component": "ubuntu-gst-plugins-good-dovi",
