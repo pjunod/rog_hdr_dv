@@ -69,7 +69,7 @@
    ],
    "note": "first (cold) run drops at start-up without any Dolby processing"
   },
-  "startup_drop_finding": "Start-up drops occur on cold starts on the plain HEVC path as well, so they are not caused by Dolby mapping; warm runs drop none. Unconfirmed: see presentation_caveat.",
+  "startup_drop_finding": "Start-up drops occur on cold starts on the plain HEVC path as well, so they are not caused by Dolby mapping; warm runs drop none. Unconfirmed: see presentation_caveat. Superseded 2026-12-04 by evidence/firefox-presentation-lab5-20261204.json: in presented playback the Dolby route drops about twice as often as plain HEVC.",
   "presentation_caveat": "Session state during these +rogdv4.3 runs (about 01:38-02:35 UTC on 2026-12-04) was not recorded, and whether the session was unlocked with the window on screen cannot be established now. The seat0 session has been idle since 02:20:51 UTC (loginctl IdleSinceHint), so the runs after then were on an idle, and by 02:21 locked, session. All counts here, including the dropped-frame counts, are therefore decode-only: they do not show that frames were composited or presented. The startup_drop_finding (cold-start drops on the plain HEVC path too) compares dropped-frame counts and is unconfirmed until it is repeated in an unlocked session with the window on screen."
  },
  "system_regressions": {
