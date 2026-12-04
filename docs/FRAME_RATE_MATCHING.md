@@ -365,11 +365,11 @@ clients to target presentation times.
 | 25 fps | — | 92% → 49% |
 | 30 fps | — | 97% → 14% |
 
-**Corrected rule.** The repeat rule in section 5 (H2, correction C) was wrong for 25–30 fps. Repeats there create the collision that the content alone avoids. Repeats are needed only when content becomes due within one minimum refresh plus a margin after one of the panel's own repeats begins, or within the margin before one. On this panel that is 23.976 and 24 fps; every other rate gets one flip. Revision 2 of the series implements this. It was built and unit-tested on brix2 on 2026-12-03 (below) and is not yet installed.
+**Corrected rule.** The repeat rule in section 5 (H2, correction C) was wrong for 25–30 fps. Repeats there create the collision that the content alone avoids. Repeats are needed only when content becomes due within one minimum refresh plus a margin after one of the panel's own repeats begins, or within the margin before one. On this panel that is 23.976 and 24 fps; every other rate gets one flip. Revision 2 of the series implements this. It was built and unit-tested on a fleet build host on 2026-12-03 (below) and is not yet installed.
 
 **CRC.** Per-refresh CRC is unavailable on this laptop. The tool's path used the CRTC object ID instead of the index, and, independently, Secure Boot lockdown denies the CRC node to root ("debugfs access is restricted"). Content identity needs another method.
 
-**Revision 2 built (2026-12-03 00:01 UTC).** The fleet controller built `2cc0700` on brix2 in the pinned Ubuntu image: 4003/4003 build steps, and the four Meson suites (kms-utils, frame-clock, frame-clock-passive, frame-clock-timeline) passed. It produced nine packages at `51.0-1ubuntu3+nativehdr17+vrrrepeat2`. The archive and every package checksum were verified independently. Nothing has been installed.
+**Revision 2 built (2026-12-03 00:01 UTC).** The fleet controller built `2cc0700` on a fleet build host in the pinned Ubuntu image: 4003/4003 build steps, and the four Meson suites (kms-utils, frame-clock, frame-clock-passive, frame-clock-timeline) passed. It produced nine packages at `51.0-1ubuntu3+nativehdr17+vrrrepeat2`. The archive and every package checksum were verified independently. Nothing has been installed.
 
 **Where the 24 fps content-after-repeat delay is (analysis of the same traces).**
 

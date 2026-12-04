@@ -32,7 +32,7 @@ The patches apply on top of the `ubuntu-mutter` series: Ubuntu `51.0-1ubuntu3` p
 
 **Still open.** Even with three flips at 24 fps, the per-frame flip intervals run about 12.3, 14.0 and 15–17 ms. The content flip lands up to 3 ms late against the repeat grid, so holds are not yet within 1 ms. Partly attributed (FRAME_RATE_MATCHING.md, December 2): the larger share is in i915 between Mutter's ioctl and the arm. It is not a wait on the preceding repeat, and repeat commits are slow too. The smaller share is Mutter's commit-to-ioctl after a repeat. vrrrepeat2 is expected to keep the film improvement and restore 25/30. It needs an attended measurement before anything moves out of `wip/`.
 
-**Built.** Revision 2 (`2cc0700`) was built on brix2 by the fleet controller on 2026-12-03: 4003/4003 steps, the kms-utils, frame-clock, frame-clock-passive and frame-clock-timeline suites passed, and nine `+vrrrepeat2` packages were produced and checksum-verified. It has not been installed or measured on the laptop.
+**Built.** Revision 2 (`2cc0700`) was built on a fleet build host by the fleet controller on 2026-12-03: 4003/4003 steps, the kms-utils, frame-clock, frame-clock-passive and frame-clock-timeline suites passed, and nine `+vrrrepeat2` packages were produced and checksum-verified. It has not been installed or measured on the laptop.
 
 ## Revision 4 and 5 (2026-12-03): reuse framebuffers (0000)
 
