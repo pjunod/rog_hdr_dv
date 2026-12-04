@@ -101,7 +101,13 @@ Two causes remain:
   - Content jitter moves a slot by a quarter of itself, so settled slot spacing varies by at most about 0.15 ms.
 - **Tests.** New `startup` and `bias` cases fail against v12's controller and pass on v13: 23/23 under the stub build. Removing the correction, not setting the phase, not shifting it, or using K = 16 each fails a test.
 - **Simulation (stub build, worst of 20 seeds).** Converging start-up with a 0.49 ms mean estimate error: maximum slack after lock 26.8 ms on v12, 7.6 ms on v13. With start-up intervals that fall outside the gate, neither version drifts.
-- The version is `+vrrrepeat13`. Not yet built or measured.
+- The version is `+vrrrepeat13`.
+- **Measured (Dec 4) [same boot, installed FFmpeg +rogdv4.5 for both stock and candidate, tool 62b9981].** All gates passed, including G6, which was pre-registered for v13: candidate arrival-to-arm p95 at most stock + 5 ms at every rate.
+  - Within 1 ms: 80.9 / 84.4 / 89.7 / 85.7% at 24 / 25 / 30 / 60 fps (stock 13.9 / 33.5 / 42.9 / 42.7%).
+  - The 30 fps p95 is 13.0 ms (stock 9.3), against 27.4 ms on v12. The start-up ramp is gone: 30 fps commit-to-arm stays at about 11–12 ms after lock.
+  - Steady 30 fps commit-to-arm is about 3 ms above v12's. The hold (fence to ioctl) is unchanged at a median of 4.5 ms. The extra time is in the GPU composite: 6.2 ms against 3.9 ms for both v12 and the same-boot stock. 0007 changes only when the KMS thread commits; the cause is not established.
+  - The probe case did not run: the launcher looked for libmutter-clutter in the wrong directory. No probe was attached.
+  - The decoder differs from the v12 run, so absolute numbers compare only within a same-boot pair.
 
 **Revision 12 (2026-12-04): fixes for the review of v11; 0007 and 0009 change, and 0000–0006 and 0008 are byte-identical.**
 - Finding 1 (mitigated, not fixed): every content update on the lock path releases the pending update's synthesized hold before it gets its own target, so a merged update carries the new slot or none. Slots lie at most `interval − 1 ms − 1 ms margin` ahead (`get_max_slack()`), not one full interval. The merge still replaces the held frame's plane assignment. If the next update is ready before the held one posts, the held frame is still not shown. The cap leaves only about 0.5–1.5 ms against the render-time spread. Such drops are not counted.
