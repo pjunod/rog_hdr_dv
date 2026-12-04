@@ -1,0 +1,190 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ROG HDR contributors <rog-hdr@invalid>
+Date: Thu, 3 Dec 2026 12:00:00 +0000
+Subject: [PATCH] Locate the Dolby Vision RPU after the picture's last VCL NAL
+ unit
+
+Both the default and the strict Dolby metadata paths accepted a type-62
+RPU only when it was the last NAL unit of the packet. A dvhe sample entry
+allows in-band parameter sets, and Profile 5 streams carry the next IRAP's
+VPS, SPS and PPS at the end of the preceding access unit's packet:
+
+  TRAIL slice, suffix SEI, RPU, VPS, SPS, PPS
+
+The picture's own RPU was therefore ignored once per GOP. Strict mode
+published no Dolby metadata for that picture; default mode silently
+attached the previous picture's state.
+
+Replace the last-NAL rule with one locator shared by both modes. It
+accepts exactly one layer-0, temporal-id-0 RPU after the picture's last
+VCL NAL unit (any layer), followed only by layer-0 NAL units that may
+start the next access unit: VPS, SPS, PPS, AUD and prefix SEI. Those
+trailing NAL units are still decoded by the normal NAL loop. A packet
+without a VCL NAL unit, and extradata, carry no RPU.
+
+The RPU is still parsed in the pre-scan before any slice is decoded, so
+frame threads observe it as before. Strict mode stays fail-closed: any
+type-62 NAL unit the locator does not accept (a second RPU, an RPU before
+the last VCL NAL unit, an RPU on another layer or temporal sub-layer, or
+an RPU followed by EOS, EOB, filler, suffix SEI, type 63 or a reserved or
+unspecified type) flushes the Dolby context and drops the raw RPU of the
+access unit. Default mode keeps its existing behaviour when no RPU is
+located.
+
+Bump the package revision to +rogdv4.3.
+---
+ debian/changelog          |   8 +++
+ libavcodec/hevc/hevcdec.c | 102 ++++++++++++++++++++++++++------------
+ 2 files changed, 77 insertions(+), 33 deletions(-)
+
+diff --git a/debian/changelog b/debian/changelog
+index 82d580d..0051525 100644
+--- a/debian/changelog
++++ b/debian/changelog
+@@ -1,3 +1,11 @@
++ffmpeg (7:8.1.2-2ubuntu2+rogdv4.3) stonking; urgency=medium
++
++  * Locate the Dolby Vision RPU of each picture after its last VCL NAL unit
++    instead of requiring it to end the packet, so that next access unit
++    parameter sets in dvhe streams no longer drop or misattribute metadata.
++
++ -- ROG HDR contributors <rog-hdr@invalid>  Thu, 03 Dec 2026 12:00:00 +0000
++
+ ffmpeg (7:8.1.2-2ubuntu2+rogdv4.2) stonking; urgency=medium
+ 
+   * Require the public provider target API v2 SDK capability.
+diff --git a/libavcodec/hevc/hevcdec.c b/libavcodec/hevc/hevcdec.c
+index 8fca115..574d7dd 100644
+--- a/libavcodec/hevc/hevcdec.c
++++ b/libavcodec/hevc/hevcdec.c
+@@ -3721,11 +3721,60 @@ static void decode_reset_recovery_point(HEVCContext *s)
+     s->sei.recovery_point.has_recovery_poc = 0;
+ }
+ 
++/*
++ * Locate the Dolby Vision RPU of the picture carried by a packet.
++ *
++ * Dolby Vision RPUs masquerade as unspecified NAL units of type 62 and follow
++ * the last VCL NAL unit of their access unit. A packet may additionally carry
++ * NAL units that start the next access unit: a dvhe stream with in-band
++ * parameter sets places the next IRAP's VPS, SPS and PPS after the RPU of
++ * the preceding picture. Accept exactly one layer-0, temporal-id-0 RPU after
++ * the last VCL NAL unit, followed only by layer-0 NAL units that may start an
++ * access unit (VPS, SPS, PPS, AUD, prefix SEI). A packet without a VCL NAL
++ * unit carries no RPU. Return the RPU index or a negative value.
++ */
++static int hevc_locate_au_rpu(const H2645Packet *pkt)
++{
++    int last_vcl = -1, rpu = -1;
++
++    for (int i = 0; i < pkt->nb_nals; i++) {
++        const H2645NAL *nal = &pkt->nals[i];
++        if (nal->type <= HEVC_NAL_RSV_VCL31)
++            last_vcl = i;
++        else if (nal->type == HEVC_NAL_UNSPEC62) {
++            if (rpu >= 0)
++                return -1;
++            rpu = i;
++        }
++    }
++    if (last_vcl < 0 || rpu < last_vcl)
++        return -1;
++    if (pkt->nals[rpu].nuh_layer_id || pkt->nals[rpu].temporal_id ||
++        pkt->nals[rpu].size <= 2)
++        return -1;
++    for (int i = rpu + 1; i < pkt->nb_nals; i++) {
++        const H2645NAL *nal = &pkt->nals[i];
++        if (nal->nuh_layer_id)
++            return -1;
++        switch (nal->type) {
++        case HEVC_NAL_VPS:
++        case HEVC_NAL_SPS:
++        case HEVC_NAL_PPS:
++        case HEVC_NAL_AUD:
++        case HEVC_NAL_SEI_PREFIX:
++            break;
++        default:
++            return -1;
++        }
++    }
++    return rpu;
++}
++
+ static int decode_nal_units(HEVCContext *s, const uint8_t *buf, int length)
+ {
+     int i, ret = 0;
+     int eos_at_start = 1;
+-    int strict_rpu_au_valid = 1;
++    int rpu_idx;
+     int flags = (H2645_FLAG_IS_NALFF * !!s->is_nalff) | H2645_FLAG_SMALL_PADDING;
+ 
+     s->cur_frame = s->collocated_ref = NULL;
+@@ -3768,36 +3817,25 @@ static int decode_nal_units(HEVCContext *s, const uint8_t *buf, int length)
+         }
+     }
+ 
+-    if (s->dovi_metadata_strict) {
+-        int count = 0;
++    /*
++     * Parse the RPU before any slice is decoded, so that frame threads see it.
++     * Remaining NAL units of the packet, including next-AU parameter sets after
++     * the RPU, are decoded normally below.
++     */
++    rpu_idx = hevc_locate_au_rpu(&s->pkt);
++    if (s->dovi_metadata_strict && rpu_idx < 0) {
++        /* Any type-62 NAL unit the locator does not accept fails closed. */
+         for (int n = 0; n < s->pkt.nb_nals; n++) {
+-            H2645NAL *nal = &s->pkt.nals[n];
+-            if (nal->type != HEVC_NAL_UNSPEC62)
+-                continue;
+-            count++;
+-            if (n != s->pkt.nb_nals - 1 || nal->nuh_layer_id || nal->temporal_id)
+-                strict_rpu_au_valid = 0;
+-        }
+-        if (count > 1)
+-            strict_rpu_au_valid = 0;
+-        if (!strict_rpu_au_valid) {
+-            ff_dovi_ctx_flush(&s->dovi_ctx);
+-            av_buffer_unref(&s->rpu_buf);
++            if (s->pkt.nals[n].type == HEVC_NAL_UNSPEC62) {
++                ff_dovi_ctx_flush(&s->dovi_ctx);
++                av_buffer_unref(&s->rpu_buf);
++                break;
++            }
+         }
+     }
+ 
+-    /*
+-     * Check for RPU delimiter.
+-     *
+-     * Dolby Vision RPUs masquerade as unregistered NALs of type 62.
+-     *
+-     * We have to do this check here an create the rpu buffer, since RPUs are appended
+-     * to the end of an AU; they are the last non-EOB/EOS NAL in the AU.
+-     */
+-    if (s->pkt.nb_nals > 1 && s->pkt.nals[s->pkt.nb_nals - 1].type == HEVC_NAL_UNSPEC62 &&
+-        s->pkt.nals[s->pkt.nb_nals - 1].size > 2 && !s->pkt.nals[s->pkt.nb_nals - 1].nuh_layer_id
+-        && !s->pkt.nals[s->pkt.nb_nals - 1].temporal_id) {
+-        H2645NAL *nal = &s->pkt.nals[s->pkt.nb_nals - 1];
++    if (rpu_idx >= 0) {
++        H2645NAL *nal = &s->pkt.nals[rpu_idx];
+         if (s->rpu_buf) {
+             av_buffer_unref(&s->rpu_buf);
+             av_log(s->avctx, AV_LOG_WARNING, "Multiple Dolby Vision RPUs found in one AU. Skipping previous.\n");
+@@ -3812,12 +3850,10 @@ static int decode_nal_units(HEVCContext *s, const uint8_t *buf, int length)
+ 
+         if (s->dovi_metadata_strict) {
+             AVDOVIDecoderConfigurationRecord config = s->dovi_ctx.cfg;
+-            int rpu_count = 0;
+-            for (int n = 0; n < s->pkt.nb_nals; n++)
+-                rpu_count += s->pkt.nals[n].type == HEVC_NAL_UNSPEC62;
+-            /* Do not certify ignored RPU types or an ambiguous AU. A failed
+-             * metadata parse must not leave inherited state for a later AU. */
+-            if (!strict_rpu_au_valid || rpu_count != 1 || nal->size < 9 || nal->data[2] != 0x19 ||
++            /* The locator admits a single unambiguous RPU. Do not certify
++             * ignored RPU types. A failed metadata parse must not leave
++             * inherited state for a later AU. */
++            if (nal->size < 9 || nal->data[2] != 0x19 ||
+                 (nal->data[3] >> 2) != 2) {
+                 ret = AVERROR_INVALIDDATA;
+             } else {
