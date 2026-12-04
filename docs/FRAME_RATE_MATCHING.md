@@ -428,3 +428,63 @@ The owner approved standing unattended installs of each vrrrepeat revision on th
 - Any failure triggers an automatic rollback, and the stock packages stay recoverable.
 - No logout happens while the owner is actively using the session.
 - The approval ends when the series merges or is dropped.
+
+### December 3–4 — framebuffer reuse and the 3 ms guard (vrrrepeat5 and 7, unattended)
+
+**[measured] Cause of the degraded stock boot.** Scheduler stack traces of the KMS thread, captured with the 075cf91 tools, show where each atomic commit waits:
+
+- Each commit sleeps about 1.1 ms (median) in `guc_send_invalidate_tlb ← gen8_ggtt_insert_entries ← i915_dpt_pin_to_ggtt ← intel_plane_pin_fb`.
+- Mutter created a framebuffer once per commit: ADDFB2 and CLOSEFB counts equal the commit count.
+- On Meteor Lake each new framebuffer binds a new display page table into the GGTT, and that bind waits for a GuC TLB invalidation. The wait is longer while the GuC also serves media work.
+- Wake-to-run latency was about 3 µs, which rules out CPU contention.
+
+**Fix (patch 0000):** keep one framebuffer per gbm_bo.
+- This covers both the onscreen's swap chain and DMA-BUF scanout.
+- A swap-chain framebuffer is dropped as soon as its gbm_bo is destroyed.
+
+**vrrrepeat5 (ddfb859), same-boot stock baseline.** All fixed criteria passed:
+- ADDFB2 ran once per capture.
+- The commit ioctl's median sleep fell from 1.1 ms to 0.04 ms.
+- The GuC stack is gone.
+
+**Two causes remained in v5:**
+- 25 fps met the panel's second forced repeat: 13.6% of holds were longer than 44.8 ms.
+- Presentation spread about ±2 ms (p99 +3 ms), while the client's commits were even to ±0.3 ms. The KMS commit waits for the composition to render, so render-time variance becomes presentation-time variance under VRR.
+
+**Revision 7 (e1f4ce4).** The collision guard is 3 ms, sized from that p99:
+- 25 Hz gets three flips and 50 Hz two.
+- Revision 6 (the gbm_bo lifetime fix alone) was built but not measured.
+
+Measured holds for dmabuf fullscreen (Dec 4; stock from the same boot):
+
+| Rate | Stock ≤1 ms / ≤2 ms | v7 ≤1 ms / ≤2 ms | Stock / v7 collision band | Stock / v7 held > period + 12% |
+|---|---|---|---|---|
+| 23.976 | 12.8 / 26.4 | 49.7 / 83.1 | 53.8 / 3.4 | 1.2 / 0.8 |
+| 24 | 16.7 / 26.6 | 47.2 / 78.4 | 55.0 / 5.7 | 0.3 / 0.2 |
+| 25 | 36.1 / 57.2 | 49.7 / 82.9 | 35.7 / 16.4 | 18.3 / 0.4 |
+| 30 | 42.4 / 74.0 | 54.4 / 85.8 | 4.4 / 1.5 | 2.1 / 0.6 |
+| 50 | 30.2 / 41.1 | 51.4 / 81.7 | – | 28.4 / 5.5 |
+| 59.94 | 44.9 / 73.2 | 43.0 / 72.2 | – | 13.0 / 13.5 |
+| 60 | 45.4 / 74.7 | 47.6 / 75.9 | – | 12.5 / 11.5 |
+| windowed 24 | 0.1 / 0.1 | 0.0 / 0.0 | 22.2 / 2.9 | 50.4 / 50.8 |
+
+- **Plurx (`plurxargs`), fullscreen:** within 1 ms was 27–33% at every rate. The collision band read 4.0–6.2% at film rates and 12.6% at 25 fps, against v5's 17.2%.
+- **Errors:** none. All 12 cases ran with no page-flip error and no lifecycle failure.
+- **Restore:** stock was restored and relocked afterwards.
+
+**Against the owner's four criteria, v7 passes:**
+- Film collision is at most 15%.
+- 25 and 30 fps are at least stock minus 5 points.
+- Windowed is no worse.
+- There were no errors.
+
+**The extra gate the coordinator added for this window was missed.** That gate was 25 fps collision ≤ 15%, and the result was 16.4%.
+
+- At a 40 ms period, the collision band (36.6–38.6 ms) holds ordinary early jitter from the ±2 ms compositor spread.
+- The panel-repeat signature at 25 fps is a hold of about 46 ms. Holds longer than period + 12% fell from 13.6% (v5) and 18.3% (stock) to 0.4%.
+- The miss is recorded as a miss, not redefined as a pass.
+- **[measured, post hoc]** In v7 the band is symmetric around the period: 16.1% at 36.6–38.6 ms against 15.8% in the mirror band at 41.4–43.4 ms. Stock (17.4% against 2.9%) and v5 (12.7% against 3.9%) were lopsided. Their holds stopped at 42 ms and jumped to 46 ms, where the panel's repeat cuts in. In v7, holds fill 42–44 ms.
+- This supports the jitter reading, but it is exploratory, not an acceptance result.
+- **Metric for later windows (pre-registered).** For non-film rates the repeat metric is "held > period + 12%", with a limit of ≤ 2%. Only a future window can grant the claim that 25 fps no longer collides; until then it remains an open evidence limit.
+
+**Not yet achieved.** No rate reaches the November 30 single-run level of about 92–97% within 1 ms. The residual is the ±2 ms compositor render-latency spread. The next hypothesis: present at a fixed target latency after the client's commit, so that render variance does not reach the panel. Mutter 51 has wp_commit_timing and a target presentation time in its frame clock. Windowed playback is unchanged and is out of this series' scope.
