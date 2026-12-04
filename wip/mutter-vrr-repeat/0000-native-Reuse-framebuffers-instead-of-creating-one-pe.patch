@@ -1,7 +1,7 @@
 From 8218e14cdb966ebf3a362e83a5937ac6ff39ca74 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Thu, 3 Dec 2026 15:57:52 -0500
-Subject: [PATCH 0/7] native: Reuse framebuffers instead of creating one per
+Subject: [PATCH 0/8] native: Reuse framebuffers instead of creating one per
  frame
 
 Each frame presented on a native onscreen created a KMS framebuffer

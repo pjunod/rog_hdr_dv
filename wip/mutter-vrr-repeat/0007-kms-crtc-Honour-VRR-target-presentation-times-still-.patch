@@ -1,0 +1,54 @@
+From 7ed7eddcb2d9585c781c95207d4763f3daa382b1 Mon Sep 17 00:00:00 2001
+From: claude-agent <claude-agent@users.noreply.invalid>
+Date: Thu, 3 Dec 2026 23:55:20 -0500
+Subject: [PATCH 7/8] kms/crtc: Honour VRR target presentation times still
+ ahead
+
+With variable refresh rate, meta_kms_crtc_determine_deadline() estimates
+the next presentation as one refresh interval after the last vertical
+blank, and only applies a target presentation time beyond that estimate.
+A target nearer than that leaves the deadline at once for an update
+posted as soon as possible, i.e. the update is posted immediately and
+presented early.
+
+On a 48-240 Hz panel at 30 fps, every update targeted 2 to 16 ms ahead by
+the cadence lock (1,188 of 1,188) was committed 0.08 ms after becoming
+ready, in the same dispatch: drmWaitVBlank succeeded, and the deadline
+timer was armed for the present and fired at once. The estimate from the
+last vertical blank thus lay at or beyond each target.
+
+A flip starts a new refresh as soon as the one in progress has
+completed, which the kernel enforces, so the estimate is no reason to
+post before the target. Honour a target whose deadline, the target less
+the vertical blanking period, is still ahead. Cursor-only updates carry
+no target and are unchanged, as is fixed refresh.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/backends/native/meta-kms-crtc.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/src/backends/native/meta-kms-crtc.c b/src/backends/native/meta-kms-crtc.c
+index b19d101..d657f03 100644
+--- a/src/backends/native/meta-kms-crtc.c
++++ b/src/backends/native/meta-kms-crtc.c
+@@ -1075,7 +1075,15 @@ meta_kms_crtc_determine_deadline (MetaKmsCrtc    *crtc,
+             }
+         }
+ 
+-      if (target_presentation_time_us > next_presentation_us)
++      /* A flip starts a new refresh as soon as the one in progress has
++       * completed, which the kernel enforces. The estimate above, from the
++       * last vertical blank, can lie beyond a target only a few milliseconds
++       * ahead, so a target whose deadline is still ahead is honoured rather
++       * than posting the update as soon as possible.
++       */
++      if (target_presentation_time_us > next_presentation_us ||
++          (target_presentation_time_us &&
++           target_presentation_time_us - vblank_duration_us > now_us))
+         {
+           next_presentation_us = target_presentation_time_us;
+           next_deadline_us = next_presentation_us - vblank_duration_us;
+-- 
+2.54.0 (Apple Git-157)
+

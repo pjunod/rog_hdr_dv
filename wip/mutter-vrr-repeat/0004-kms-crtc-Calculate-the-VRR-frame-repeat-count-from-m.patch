@@ -1,7 +1,7 @@
 From ff7f95d2cf54a258ff95966208526bcd27baa440 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:10:47 -0500
-Subject: [PATCH 4/7] kms/crtc: Calculate the VRR frame repeat count from
+Subject: [PATCH 4/8] kms/crtc: Calculate the VRR frame repeat count from
  measured limits
 
 Add meta_kms_crtc_calculate_vrr_frame_repeat(), returning how many evenly

@@ -1,7 +1,7 @@
-From 157944ad2bfaed279d1a0307a0b0f4b7c5ee9a2b Mon Sep 17 00:00:00 2001
+From e6fb1e44c5cfc5edb4d8c7aa8d0b4fd4909196af Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 13:00:00 -0500
-Subject: [PATCH 7/7] debian: Add the nativehdr17+vrrrepeat9 changelog entry
+Subject: [PATCH 8/8] debian: Add the nativehdr17+vrrrepeat10 changelog entry
  and test symbols
 
 Give the VRR repeat test build its own version, above the installed
@@ -17,20 +17,20 @@ cannot catch this.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- debian/changelog              | 27 +++++++++++++++++++++++++++
+ debian/changelog              | 30 ++++++++++++++++++++++++++++++
  debian/libmutter-51-0.symbols |  6 ++++++
- 2 files changed, 33 insertions(+)
+ 2 files changed, 36 insertions(+)
 
 diff --git a/debian/changelog b/debian/changelog
-index 9938c27..7e4e3f2 100644
+index 9938c27..91b99fe 100644
 --- a/debian/changelog
 +++ b/debian/changelog
-@@ -1,3 +1,30 @@
-+mutter (51.0-1ubuntu3+nativehdr17+vrrrepeat9) UNRELEASED; urgency=medium
+@@ -1,3 +1,33 @@
++mutter (51.0-1ubuntu3+nativehdr17+vrrrepeat10) UNRELEASED; urgency=medium
 +
 +  * Work-in-progress test build for frame-rate matching (H2): the
 +    ubuntu-mutter series at nativehdr17 (109 patches, tree acc1f840) plus
-+    wip/mutter-vrr-repeat 0000-0006. 0000 keeps one framebuffer per gbm_bo
++    wip/mutter-vrr-repeat 0000-0007. 0000 keeps one framebuffer per gbm_bo
 +    (swap chain and DMA-BUF scanout) instead of one per frame, and drops
 +    a swap-chain framebuffer when its gbm_bo is destroyed. A 3 ms jitter
 +    guard also treats 25 and 50 Hz as colliding. Under
@@ -45,13 +45,16 @@ index 9938c27..7e4e3f2 100644
 +    unlock on stalls or client targets), so composite time variation no
 +    longer reaches the flip. Fixed refresh and client-timed content
 +    unchanged.
++  * 0007: under variable refresh, honour a target presentation time whose
++    deadline is still ahead even when the estimate from the last vertical
++    blank lies beyond it; 0006's targets were otherwise all posted at once.
 +  * Declare the six new kms-utils test exports so dpkg-gensymbols at check
 +    level 4 accepts the build.
 +  * Owner-attended hardware measurement only. Not a registry release; the
 +    version sorts above +nativehdr17 and below the next series revision.
 +    No cadence, colour, optical or Dolby Vision acceptance is claimed.
 +
-+ -- claude-agent <claude-agent@users.noreply.invalid>  Fri, 04 Dec 2026 03:20:00 +0000
++ -- claude-agent <claude-agent@users.noreply.invalid>  Fri, 04 Dec 2026 05:10:00 +0000
 +
  mutter (51.0-1ubuntu3+nativehdr10) UNRELEASED; urgency=medium
  

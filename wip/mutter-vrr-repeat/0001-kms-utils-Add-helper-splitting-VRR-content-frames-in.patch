@@ -1,7 +1,7 @@
 From b29bfc35672605b1519ccdbcfbb327ad99a498f2 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Sun, 29 Nov 2026 12:03:14 -0500
-Subject: [PATCH 1/7] kms/utils: Add helper splitting VRR content frames into
+Subject: [PATCH 1/8] kms/utils: Add helper splitting VRR content frames into
  even flips
 
 With variable refresh rate the panel scans the current frame out again
