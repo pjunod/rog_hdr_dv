@@ -508,3 +508,87 @@ Measured holds for dmabuf fullscreen (Dec 4; stock from the same boot):
 - No rate reaches the November 30 single-run level of about 92–97% within 1 ms.
 - At 59.94 and 60 fps, 11.5–13.5% of frames are still held longer than period + 12%. The series leaves that unchanged from stock.
 - Plurx fullscreen is only 27–33% within 1 ms at every rate. The residual is the ±2 ms compositor render-latency spread. The next hypothesis: present at a fixed target latency after the client's commit, so that render variance does not reach the panel. Mutter 51 has wp_commit_timing and a target presentation time in its frame clock. Windowed playback is unchanged and is out of this series' scope.
+
+
+### December 4 — render jitter: stage decomposition and vrrrepeat9
+
+**Stock decomposition [measured, Lab5, FFmpeg +rogdv4.4, tool 576c4c8].** The client commit times come from mpv's Wayland log, aligned with the trace clock through the recorded clock offset. The tool's own matcher found few frames, because gnome-shell's wakeups are logged by `<idle>` on the target CPU; fixed in 62b9981 with `sched_waking`. Per frame, p5 / p50 / p95 in ms, at 30 fps (25 and 60 alike):
+
+| Stage | Stock | vrrrepeat9 (same boot) |
+|---|---|---|
+| client commit → shell execbuffer | 0.65 / 0.99 / 1.65 | 0.51 / 0.68 / 1.12 |
+| execbuffer → render fence (GPU composite) | 3.53 / 5.42 / 7.36 | 2.89 / 3.88 / 5.60 |
+| render fence → atomic ioctl | 0.07 / 0.14 / 0.51 | 0.07 / 0.12 / 0.48 |
+| ioctl → commit_work (synchronous, framebuffer bind) | 0.88 / 1.99 / 3.10 | 0.08 / 0.10 / 0.45 |
+| commit_work → arm | 0.35 / 1.51 / 2.61 | 0.71 / 1.45 / 2.25 |
+| client commit → arm | 6.78 / 10.24 / 13.54 | 5.06 / 6.49 / 8.38 |
+
+**vrrrepeat9 [measured, same boot, 24/25/30/60 fps; pre-registered gates in the window request].** It adds patch 0006, which holds steady VRR content to a phase-locked target slot after its render fence.
+- **G1 missed.** Within 1 ms at 25 fps was 50.9% (stock 27.3%) and at 30 fps 53.4% (stock 28.5%). Both gained more than 20 points but missed the absolute 65%.
+- **G3 missed at 60 fps.** Holds over period + 12% were 7.8% (limit 2%, stock 14.7%); 25 and 30 fps passed at 0.08% and 0.46%.
+- **G2, G4 and G5 passed.** At 24 fps the collision band was 5.0% and 47.9% of holds were within 1 ms. At 60 fps, 56.1% were within 1 ms (stock 41.8%). There were no compositor errors. Stock was restored.
+- **The lock never engaged.** The commit still follows the render fence by 0.12 ms, so no frame was held. The gains over stock come from 0000 and 0005.
+- **The controller itself works.** Replayed offline on the recorded ready times, it locks within 8 frames, with targets 33.33 ms ±0.12 ms apart. The fault is in how the KMS thread reaches it. A uprobe-only diagnostic window on the same packages was requested to find it.
+- **Evidence limit.** The rate-dependent GPU composite time dropped on v9 (p50 5.4 → 3.9 ms) for a reason not yet established.
+
+**Why vrrrepeat9's lock never held a frame [measured, two probe-only 30 fps runs on v9].** User-space probes on the exported lock function and on libdrm `drmWaitVBlank`, plus KMS-thread syscalls, showed the sequence on every frame:
+- the lock assigned a target (1,188 of 1,196 calls), 2.1 / 3.9 / 16.5 ms (p5 / p50 / p95) after the update became ready;
+- `drmWaitVBlank` returned 0 (all 1,288 calls);
+- `timerfd_settime` armed the deadline timer;
+- the atomic commit followed about 30 µs later in the same wake.
+
+`meta_kms_crtc_determine_deadline()`'s VRR path applies a target only beyond its estimate of one refresh after the last vertical blank. Otherwise an update with no cursor motion is posted as soon as possible. That estimate lay at or beyond every target. Revision 10 adds 0007, which honours a target whose deadline is still ahead; the kernel already keeps a flip from cutting short the refresh in progress.
+
+**vrrrepeat10 [measured, same boot, FFmpeg +rogdv4.4, tool 62b9981; the G1–G5 gates were pre-registered for v9 and reused unchanged]. All gates passed:**
+
+| Rate | Within 1 ms, stock → v10 | Other gate |
+|---|---|---|
+| 24 fps | 12.8% → 79.2% | collision band 0.08% |
+| 25 fps | 28.7% → 85.1% | held > period + 12%: 0.55% |
+| 30 fps | 39.1% → 89.6% | held > period + 12%: 0.07% |
+| 60 fps | 42.5% → 88.3% | held > period + 12%: 0.56% |
+
+- **Errors:** the scoped journal and lifecycle checks were clean. Stock packages and GDM were restored.
+- **The hold engages.** At 30 fps the commit now follows the render fence by 0.91 / 3.27 / 7.67 ms (stock 0.07 / 0.10 / 0.46), and 100% of v10 frames lead by at least 0.5 ms (stock 1.3%). The previous-vblank-to-arm interval narrowed from 29.8–36.6 to 31.8–34.2 ms (p5–p95).
+- **Cost:** the median client-commit-to-arm latency rose by 0.6 / 0.5 / 2.4 / 2.7 ms (24 / 25 / 30 / 60 fps). At 30 fps the p95 is 15.9 ms against 10.6 ms on stock.
+- **Evidence limits:**
+  - one run per rate on one boot;
+  - CPU pressure peaked at 25% during the v10 30 fps case (stock 2%), with no cause established;
+  - the tool's own compositor-path matcher still pairs few execbuffers, so the stage numbers above come from mpv's Wayland log;
+  - Plurx and windowed playback were not re-measured.
+
+**Revision 11: adversarial-review fixes [measured, same boot, FFmpeg +rogdv4.4, tool 62b9981; G1–G5 unchanged].** An independent review of v10 found five defects:
+- an update off the cadence that merged into a held update inherited its slot. That dropped a frame or delayed it by one interval, and a 25 to 60 Hz change could freeze for about 80 ms;
+- any steady fullscreen VRR client could lock, games included;
+- 0007 changed the deadline rule for client commit-timing targets too;
+- an unlock left a pending synthesized target;
+- there was no atomic or monotonic-clock gate.
+
+Revision 11 fixes them:
+- the lock reads frame-clock dispatch times and locks only when 8 consecutive intervals stay within 1 ms. [inferred] Dispatch follows the client's commits, which were even to about ±0.3 ms. Dispatch can wait for the previous presentation, though, and a hold delays that presentation;
+- outliers are posted at once and release any held slot;
+- the deadline override applies only to the lock's own slots, and `meta_kms_crtc_determine_deadline()` is stock again;
+- unlocks clear synthesized targets;
+- the lock requires the atomic path, a monotonic clock and an update without CRTC property changes.
+
+All gates passed:
+
+| Rate | Within 1 ms, stock → v11 | Other gate |
+|---|---|---|
+| 24 fps | 12.1% → 83.1% | collision band 0.66% |
+| 25 fps | 35.6% → 84.7% | held > period + 12%: 0.31% |
+| 30 fps | 45.1% → 92.6% | held > period + 12%: 0% |
+| 60 fps | 43.9% → 88.4% | held > period + 12%: 0.62% |
+
+- **Errors:** the per-rate and candidate-window journals were clean. Stock packages and GDM were restored, and the seat was relocked.
+- **The hold engages.** At 30 fps the previous i915 fence led the atomic ioctl by at least 0.5 ms for 1530 of 1534 frames (stock 18 of 1530), with a median lead of 4.65 ms (stock 0.09).
+- **Cost:** the median client-commit-to-arm latency rose by 2.6 / 3.7 / 4.3 / 4.5 ms at 24 / 25 / 30 / 60 fps, against 0.6–2.7 ms for v10. [inferred, not separately measured] Slots are now phased from the client's commit times, so the grid likely sits behind the slowest composite in the window. That would be the latency the lock trades for an even cadence. The review of v11 found that the first locked slot can add up to one interval more (revision 12).
+- **CPU pressure:** the peak "some" values were 2.2–2.7% on both stock and v11. The 25% seen during v10 did not recur.
+- **Evidence limits:**
+  - one run per rate on one boot;
+  - MUTTER_DEBUG was off, so the outlier and push-out counts were not collected;
+  - cursor-only updates merged into a held update still wait up to that slot's slack;
+  - pull-in can move a slot closer to a pending repeat;
+  - steady non-video content could still lock;
+  - the review of v11 left two medium defects for revision 12: a held frame dropped when the next one is ready before its slot, and up to one interval of extra latency after locking. See the [series README](../wip/mutter-vrr-repeat/README.md);
+  - Plurx and windowed playback were not re-measured.
