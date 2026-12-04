@@ -69,7 +69,8 @@
    ],
    "note": "first (cold) run drops at start-up without any Dolby processing"
   },
-  "startup_drop_finding": "Start-up drops occur on cold starts on the plain HEVC path as well, so they are not caused by Dolby mapping; warm runs drop none."
+  "startup_drop_finding": "Start-up drops occur on cold starts on the plain HEVC path as well, so they are not caused by Dolby mapping; warm runs drop none. Unconfirmed: see presentation_caveat.",
+  "presentation_caveat": "Session state during these +rogdv4.3 runs (about 01:38-02:35 UTC on 2026-12-04) was not recorded, and whether the session was unlocked with the window on screen cannot be established now. The seat0 session has been idle since 02:20:51 UTC (loginctl IdleSinceHint), so the runs after then were on an idle, and by 02:21 locked, session. All counts here, including the dropped-frame counts, are therefore decode-only: they do not show that frames were composited or presented. The startup_drop_finding (cold-start drops on the plain HEVC path too) compares dropped-frame counts and is unconfirmed until it is repeated in an unlocked session with the window on screen."
  },
  "system_regressions": {
   "ffmpeg_profile5": "6314/6314 metadata, strict and default",
@@ -86,7 +87,8 @@
   "multi-layer MV-HEVC",
   "cause of cold-start drops shared with plain HEVC (outside the Dolby path)",
   "after a strict flush, a later RPU that references an earlier RPU fails to parse and publishes nothing until a self-contained RPU arrives (by design; untested because the test stream's RPUs have no such references)",
-  "+rogdv4.4 acceptance on the built packages (evidence so far is a source-tree build, one stream, first 60 packets for the edited cases)"
+  "+rogdv4.4 acceptance on the built packages (evidence so far is a source-tree build, one stream, first 60 packets for the edited cases)",
+  "Firefox presentation: every Firefox frame and drop count in this receipt (+rogdv4.3 and +rogdv4.4) is decode-only, because none was taken in an established unlocked session with the window on screen"
  ],
  "strict_reject_evidence": {
   "method": "one packet of the Profile 5 stream edited in memory before the decoder; picture, next good picture and all other frames compared with an unedited decode of the same build; first 60 packets; threads 1 and frame threading",
@@ -358,7 +360,7 @@
     "truehd": "4.3 output is an exact prefix of 4.4 output; 4.4 adds one final 61440-byte burst (the pending MAT data 4.3 dropped)",
     "inputs": "short synthetic streams from FFmpeg encoders; audio acceptance belongs to rog_audio"
    },
-   "firefox_presentation_caveat": "The Firefox profile5 and profile8_1 runs (about 02:47-02:50 UTC) happened while the seat0 session was locked and idle (loginctl LockedHint=yes, IdleHint=yes; the fleet controller reported the seat 'active locked idle' at 02:21 and it was still locked afterwards). The frame and drop counts are decoder/media-pipeline counts; they do not show that frames were composited or presented. Repeat in an unlocked session with the window on screen."
+   "firefox_presentation_caveat": "The Firefox profile5 and profile8_1 runs (about 02:47-02:50 UTC on 2026-12-04) happened while the seat0 session was locked and idle. The fleet controller reported the seat 'active locked idle' at 02:21; loginctl gives IdleSinceHint 02:20:51 UTC, and LockedHint=yes, IdleHint=yes were observed at 03:00:03 UTC, with no lock or unlock event logged between 01:30 and 03:10. The frame and drop counts are decoder/media-pipeline counts; they do not show that frames were composited or presented. Repeat in an unlocked session with the window on screen."
   }
  },
  "acceptance_criterion_3_hdr_surface_attempt_20261204": {
