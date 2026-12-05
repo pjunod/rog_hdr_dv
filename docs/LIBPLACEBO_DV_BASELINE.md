@@ -369,10 +369,18 @@ The processed rows need all of these; anything else takes the ordinary path:
 The processed render is an upgrade after the viewer's first frame, so every
 session starts on the ordinary path. Most ordinary SDR transcodes of the
 corpus's own profiles (7 and 8.1) therefore land nearer the 35–38 rows than
-the 17.81 one, on the nodes those rows cover. Those rows are a close
-stand-in: on Profile 7 FEL and Profile 8 frames jellyfin's filters skip the
-reshaping and tone-map the base layer too ([above](#jellyfin-ffmpeg)). They
-take the source peak from the RPU, where Plurx passes its own.
+the 17.81 one, on the nodes those rows cover. Those rows are a stand-in,
+not Plurx's exact graph ([above](#jellyfin-ffmpeg)):
+
+- On Profile 7 FEL frames, jellyfin's CUDA and OpenCL filters skip the
+  reshaping and tone-map the base layer, as Plurx's graph does.
+- On Profile 8 frames they apply the RPU's reshaping, which Plurx's graph
+  does not. The [unreshaped base-layer table](#jellyfin-ffmpeg-unreshaped-base-layer-against-the-reconstructed-master)
+  shows what that leaves out: a mean of 0.4–0.9 on most frames, 17.8 on
+  Little Brother.
+- The scored rows take the source peak from the RPU. Plurx passes `peak=`
+  from MaxCLL, else the mastering maximum, else 1000 nits, so its curve
+  differs where those disagree with the RPU.
 
 The Linux player's closed form ran in the private mpv/libplacebo build of
 its 0.4.x releases. The 0.5.0 candidate drops that build for system mpv and
