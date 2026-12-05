@@ -2,6 +2,7 @@
 """Per-cell gates for the player matrix: stock and candidate receipts in, verdicts out.
 
 usage: matrix_gates.py RECEIPT_STOCK.json RECEIPT_CAND.json OUT.json
+                       [--fs-window S] [--win-window S]
 
 Both receipts come from summarise_runs.py. Every gate reads the run's
 `client` section (per-source-frame wp_presentation feedback), never `flips`:
@@ -10,15 +11,32 @@ PLAYER-MODE-RATE (plurxargs-fs-24, gtkvideo-win-60000-1001); MODE is fs or
 win. h7-* and h3-* cells are `diagnostic`, every other cell is `project`.
 P is the source period 1/rate. Each gate is pass, fail or unchecked.
 
+Windows. The receipts should be made with start-anchored windows per mode
+(summarise_runs.py --skip 6 --fs-window 81 --win-window 36, no --tail):
+players that stop at --length and those that run on to run-one.sh's
+timeout (Showtime, WebKit) are then measured over the same interval from
+their first presentation. --fs-window and --win-window here (defaults 81 and
+36 s) are the intended window lengths V checks the measured span against.
+
 V (validity)
-  fs: vrr.fraction_on >= 0.95 (absent: fail). win: vrr.fraction_on == 0
-  (absent: unchecked). The run's lifecycle verdict, when present, is "pass";
-  the run's validity.valid, when present, is not false. client.frames >=
-  0.9 * client.expected_frames.
+  fs: vrr.window_fraction_on >= 0.95 (absent: fail). win:
+  vrr.window_fraction_on == 0 (absent: unchecked). window_fraction_on counts
+  only the VRR samples inside the analysed window, not the whole capture,
+  which starts before the player and ends after it.
+  lifecycle verdict "pass" (absent: unchecked); validity.valid not false;
+  playback_confirmed true (absent: unchecked);
+  client.frames >= 0.9 * client.expected_frames;
+  client.span_s >= 0.9 * the intended window of the cell's mode, so a stall
+  or an early stop inside the window fails.
 
 R (rare events)
-  events = client.long_holds (holds > 1.5 P) + client.discarded
-           + max(0, round(client.frame_deficit)).
+  events = client.long_holds (holds > 1.5 P)
+           + client.discarded_in_window (client.discarded when absent)
+           + |round(client.frame_deficit)|.
+  A negative deficit (more presentations than source frames in the span)
+  is repeated pictures and counts too. Without CRC content identity the
+  feedback cannot see a repeat that replaces a frame at the same cadence,
+  so repeats are bounded only from below.
   allowed = ceil(client.expected_frames / 1000), one event per started
   thousand source frames. R passes when events <= allowed and the long holds
   are not periodic.
@@ -39,9 +57,11 @@ F (fullscreen cadence; fs cells only)
   G2 at 24000/1001, 24, 25 and 50 fps: client.collision_fraction <= 0.05;
   G3 at every fs rate: client.held_over_period_12pct <= 0.02.
 
-W (windowed; win cells only)
-  client.fixed_refresh_departure_fraction <= 0.01 (best-rounding 240 Hz
-  fixed-refresh model, presentation_cadence.model_departures).
+W (windowed; win cells only), against the best-rounding 240 Hz
+fixed-refresh model (presentation_cadence.model_departures):
+  client.fixed_refresh_departure_fraction (two or more refreshes) <= 0.01;
+  and client.fixed_refresh_departure_fraction_ge1 (one or more refreshes)
+  <= the stock run's + 0.01 (that part unchecked without a stock value).
 W-regress (win cells only, reported separately, counts toward the verdict)
   against the same label in the stock receipt: candidate client.long_holds
   <= stock + 1 and candidate off_median/frames <= stock + 0.02; unchecked
@@ -51,6 +71,9 @@ A cell passes when no gate fails. Overall: "met" when every project cell
 passes and every project cell of the stock receipt is present in the
 candidate; otherwise "not met" with the failing and missing cells listed.
 Unchecked gates never fail a cell and are listed.
+
+WebKit cells carry time_source "page-compositor surface": their presented
+times are the browser's page surface, not the video element's frames.
 
 Attribution of a failing cell, from client.buffer_commit_interval_ms (the
 client's own buffer commit intervals from WAYLAND_DEBUG, trimmed 10% at each
@@ -70,11 +93,14 @@ import sys
 PANEL_HZ = 240
 FS_VRR_MIN = 0.95
 FRAMES_MIN = 0.9
+SPAN_MIN = 0.9
+DEFAULT_WINDOWS = {"fs": 81.0, "win": 36.0}
 F_WITHIN_MIN = 0.65
 G2_RATES = (Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(50))
 G2_MAX = 0.05
 G3_MAX = 0.02
 W_MAX = 0.01
+W_GE1_MARGIN = 0.01
 PERIODIC_TOLERANCE = 0.10
 PERIODIC_MULTIPLES = (1, 2, 3)
 BEAT_MAX_S = 60.0
@@ -136,25 +162,34 @@ def worst(*verdicts):
     return "pass"
 
 
-def gate_v(run, mode):
+def gate_v(run, mode, intended_window=None):
     client = run.get("client") or {}
-    vrr = (run.get("vrr") or {}).get("fraction_on")
+    vrr = (run.get("vrr") or {}).get("window_fraction_on")
     if mode == "fs":
         vrr_v = "fail" if vrr is None or vrr < FS_VRR_MIN else "pass"
     else:
         vrr_v = "unchecked" if vrr is None else ("pass" if vrr == 0 else "fail")
     lifecycle = (run.get("lifecycle") or {}).get("verdict")
-    life_v = "pass" if lifecycle in (None, "pass") else "fail"
+    life_v = "unchecked" if lifecycle is None else ("pass" if lifecycle == "pass" else "fail")
     validity = (run.get("validity") or {}).get("valid")
     valid_v = "fail" if validity is False else "pass"
+    played = run.get("playback_confirmed")
+    played_v = "unchecked" if played is None else ("pass" if played is True else "fail")
     frames, expected = client.get("frames"), client.get("expected_frames")
     if frames is None or not expected:
         frames_v = "fail"
     else:
         frames_v = "pass" if frames >= FRAMES_MIN * expected else "fail"
-    return gate(worst(vrr_v, life_v, valid_v, frames_v),
-                vrr_fraction_on=vrr, vrr=vrr_v, lifecycle=lifecycle, lifecycle_gate=life_v,
-                validity=validity, frames=frames, expected_frames=expected, frames_gate=frames_v)
+    span = client.get("span_s")
+    if not intended_window:
+        span_v = "unchecked"
+    else:
+        span_v = "pass" if span is not None and span >= SPAN_MIN * intended_window else "fail"
+    return gate(worst(vrr_v, life_v, valid_v, played_v, frames_v, span_v),
+                vrr_window_fraction_on=vrr, vrr=vrr_v, lifecycle=lifecycle, lifecycle_gate=life_v,
+                validity=validity, playback_confirmed=played, playback=played_v,
+                frames=frames, expected_frames=expected, frames_gate=frames_v,
+                span_s=span, intended_window_s=intended_window, span=span_v)
 
 
 def gate_r(run, rate):
@@ -162,8 +197,10 @@ def gate_r(run, rate):
     if "long_holds" not in client or not client.get("expected_frames"):
         return gate("fail", reason="client section lacks long_holds or expected_frames")
     holds = client["long_holds"]
-    discarded = client.get("discarded", 0) or 0
-    deficit = max(0, round(client.get("frame_deficit", 0) or 0))
+    discarded = client.get("discarded_in_window")
+    if discarded is None:
+        discarded = client.get("discarded", 0) or 0
+    deficit = abs(round(client.get("frame_deficit", 0) or 0))
     events = holds + discarded + deficit
     allowed = math.ceil(client["expected_frames"] / 1000.0)
     beat_list = beats(rate)
@@ -196,10 +233,20 @@ def gate_f(run, rate):
                 held_over_period_12pct=held, G3=g3)
 
 
-def gate_w(run):
-    fraction = (run.get("client") or {}).get("fixed_refresh_departure_fraction")
-    return gate(at_most(fraction, W_MAX), fixed_refresh_departure_fraction=fraction,
-                fixed_refresh_departures=(run.get("client") or {}).get("fixed_refresh_departures"))
+def gate_w(run, stock):
+    client = run.get("client") or {}
+    fraction = client.get("fixed_refresh_departure_fraction")
+    ge2_v = at_most(fraction, W_MAX)
+    ge1 = client.get("fixed_refresh_departure_fraction_ge1")
+    base = ((stock or {}).get("client") or {}).get("fixed_refresh_departure_fraction_ge1")
+    if base is None:
+        ge1_v = "unchecked"
+    else:
+        ge1_v = at_most(ge1, base + W_GE1_MARGIN)
+    return gate(worst(ge2_v, ge1_v), fixed_refresh_departure_fraction=fraction,
+                fixed_refresh_departures=client.get("fixed_refresh_departures"), ge2=ge2_v,
+                fixed_refresh_departure_fraction_ge1=ge1,
+                stock_fixed_refresh_departure_fraction_ge1=base, ge1=ge1_v)
 
 
 def off_share(client):
@@ -235,22 +282,25 @@ def attribution(run, rate):
     return "unattributed"
 
 
-def evaluate_cell(run, stock):
+def evaluate_cell(run, stock, windows=None):
     label = run["label"]
     parsed = parse_label(label)
     kind = "diagnostic" if label.startswith(("h7-", "h3-")) else "project"
     cell = {"label": label, "class": kind, "rate": run.get("rate")}
+    if run.get("time_source") or re.search(r"(^|-)webkit(-|$)", label):
+        cell["time_source"] = run.get("time_source") or "page-compositor surface"
     if parsed is None:
         cell.update(verdict="fail", reason="label is not PLAYER-MODE-RATE", gates={})
         return cell
     _, mode = parsed
     rate = rate_of(run)
     cell["mode"] = mode
-    gates = {"V": gate_v(run, mode), "R": gate_r(run, rate)}
+    windows = DEFAULT_WINDOWS if windows is None else windows
+    gates = {"V": gate_v(run, mode, windows.get(mode)), "R": gate_r(run, rate)}
     if mode == "fs":
         gates["F"] = gate_f(run, rate)
     else:
-        gates["W"] = gate_w(run)
+        gates["W"] = gate_w(run, stock)
         gates["W-regress"] = gate_w_regress(run, stock)
     cell["gates"] = gates
     failed = sorted(name for name, g in gates.items() if g["verdict"] == "fail")
@@ -263,9 +313,10 @@ def evaluate_cell(run, stock):
     return cell
 
 
-def evaluate(stock_receipt, candidate_receipt):
+def evaluate(stock_receipt, candidate_receipt, windows=None):
+    windows = dict(DEFAULT_WINDOWS if windows is None else windows)
     stock = {run["label"]: run for run in stock_receipt.get("runs", [])}
-    cells = [evaluate_cell(run, stock.get(run["label"]))
+    cells = [evaluate_cell(run, stock.get(run["label"]), windows)
              for run in candidate_receipt.get("runs", [])]
     present = {cell["label"] for cell in cells}
     missing = sorted(label for label in stock
@@ -284,21 +335,34 @@ def evaluate(stock_receipt, candidate_receipt):
                                      if cell["class"] == "diagnostic" and cell["verdict"] != "pass"],
         "unchecked": {cell["label"]: cell["unchecked_gates"] for cell in cells
                       if cell.get("unchecked_gates")},
+        "intended_windows_s": windows,
         "receipt_windows": {
-            "stock": {k: stock_receipt.get(k) for k in ("skip_s", "window_s", "tail_s")},
-            "candidate": {k: candidate_receipt.get(k) for k in ("skip_s", "window_s", "tail_s")}},
+            name: {k: doc.get(k) for k in ("skip_s", "window_s", "tail_s", "fs_window_s",
+                                           "win_window_s")}
+            for name, doc in (("stock", stock_receipt), ("candidate", candidate_receipt))},
         "cells": cells,
     }
 
 
 def main(argv):
-    if len(argv) != 4:
-        print(__doc__.splitlines()[2], file=sys.stderr)
+    args, windows = [], dict(DEFAULT_WINDOWS)
+    rest = iter(argv[1:])
+    for item in rest:
+        if item in ("--fs-window", "--win-window"):
+            value = next(rest, None)
+            if value is None:
+                print(f"{item} needs a value", file=sys.stderr)
+                return 2
+            windows[item[2:].split("-")[0]] = float(value)
+        else:
+            args.append(item)
+    if len(args) != 3:
+        print("\n".join(__doc__.splitlines()[2:4]), file=sys.stderr)
         return 2
-    stock = json.loads(Path(argv[1]).read_text())
-    candidate = json.loads(Path(argv[2]).read_text())
-    result = evaluate(stock, candidate)
-    Path(argv[3]).write_text(json.dumps(result, indent=1) + "\n")
+    stock = json.loads(Path(args[0]).read_text())
+    candidate = json.loads(Path(args[1]).read_text())
+    result = evaluate(stock, candidate, windows)
+    Path(args[2]).write_text(json.dumps(result, indent=1) + "\n")
     for cell in result["cells"]:
         extra = f" ({cell['attribution']})" if cell.get("attribution") else ""
         print(f"{cell['label']:28} {cell['class']:10} {cell['verdict']}"

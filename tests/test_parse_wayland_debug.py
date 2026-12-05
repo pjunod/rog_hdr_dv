@@ -89,6 +89,21 @@ class Tail(unittest.TestCase):
         self.assertEqual(trimmed["long_holds"], 0)
         self.assertLess(trimmed["frames"], whole["frames"])
 
+    def test_discards_counted_in_their_window(self):
+        times = [5000 + k / 30 for k in range(30 * 20)]
+        lines = log(times, discard_every=50)          # discards at k = 0, 50, ..., 550
+        result = wl.report(wl.parse(lines), Fraction(30), skip_s=5, window_s=10)
+        self.assertEqual(result["discarded"], 12)
+        # windows [5 s, 15 s]: discards after the presentations at k = 150 .. 450
+        self.assertEqual(result["discarded_in_window"], 6)
+
+
+class ClockId(unittest.TestCase):
+    def test_clock_id_event(self):
+        lines = ["[1234567.000] {Default Queue} wp_presentation#5.clock_id(1)"] + log([1.0, 1.04])
+        self.assertEqual(wl.clock_id(lines), 1)
+        self.assertIsNone(wl.clock_id(log([1.0, 1.04])))
+
 
 if __name__ == "__main__":
     unittest.main()

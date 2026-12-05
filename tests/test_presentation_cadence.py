@@ -290,12 +290,34 @@ class ModelDepartures(unittest.TestCase):
         dropped = starts[:300] + starts[301:]
         self.assertEqual(cadence.model_departures(dropped, rate)["departures"], 1)
 
+    def test_fitted_phase_recovers_model_phase(self):
+        for phase in (0.05, 0.37, 0.81):
+            rate = Fraction(24000, 1001)
+            starts = cadence.model(rate, 40, refresh_hz=240, phase=phase)
+            self.assertEqual(cadence.model_departures(starts, rate)["departures_ge1"], 0, phase)
+
+    def test_one_refresh_departures_counted_separately(self):
+        rate = Fraction(25)
+        starts = cadence.model(rate, 20, refresh_hz=240)
+        ideal = cadence.model_departures(starts, rate)
+        self.assertEqual(ideal["departures_ge1"], 0)
+        repeat = starts[:200] + [t + 1 / 240 for t in starts[200:]]   # one panel repeat
+        found = cadence.model_departures(repeat, rate)
+        self.assertEqual(found["departures"], 0)
+        self.assertGreaterEqual(found["departures_ge1"], 1)
+        self.assertAlmostEqual(found["fraction_ge1"], found["departures_ge1"] / (len(starts) - 1),
+                               places=4)
+
     def test_summarise_exposes_fixed_refresh_fields(self):
         rate = Fraction(24000, 1001)
-        report = cadence.summarise(cadence.model(rate, 10, refresh_hz=240), [], rate, 0.75)
+        starts = cadence.model(rate, 10, refresh_hz=240)       # default phase 0.37
+        report = cadence.summarise(starts, [], rate, 0.75)
         self.assertEqual(report["fixed_refresh_hz"], 240)
         self.assertEqual(report["fixed_refresh_departures"], 0)
         self.assertEqual(report["fixed_refresh_departure_fraction"], 0.0)
+        self.assertEqual(report["fixed_refresh_departures_ge1"], 0)
+        self.assertEqual(report["window_first_s"], round(starts[0], 6))
+        self.assertEqual(report["window_last_s"], round(starts[-1], 6))
 
 
 class AnalyzeTail(unittest.TestCase):

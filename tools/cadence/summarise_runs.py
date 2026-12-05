@@ -2,6 +2,7 @@
 """One receipt per run directory: flip cadence, client feedback and VRR state.
 
 usage: summarise_runs.py RUNS_DIR OUT.json [--skip S] [--window W] [--tail S]
+                         [--fs-window W] [--win-window W]
 
 Each run directory holds trace.txt and capture.json from
 presentation_cadence.py capture, wayland-debug.log, run.json and
@@ -11,8 +12,20 @@ lifecycle.json and host-load.jsonl (summarised into `host_load`). The run label'
 receipt; raw traces stay where they are.
 
 The window starts --skip seconds (default 6) after the first presentation
-and lasts at most --window seconds (default 48); --tail S (default 0) also
-ends it S seconds before the run's last presentation. The `client` section
+and lasts at most --window seconds (default 48); --fs-window and
+--win-window replace --window for -fs- and -win- labels (default: --window),
+and each run records the window it was given. --tail S (default 0) also
+ends it S seconds before the run's last presentation. For a player matrix
+use start-anchored windows (--fs-window/--win-window, no --tail): players
+that stop at --length and players that run on until run-one.sh's timeout
+(Showtime, WebKit) are then measured over the same interval.
+
+`vrr.fraction_on` covers every VRR sample of the capture, which starts
+before the player and ends after it; `vrr.window_fraction_on` covers only
+the samples between the first and last presentation of the analysed window
+(`vrr.window_source` says whose: the client's wp_presentation times when
+the compositor announced CLOCK_MONOTONIC, otherwise the trace's flips, both
+on the capture's monotonic clock). The `client` section
 (per-source-frame wp_presentation feedback) keeps the period-referenced and
 fixed-refresh fields in CLIENT_KEEP besides KEEP; gates read that section,
 not `flips`, which a compositor may split into several flips per frame.
@@ -44,8 +57,9 @@ KEEP = ("verdict", "reason", "frames", "expected_frames", "frame_deficit", "medi
 CLIENT_KEEP = ("nominal_ms", "span_s", "within_1ms_of_period", "held_over_period_12pct",
                "collision_fraction", "long_hold_times_s", "fixed_refresh_hz",
                "fixed_refresh_departures", "fixed_refresh_departure_fraction",
+               "fixed_refresh_departures_ge1", "fixed_refresh_departure_fraction_ge1",
                "discarded", "commits", "flags", "refresh_ns", "buffer_commit_interval_ms",
-               "surface")
+               "surface", "discarded_in_window", "window_first_s", "window_last_s")
 
 
 def rate_of(label):
@@ -53,12 +67,38 @@ def rate_of(label):
     return Fraction(int(match[1]), int(match[2] or 1))
 
 
-def vrr_summary(capture, crtc="152"):
-    states = [dict((str(c), v) for c, v in sample[1:]).get(crtc) for sample in
-              capture.get("vrr_samples", [])]
+CLOCK_MONOTONIC = 1
+
+
+def vrr_summary(capture, crtc="152", window=None, window_source=None):
+    """VRR_ENABLED on `crtc` over the capture and over `window` (first, last)."""
+    samples = capture.get("vrr_samples", [])
+    states = [dict((str(c), v) for c, v in sample[1:]).get(crtc) for sample in samples]
     changes = [s for i, s in enumerate(states) if i == 0 or s != states[i - 1]]
-    return {"sequence": changes, "fraction_on": round(states.count(1) / len(states), 3)
-            if states else None}
+    out = {"sequence": changes, "fraction_on": round(states.count(1) / len(states), 3)
+           if states else None, "window_fraction_on": None, "window_samples": 0,
+           "window_source": None}
+    if window and None not in window:
+        inside = [state for sample, state in zip(samples, states)
+                  if window[0] <= sample[0] <= window[1]]
+        out.update(window_samples=len(inside), window_source=window_source,
+                   window_fraction_on=round(inside.count(1) / len(inside), 3) if inside else None)
+    return out
+
+
+def analysed_window(client, flips, clock):
+    """(first, last) presentation of the analysed window on the monotonic clock."""
+    client = client or {}
+    if clock == CLOCK_MONOTONIC and client.get("window_first_s") is not None:
+        return (client["window_first_s"], client["window_last_s"]), "client"
+    if (flips or {}).get("window_first_s") is not None:
+        return (flips["window_first_s"], flips["window_last_s"]), "flips"
+    return None, None
+
+
+def mode_of(label):
+    found = re.search(r"-(fs|win)-", label)
+    return found[1] if found else None
 
 
 TITLE = re.compile(r'xdg_toplevel[#@]\d+\.set_title\("(?P<title>.*)"\)\s*$')
@@ -113,17 +153,26 @@ def host_load_summary(path):
 def receipt(run, skip, window, tail=0.0):
     label = run.name
     rate = rate_of(label)
-    out = {"label": label, "rate": f"{rate.numerator}/{rate.denominator}"}
+    out = {"label": label, "rate": f"{rate.numerator}/{rate.denominator}",
+           "skip_s": skip, "window_s": window, "tail_s": tail}
     with open(run / "trace.txt", errors="replace") as handle:
         flips = cadence.analyze(handle, rate, skip_s=skip, window_s=window, tail_s=tail)
-    out["flips"] = {k: flips[k] for k in KEEP if k in flips}
+    out["flips"] = {k: flips[k] for k in KEEP + ("window_first_s", "window_last_s")
+                    if k in flips}
     log = run / "wayland-debug.log"
+    clock = None
     if log.exists():
         with open(log, errors="replace") as handle:
             client = wayland.report(wayland.parse(handle), rate, skip_s=skip, window_s=window,
                                     tail_s=tail)
+        with open(log, errors="replace") as handle:
+            clock = wayland.clock_id(handle)
         out["client"] = {k: client[k] for k in KEEP + CLIENT_KEEP if k in client}
+        out["client"]["clock_id"] = clock
     if re.search(r"(^|-)webkit(-|$)", label):
+        # the presented times are of the browser's page-compositor surface,
+        # not of the video element's own frames
+        out["time_source"] = "page-compositor surface"
         counts = []
         if log.exists():
             with open(log, errors="replace") as handle:
@@ -136,7 +185,8 @@ def receipt(run, skip, window, tail=0.0):
     out["playback_confirmed"] = confirmed
     out["playback"] = detail
     capture = json.loads((run / "capture.json").read_text())
-    out["vrr"] = vrr_summary(capture)
+    span, source = analysed_window(out.get("client"), out["flips"], clock)
+    out["vrr"] = vrr_summary(capture, window=span, window_source=source)
     out["page_flip_errors"] = sum(1 for _ in open(run / "journal-flip.txt")) \
         if (run / "journal-flip.txt").exists() else None
     validity = load_json(run / "validity.json")
@@ -150,16 +200,23 @@ def receipt(run, skip, window, tail=0.0):
     return out
 
 
+def option(argv, name, default):
+    return float(argv[argv.index(name) + 1]) if name in argv else default
+
+
 def main(argv):
     runs, target = Path(argv[1]), Path(argv[2])
-    skip = float(argv[argv.index("--skip") + 1]) if "--skip" in argv else 6.0
-    window = float(argv[argv.index("--window") + 1]) if "--window" in argv else 48.0
-    tail = float(argv[argv.index("--tail") + 1]) if "--tail" in argv else 0.0
-    receipts = [receipt(run, skip, window, tail) for run in sorted(runs.iterdir())
-                if (run / "trace.txt").exists()]
+    skip = option(argv, "--skip", 6.0)
+    window = option(argv, "--window", 48.0)
+    tail = option(argv, "--tail", 0.0)
+    windows = {"fs": option(argv, "--fs-window", window),
+               "win": option(argv, "--win-window", window)}
+    receipts = [receipt(run, skip, windows.get(mode_of(run.name), window), tail)
+                for run in sorted(runs.iterdir()) if (run / "trace.txt").exists()]
     target.write_text(json.dumps({"schema": "cadence-baseline-v1", "skip_s": skip,
-                                  "window_s": window, "tail_s": tail, "runs": receipts},
-                                 indent=1) + "\n")
+                                  "window_s": window, "tail_s": tail,
+                                  "fs_window_s": windows["fs"], "win_window_s": windows["win"],
+                                  "runs": receipts}, indent=1) + "\n")
     for r in receipts:
         f, c = r["flips"], r.get("client", {})
         commit = c.get("buffer_commit_interval_ms", {}).get("stdev")

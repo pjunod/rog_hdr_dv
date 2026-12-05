@@ -55,8 +55,12 @@ mv runs/.before-$LABEL.json "$OUT/before.json" 2>/dev/null; mv runs/.after-$LABE
 cat runs/.snapshot-$LABEL.err >> "$OUT/capture.err"; rm -f runs/.snapshot-$LABEL.err
 [ -n "$SAMPLER" ] && mv runs/.counters-$LABEL.jsonl "$OUT/mpv-counters.jsonl" 2>/dev/null
 mv runs/.load-$LABEL.jsonl "$OUT/host-load.jsonl" 2>/dev/null
-journalctl --user -b --since "$START" -o short-monotonic --no-pager 2>/dev/null | grep -i -E "page flip|atomic|drmModeAtomic" > "$OUT/journal-flip.txt"
-journalctl -b --since "$START" --no-pager 2>/dev/null | grep -i -E "page flip|drmModeAtomic" >> "$OUT/journal-flip.txt"
+# Only failure reports count (any line here fails the lifecycle verdict):
+# Mutter's "Page flip failed: drmModeAtomicCommit: ..." (docs/I915_VRR_FASTSET.md)
+# and "Failed to post KMS update: ...", and the kernel's "flip_done timed out".
+FLIP_ERRORS='Page flip failed|Failed to post KMS update|drmModeAtomicCommit|flip_done timed out'
+journalctl --user -b --since "$START" -o short-monotonic --no-pager 2>/dev/null | grep -i -E "$FLIP_ERRORS" > "$OUT/journal-flip.txt"
+journalctl -b --since "$START" --no-pager 2>/dev/null | grep -i -E "$FLIP_ERRORS" >> "$OUT/journal-flip.txt"
 printf '{"label":"%s","seconds":%s,"player_rc":%s,"argv":"%s"}\n' "$LABEL" "$SECS" "$RC" "$*" > "$OUT/run.json"
 LIFE=none
 if [ -s "$OUT/before.json" ] && [ -s "$OUT/after.json" ]; then

@@ -762,8 +762,12 @@ def summarise(starts, refreshes, rate, tolerance_ms, repeats_returning=0,
     `long_hold_times_s`, the offsets from the first start of each hold
     longer than 1.5 P (at most LONG_HOLD_TIMES_CAP entries). The
     `fixed_refresh_*` fields compare the durations with the best-rounding
-    fixed-refresh model at `refresh_hz` (model_departures); they are computed
-    whatever the run's refresh mode, and a gate decides whether they apply.
+    fixed-refresh model at `refresh_hz` (model_departures): departures of two
+    or more refreshes (`fixed_refresh_departures`, `..._fraction`) and of one
+    or more (`fixed_refresh_departures_ge1`, `..._fraction_ge1`); they are
+    computed whatever the run's refresh mode, and a gate decides whether they
+    apply. `window_first_s` and `window_last_s` are the first and last start
+    on the clock of `starts`, so callers can bound other samples to the window.
     """
     period_ms = 1000.0 / float(rate)
     durations = [1000.0 * (b - a) for a, b in zip(starts, starts[1:])]
@@ -812,6 +816,10 @@ def summarise(starts, refreshes, rate, tolerance_ms, repeats_returning=0,
         "fixed_refresh_hz": refresh_hz,
         "fixed_refresh_departures": departures["departures"],
         "fixed_refresh_departure_fraction": departures["fraction"],
+        "fixed_refresh_departures_ge1": departures["departures_ge1"],
+        "fixed_refresh_departure_fraction_ge1": departures["fraction_ge1"],
+        "window_first_s": round(starts[0], 6),
+        "window_last_s": round(starts[-1], 6),
     })
     if refreshes:
         report["refresh_histogram"] = {
@@ -1034,41 +1042,62 @@ def model(rate, seconds, refresh_hz=None, vrr_min_hz=None, vrr_max_hz=None,
     return starts
 
 
-MODEL_PHASES = 32
+def fitted_phase(starts, rate, refresh_hz=240):
+    """Phase (in refreshes, 0..1) of the fixed-refresh model that fits `starts`.
+
+    Under the model, frame k starts at the first refresh at or after its due
+    time kP + phi on the grid through the first start, so x_k = s_k - s_0 - kP
+    lies in [phi, phi + refresh). phi is the lower end of the refresh-wide
+    interval holding the most x_k: exact for a run that follows the model,
+    and a majority fit when drops, stalls or clock drift move some starts.
+    """
+    tick = 1.0 / refresh_hz
+    period = 1.0 / float(rate)
+    xs = sorted(s - starts[0] - k * period for k, s in enumerate(starts))
+    best, lower, j = -1, 0.0, 0
+    for i, x in enumerate(xs):
+        j = max(j, i)
+        while j < len(xs) and xs[j] < x + tick - 1e-7:
+            j += 1
+        if j - i > best:
+            best, lower = j - i, x
+    return ((lower - 1e-7) / tick) % 1.0
 
 
-def model_departures(starts, rate, refresh_hz=240, phases=MODEL_PHASES):
+def model_departures(starts, rate, refresh_hz=240):
     """Presentations whose duration departs from the fixed-refresh model.
 
     The model (`model` with `refresh_hz`) shows source frame k at the first
     refresh at or after its due time, so each modelled duration is a whole
     number of refreshes and, for one source rate, takes at most two adjacent
-    values. The phase of the due times against the refresh grid is unknown,
-    so `phases` evenly spaced phases are tried and the one with the smallest
-    total |measured - modelled| is kept (the best rounding). A presentation
+    values. The phase of the due times against the refresh grid is fitted to
+    the starts (fitted_phase: the best rounding). A presentation
     departs when its duration differs from the modelled duration at the same
     position by more than one refresh period, the difference counted in whole
     refreshes (round(|d - m| / refresh) > 1): presentations on a fixed-refresh
     grid are quantised, so this is two or more refreshes and is not moved by
-    timestamp noise. Returns {"departures", "fraction", "phase", "frames"}.
+    timestamp noise. `departures_ge1` counts differences of one or more whole
+    refreshes (round(|d - m| / refresh) >= 1), which also catches single
+    panel repeats and beats moved by one refresh; clock drift between source
+    and panel moves beats too, so that count is for comparison against a
+    stock run rather than an absolute bound.
+    Returns {"departures", "fraction", "departures_ge1", "fraction_ge1",
+    "phase", "frames"}.
     """
     durations = [b - a for a, b in zip(starts, starts[1:])]
     if not durations:
-        return {"departures": 0, "fraction": None, "phase": None, "frames": 0}
+        return {"departures": 0, "fraction": None, "departures_ge1": 0,
+                "fraction_ge1": None, "phase": None, "frames": 0}
     tick = 1.0 / refresh_hz
-    seconds = (len(durations) + 2) / float(rate)
-    best = None
-    for step in range(phases):
-        phase = step / phases
-        ideal = model(rate, seconds, refresh_hz=refresh_hz, phase=phase)
-        modelled = [b - a for a, b in zip(ideal, ideal[1:])][:len(durations)]
-        cost = sum(abs(d - m) for d, m in zip(durations, modelled))
-        if best is None or cost < best[0]:
-            best = (cost, phase, modelled)
-    _, phase, modelled = best
-    count = sum(1 for d, m in zip(durations, modelled) if round(abs(d - m) / tick) > 1)
+    phase = fitted_phase(starts, rate, refresh_hz)
+    ideal = model(rate, (len(durations) + 2) / float(rate), refresh_hz=refresh_hz, phase=phase)
+    modelled = [b - a for a, b in zip(ideal, ideal[1:])][:len(durations)]
+    steps = [round(abs(d - m) / tick) for d, m in zip(durations, modelled)]
+    count = sum(1 for k in steps if k > 1)
+    ge1 = sum(1 for k in steps if k >= 1)
     return {"departures": count, "fraction": round(count / len(durations), 4),
-            "phase": phase, "frames": len(durations)}
+            "departures_ge1": ge1, "fraction_ge1": round(ge1 / len(durations), 4),
+            "phase": round(phase, 4), "frames": len(durations)}
 
 
 def lfc_multiplier(rate, vrr_min_hz, vrr_max_hz, margin=0.1):

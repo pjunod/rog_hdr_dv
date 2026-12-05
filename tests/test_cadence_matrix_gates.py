@@ -21,18 +21,21 @@ SPEC.loader.exec_module(mg)
 
 def run(label, rate="24/1", vrr=None, **client):
     mode = "fs" if "-fs-" in label else "win"
-    base = {"frames": 936, "expected_frames": 936.0, "frame_deficit": 0.0,
+    span = 81.0 if mode == "fs" else 36.0
+    base = {"frames": 936, "expected_frames": 936.0, "frame_deficit": 0.0, "span_s": span,
             "long_holds": 0, "long_hold_times_s": [], "discarded": 0, "off_median": 0,
             "within_1ms_of_period": 0.95, "held_over_period_12pct": 0.0,
             "collision_fraction": 0.0, "fixed_refresh_departures": 0,
-            "fixed_refresh_departure_fraction": 0.0,
+            "fixed_refresh_departure_fraction": 0.0, "fixed_refresh_departures_ge1": 0,
+            "fixed_refresh_departure_fraction_ge1": 0.0, "discarded_in_window": 0,
             "buffer_commit_interval_ms": {"median": 41.7, "stdev": 0.5, "min": 40.0, "max": 43.0}}
     base.update(client)
     if vrr is None:
         vrr = 1.0 if mode == "fs" else 0.0
     return {"label": label, "rate": rate, "client": base,
-            "vrr": {"sequence": [], "fraction_on": vrr},
-            "lifecycle": {"verdict": "pass", "differences": []}, "validity": None}
+            "vrr": {"sequence": [], "fraction_on": vrr, "window_fraction_on": vrr},
+            "lifecycle": {"verdict": "pass", "differences": []}, "validity": None,
+            "playback_confirmed": True}
 
 
 def receipt(*runs):
@@ -67,7 +70,7 @@ class RareEvents(unittest.TestCase):
         ok = mg.gate_r(run("showtime-fs-24", long_holds=1, long_hold_times_s=[5.0]), Fraction(24))
         self.assertEqual((ok["verdict"], ok["events"], ok["allowed"]), ("pass", 1, 1))
         two = mg.gate_r(run("showtime-fs-24", long_holds=1, long_hold_times_s=[5.0],
-                            discarded=1), Fraction(24))
+                            discarded=1, discarded_in_window=1), Fraction(24))
         self.assertEqual((two["verdict"], two["events"]), ("fail", 2))
         big = mg.gate_r(run("showtime-fs-24", expected_frames=2400.0, frames=2400,
                             long_holds=2, long_hold_times_s=[5.0, 20.0], frame_deficit=0.6),
@@ -82,9 +85,16 @@ class RareEvents(unittest.TestCase):
         self.assertTrue(found["periodic"])
         self.assertEqual(found["verdict"], "fail")
 
-    def test_negative_deficit_does_not_count(self):
+    def test_negative_deficit_counts_as_repeats(self):
         found = mg.gate_r(run("webkit-fs-24", frame_deficit=-3.0), Fraction(24))
-        self.assertEqual(found["events"], 0)
+        self.assertEqual((found["events"], found["verdict"]), (3, "fail"))
+
+    def test_discards_in_window_preferred(self):
+        found = mg.gate_r(run("webkit-fs-24", discarded=5, discarded_in_window=1), Fraction(24))
+        self.assertEqual((found["events"], found["verdict"]), (1, "pass"))
+        older = run("webkit-fs-24", discarded=2)
+        del older["client"]["discarded_in_window"]
+        self.assertEqual(mg.gate_r(older, Fraction(24))["events"], 2)
 
 
 class CellGates(unittest.TestCase):
@@ -111,20 +121,46 @@ class CellGates(unittest.TestCase):
         self.assertEqual(result["overall"], "not met")
 
     def test_v_gate_parts(self):
-        self.assertEqual(mg.gate_v(run("x-win-24", vrr=0.2), "win")["vrr"], "fail")
+        self.assertEqual(mg.gate_v(run("x-fs-24"), "fs", 81)["verdict"], "pass")
+        self.assertEqual(mg.gate_v(run("x-win-24", vrr=0.2), "win", 36)["vrr"], "fail")
         unchecked = run("x-win-24")
-        unchecked["vrr"] = {"fraction_on": None}
-        self.assertEqual(mg.gate_v(unchecked, "win")["verdict"], "unchecked")
-        missing = run("x-fs-24")
-        missing["vrr"] = {}
-        self.assertEqual(mg.gate_v(missing, "fs")["verdict"], "fail")
+        unchecked["vrr"] = {"fraction_on": 0.0, "window_fraction_on": None}
+        self.assertEqual(mg.gate_v(unchecked, "win", 36)["verdict"], "unchecked")
+        whole_only = run("x-fs-24")
+        whole_only["vrr"] = {"fraction_on": 1.0}      # whole-capture value is not gated
+        self.assertEqual(mg.gate_v(whole_only, "fs", 81)["verdict"], "fail")
         life = run("x-fs-24")
         life["lifecycle"] = {"verdict": "fail"}
-        self.assertEqual(mg.gate_v(life, "fs")["verdict"], "fail")
-        self.assertEqual(mg.gate_v(run("x-fs-24", frames=800), "fs")["frames_gate"], "fail")
+        self.assertEqual(mg.gate_v(life, "fs", 81)["verdict"], "fail")
+        life["lifecycle"] = None
+        self.assertEqual(mg.gate_v(life, "fs", 81)["verdict"], "unchecked")
+        self.assertEqual(mg.gate_v(run("x-fs-24", frames=800), "fs", 81)["frames_gate"], "fail")
         invalid = run("x-fs-24")
         invalid["validity"] = {"valid": False}
-        self.assertEqual(mg.gate_v(invalid, "fs")["verdict"], "fail")
+        self.assertEqual(mg.gate_v(invalid, "fs", 81)["verdict"], "fail")
+
+    def test_v_catches_stall_and_unconfirmed_playback(self):
+        stalled = run("showtime-fs-24", span_s=60.0)        # stopped 21 s early
+        self.assertEqual(mg.gate_v(stalled, "fs", 81)["span"], "fail")
+        self.assertEqual(mg.gate_v(run("showtime-fs-24", span_s=73.0), "fs", 81)["span"], "pass")
+        self.assertEqual(mg.gate_v(run("showtime-win-24"), "win", 81)["span"], "fail")
+        unplayed = run("webkit-fs-24")
+        unplayed["playback_confirmed"] = False
+        self.assertEqual(mg.gate_v(unplayed, "fs", 81)["verdict"], "fail")
+        del unplayed["playback_confirmed"]
+        found = mg.gate_v(unplayed, "fs", 81)
+        self.assertEqual((found["playback"], found["verdict"]), ("unchecked", "unchecked"))
+        result = mg.evaluate(receipt(), receipt(run("showtime-fs-24", span_s=60.0)),
+                             {"fs": 81.0, "win": 36.0})
+        self.assertEqual(result["overall"], "not met")
+        relaxed = mg.evaluate(receipt(), receipt(run("showtime-fs-24", span_s=60.0)),
+                              {"fs": 60.0, "win": 36.0})
+        self.assertEqual(relaxed["overall"], "met")
+
+    def test_webkit_cells_name_their_time_source(self):
+        result = mg.evaluate(receipt(), receipt(run("webkit-win-24"), run("showtime-win-24")))
+        self.assertEqual(cell(result, "webkit-win-24")["time_source"], "page-compositor surface")
+        self.assertNotIn("time_source", cell(result, "showtime-win-24"))
 
     def test_win_absolute_and_regression(self):
         stock = receipt(run("gtkvideo-win-60000-1001", rate="60000/1001", long_holds=0,
@@ -143,8 +179,25 @@ class CellGates(unittest.TestCase):
         self.assertEqual(cell(result, "plurxargs-win-24")["failed_gates"], ["W"])
         showtime = cell(result, "showtime-win-24")
         self.assertEqual(showtime["verdict"], "pass")
-        self.assertEqual(showtime["unchecked_gates"], ["W-regress"])
+        self.assertEqual(showtime["unchecked_gates"], ["W", "W-regress"])
+        self.assertEqual(showtime["gates"]["W"]["ge1"], "unchecked")
         self.assertIn("showtime-win-24", result["unchecked"])
+
+    def test_w_one_refresh_departures_against_stock(self):
+        stock = receipt(run("gtkvideo-win-25", rate="25/1",
+                            fixed_refresh_departure_fraction_ge1=0.02))
+        within = mg.evaluate(stock, receipt(run("gtkvideo-win-25", rate="25/1",
+                                                fixed_refresh_departure_fraction_ge1=0.03)))
+        self.assertEqual(cell(within, "gtkvideo-win-25")["gates"]["W"]["verdict"], "pass")
+        over = mg.evaluate(stock, receipt(run("gtkvideo-win-25", rate="25/1",
+                                              fixed_refresh_departure_fraction_ge1=0.031)))
+        w = cell(over, "gtkvideo-win-25")["gates"]["W"]
+        self.assertEqual((w["ge1"], w["ge2"], w["verdict"]), ("fail", "pass", "fail"))
+        two = mg.evaluate(stock, receipt(run("gtkvideo-win-25", rate="25/1",
+                                             fixed_refresh_departure_fraction=0.011,
+                                             fixed_refresh_departure_fraction_ge1=0.02)))
+        w = cell(two, "gtkvideo-win-25")["gates"]["W"]
+        self.assertEqual((w["ge1"], w["ge2"], w["verdict"]), ("pass", "fail", "fail"))
 
     def test_met_only_without_failures_or_missing_cells(self):
         stock = receipt(run("plurxargs-fs-24"), run("plurxargs-win-24"), run("h7-wlshm-fs-24"))
@@ -201,6 +254,15 @@ class Main(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(mg.main(["x", str(stock), str(cand), str(out)]), 1)
             self.assertEqual(json.loads(out.read_text())["overall"], "not met")
+            cand.write_text(json.dumps(receipt(run("plurxargs-fs-24", span_s=50.0))))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(mg.main(["x", str(stock), str(cand), str(out)]), 1)
+                self.assertEqual(mg.main(["x", "--fs-window", "54", str(stock), str(cand),
+                                          str(out)]), 0)
+            self.assertEqual(json.loads(out.read_text())["intended_windows_s"],
+                             {"fs": 54.0, "win": 36.0})
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(mg.main(["x", str(stock), str(cand), str(out), "--fs-window"]), 2)
 
 
 class Window1bRates(unittest.TestCase):
