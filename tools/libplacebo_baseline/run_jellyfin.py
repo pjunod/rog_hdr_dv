@@ -79,8 +79,14 @@ def sha(path):
     return h.hexdigest()
 
 
-def frame_index(row):
-    return round(Fraction(str(row['pts'])) * Fraction(row['fps']))
+def frame_index(row, ffprobe):
+    """Decoded-frame number of the capture. A clip cut on an open GOP starts after leading
+    frames the decoder drops, so frames are counted from the first decoded timestamp."""
+    first = subprocess.run([str(ffprobe), '-v', 'error', '-select_streams', 'v:0', '-read_intervals', '%+#1',
+                            '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', str(row['clip'])],
+                           capture_output=True, text=True, check=True).stdout.split()[0].rstrip(',')
+    fps = Fraction(row['fps'])
+    return round(Fraction(str(row['pts'])) * fps) - round(Fraction(first) * fps), first
 
 
 def clips(work, movies, image):
@@ -106,7 +112,7 @@ def render(work, ffmpeg, platform):
         clip = work / 'clips' / row['id'] / 'clip.mkv'
         out = work / 'frames' / row['id'] / 'jellyfin'
         out.mkdir(exist_ok=True)
-        k = frame_index(row)
+        k, first = frame_index({**row, 'clip': clip}, ffmpeg.with_name('ffprobe'))
         for name, (plat, hw, chain, kind) in VARIANTS.items():
             if plat != platform or (out / f'{name}.f32').exists():
                 continue
@@ -117,7 +123,8 @@ def render(work, ffmpeg, platform):
                    '-f', 'rawvideo', str(out / f'{name}.f32')]
             r = subprocess.run(cmd, capture_output=True, text=True)
             (out / f'{name}.json').write_text(json.dumps({'command': cmd, 'exit': r.returncode,
-                                                          'stderr': r.stderr[-4000:], 'frame_index': k}, indent=1) + '\n')
+                                                          'stderr': r.stderr[-4000:], 'frame_index': k,
+                                                          'first_decoded_pts': first}, indent=1) + '\n')
             if r.returncode or not (out / f'{name}.f32').exists():
                 (out / f'{name}.f32').unlink(missing_ok=True)
                 print(row['id'], name, 'FAILED', r.stderr.strip().splitlines()[-1:] if r.stderr else r.returncode, flush=True)
@@ -160,7 +167,8 @@ def score(work, metric_py):
                 continue
             base = {'frame': row['id'], 'title': f['title'], 'family': f['family'], 'profile': row['profile'],
                     'mapper': f'jellyfin-{name}', 'jellyfin_ffmpeg': row['jellyfin_ffmpeg'],
-                    'output_sha256': sha(path), 'frame_index': frame_index(row)}
+                    'output_sha256': sha(path),
+                    'frame_index': json.loads((out / f'{name}.json').read_text())['frame_index']}
             if kind == 'pq':
                 master = rb.load_rgb(work / 'frames' / row['id'] / 'src_rgb.f32', 3)
                 cands = planar(path, 3)
