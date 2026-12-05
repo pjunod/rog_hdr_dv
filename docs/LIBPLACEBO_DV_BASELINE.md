@@ -327,6 +327,43 @@ small difference from #1289 was not traced further. Frame averages per title:
 | Smile | 1 | 1.33 / 11.91 | 0.0039 / 0.0080 | 3.23 / 10.87 | 2.28 / 7.02 | 3.38 / 10.87 | 2.44 / 6.80 |
 | Dumb Money | 1 | 3.68 / 14.35 | 0.0022 / 0.0049 | 4.87 / 10.87 | 2.80 / 4.43 | 4.60 / 10.87 | 2.43 / 4.34 |
 
+## What the targets mean, and where Plurx uses each mapper
+
+**Every target here is Dolby Vision display mapping, not native Dolby Vision
+output.** A Dolby Vision title is a master grade plus per-shot metadata that
+says how to map it to dimmer displays. The 100-nit SDR, 600-nit and 1000-nit
+cells score that mapping: what each mapper draws for a display that cannot
+show the master. The reference is Dolby's own render for the same target. Nothing here
+measures a Dolby Vision display doing its own mapping, because neither
+libplacebo nor jellyfin-ffmpeg does that.
+
+**Where Plurx runs each mapper** (Plurx main a7da413, 2026-12-05):
+
+| Client display | What Plurx sends | Mapper | Row above |
+|---|---|---|---|
+| Dolby Vision (Apple TV, iPhone, Android clients) | The Dolby Vision stream, copied | The device's Dolby decoder | Not measured |
+| SDR, either setting below off (both default off), title scan incomplete or invalid, or before the processed upgrade | 100-nit SDR transcode | jellyfin `tonemapx` BT.2390 with `apply_dovi=1` (`tonemap_videotoolbox` on macOS) | tonemapx Plurx, 17.81 |
+| SDR, both settings on, eligible title | 100-nit SDR transcode | Closed form | Closed form, 1.75 (0.16 active) |
+| HDR10, either setting off, title fits the reported peak, or no peak reported | HDR10 master grade, reshaped (`tonemapx` passthrough) | The TV's own HDR10 tone mapping | Not measured |
+| HDR10 reporting 400–4999 nits, both settings on, title brighter than the display | HDR10 at the display's bucket | Closed form | Closed form at 600/1000 nits |
+| Linux player on the ROG laptop | Local playback | Closed form in the private mpv/libplacebo build | Closed form |
+
+The closed form needs two Playback settings, both off by default:
+"Dolby Vision display target" (`playback.dolby_vision_display_target`) and
+Dolby Vision HDR processing (`playback.dolby_vision_hdr_processing`). The
+title must also be Profile 5, 7 or 8.1 with a complete Dolby Vision scan. The processed
+render is an upgrade after the viewer's first frame, so every session starts
+on the ordinary path for its display. The `hable` / `tonemap_mode=max`
+CUDA and OpenCL terms scored above are what Plurx passes for HDR10 sources;
+no Plurx Dolby Vision graph uses them, so their 36–38 says nothing about
+Plurx's Dolby Vision output.
+
+**Reach.** Inside Plurx the closed form runs only where the table says. The
+upstream case rests on playback with no Dolby decoder: mpv and other
+libplacebo-based players on PCs, and Jellyfin servers transcoding for
+clients that cannot play Dolby Vision. Those map Dolby Vision through
+libplacebo or jellyfin-ffmpeg today.
+
 ## Limits
 
 - **Selected frames.** 14 frames (12 for jellyfin) from 8 titles (7), chosen
@@ -353,6 +390,9 @@ small difference from #1289 was not traced further. Frame averages per title:
   in floating-point detail, not in the mapping.
 - **jellyfin at SDR only.** jellyfin-ffmpeg's filters have no option to map
   to a stated HDR target peak, so they are scored at 100-nit SDR only.
+- **No native Dolby Vision display.** Every cell is mapping for a display
+  that cannot show the master grade. A Dolby Vision device's own mapping is
+  not measured.
 
 ## Reproduce
 
