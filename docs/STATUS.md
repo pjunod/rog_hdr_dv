@@ -1,5 +1,16 @@
 # Status — what is working and what remains
 
+**December 4, 2026 — stock libplacebo and jellyfin-ffmpeg measured against Dolby's reference grade.**
+On 14 retained reconstructed frames from 8 titles, unmodified libplacebo v7.387.0
+lands at a mean ΔE ITP of 17.0 at 100-nit SDR with its default (spline) curve
+and 10.5 with BT.2390. At 600 nits the figures are 8.8 and 6.5; at 1000 nits,
+7.4 and 4.1. The in-sample closed form scores 1.6–1.9. jellyfin-ffmpeg
+8.1.3-1's tonemapx, CUDA, OpenCL and VideoToolbox defaults land near 18 at
+SDR, and Intel VPP near 52. Its filters reshape only Dolby Vision content
+without an enhancement layer; tonemapx reshapes only profile 5-style RPUs.
+This is a measurement only: virtual display, selected frames, no optical
+receipt. [Method, limits and tables](LIBPLACEBO_DV_BASELINE.md).
+
 **December 3, 2026 — authored FLAC channel layouts.**
 The GStreamer Good candidate reads valid FLAC channel-mask metadata before
 negotiating PCM. This preserves the side-surround positions declared by a
