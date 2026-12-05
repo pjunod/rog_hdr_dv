@@ -1,0 +1,147 @@
+{
+ "schema": "rog-hdr/firefox-presentation-receipt/1",
+ "title": "Firefox Dolby Vision presented playback on lab5, window 2 (2026-12-04 21:00-21:02 UTC)",
+ "host": "lab5",
+ "follows": "evidence/firefox-presentation-lab5-20261204.json (window 1)",
+ "software": {
+  "firefox": "1:161.0-1+rogdv1 (wip series 0001-0014)",
+  "ffmpeg": "7:8.1.2-2ubuntu2+rogdv4.5 (window 1 ran on +rogdv4.4). 4.5 was installed between the windows by another effort; its content is not documented in this repository.",
+  "compositor": "Not recorded by this window's script, nor by window 1's. Window 3, about 4 h 18 min later, recorded mutter 51.0-1ubuntu3+nativehdr17 by dpkg query (installed, not necessarily running). Another effort tested Mutter VRR repeat builds on lab5 earlier that day, so window 1's compositor is not known."
+ },
+ "display": "unchanged from window 1: 2560x1600, 240 Hz, refresh-rate-mode variable (VRR); Mutter DisplayConfig state byte-identical to window 1 at start",
+ "session": {
+  "procedure": "controller's unattended seat procedure (logout at a locked-idle boundary, one-shot GDM autologin, custom.conf restored and verified, desktop check, idle inhibitor, relock)",
+  "state_every_run": "LockedHint=no IdleHint=no",
+  "approval": "owner's standing approval in chat 2026-12-04 ('Yes, standing approval', option a of effort ask A-78369D9D); controller request 6db6039e approved after verifying it",
+  "operator_note": "all eleven cases completed; GDM and display configuration matched afterwards; the relock needed a second attempt after GNOME's idle timer reset when the inhibitor was released, then the session was verified locked; nothing installed"
+ },
+ "counters": "same as window 1: total and dropped from HTMLVideoElement.getVideoPlaybackQuality(); total includes dropped",
+ "window_state": "windowed, not fullscreen, as in window 1",
+ "profile_prefs": {
+  "hdr": "base profile (gfx.color_management.hdr=true) plus gfx.wayland.hdr=true and gfx.webrender.compositor.force-enabled=true",
+  "cmdefault": "base profile with the gfx.color_management.hdr line removed (Firefox's own default)",
+  "cmfalse": "base profile with gfx.color_management.hdr=false"
+ },
+ "playback": [
+  {
+   "run": "hb8t-1",
+   "page": "b8t",
+   "content": "plain HEVC, HDR-surface prefs (cold)",
+   "total_frames": 137,
+   "dropped": 6,
+   "frame_callbacks": 4599
+  },
+  {
+   "run": "hb8t-2",
+   "page": "b8t",
+   "content": "plain HEVC, HDR-surface prefs",
+   "total_frames": 139,
+   "dropped": 5,
+   "frame_callbacks": 5817
+  },
+  {
+   "run": "hb8t-3",
+   "page": "b8t",
+   "content": "plain HEVC, HDR-surface prefs",
+   "total_frames": 139,
+   "dropped": 5,
+   "frame_callbacks": 6002
+  },
+  {
+   "run": "hp8t-1",
+   "page": "p8t",
+   "content": "Profile 8.1, HDR-surface prefs",
+   "total_frames": 146,
+   "dropped": 10,
+   "frame_callbacks": 7192
+  },
+  {
+   "run": "hp8t-2",
+   "page": "p8t",
+   "content": "Profile 8.1, HDR-surface prefs",
+   "total_frames": 148,
+   "dropped": 4,
+   "frame_callbacks": 6991
+  },
+  {
+   "run": "hp8t-3",
+   "page": "p8t",
+   "content": "Profile 8.1, HDR-surface prefs",
+   "total_frames": 125,
+   "dropped": 5,
+   "frame_callbacks": 7114
+  },
+  {
+   "run": "tp8t",
+   "page": "p8t",
+   "content": "Profile 8.1, HDR-surface prefs, timestamped logs",
+   "total_frames": 219,
+   "dropped": 2,
+   "frame_callbacks": 11517
+  },
+  {
+   "run": "tb8t",
+   "page": "b8t",
+   "content": "plain HEVC, HDR-surface prefs, timestamped logs",
+   "total_frames": 234,
+   "dropped": 4,
+   "frame_callbacks": 12535
+  },
+  {
+   "run": "c0p8t",
+   "page": "p8t",
+   "content": "Profile 8.1, gfx.color_management.hdr line removed",
+   "total_frames": 147,
+   "dropped": 8,
+   "frame_callbacks": 6618
+  },
+  {
+   "run": "cfp8t",
+   "page": "p8t",
+   "content": "Profile 8.1, gfx.color_management.hdr=false",
+   "total_frames": 148,
+   "dropped": 0,
+   "frame_callbacks": 7067
+  },
+  {
+   "run": "cfp5t",
+   "page": "p5t",
+   "content": "Profile 5, gfx.color_management.hdr=false",
+   "total_frames": 149,
+   "dropped": 4,
+   "frame_callbacks": 8412
+  }
+ ],
+ "drop_summary": {
+  "plain_hevc": "20/649 (3.1%): hb8t-1..3 and tb8t, all on the HDR-surface prefs",
+  "profile_8_1_hdr_surface_prefs": "21/638 (3.3%): hp8t-1..3 and tp8t, the like-for-like comparison with plain HEVC",
+  "profile_8_1_other_prefs": "c0p8t 8/147 (gfx.color_management.hdr removed), cfp8t 0/148 (false); no plain-HEVC control ran on these pref sets",
+  "profile_5": "4/149 (cfp5t)",
+  "per_run_scatter": "0% to 6.8% per Profile 8.1 run",
+  "comparison_with_window_1": "Window 1's excess was on base prefs (gfx.color_management.hdr=true only): Profile 8.1 37/356 (10.4%) against plain HEVC 18/415 (4.3%). On the HDR-surface prefs window 1 already showed none (4/218). Window 2 did not rerun base prefs; the only base-pref rerun is window 3's np8t control, 4/194, one run, without a plain-HEVC control. So window 2 shows parity on the HDR-surface prefs only, and the base-pref excess is not shown to be gone. FFmpeg changed (4.4 to 4.5) and the compositor may have; neither is established as a cause."
+ },
+ "destination": {
+  "witness_every_dolby_run": "DISPLAY_PQ generation 1, including with gfx.color_management.hdr removed or false",
+  "buffers": "Each Dolby run first attaches 2 to 4 ABGR8888 pictures at picture size on a video subsurface with no image description: the stream's bootstrap SDR destination, by design. A new subsurface with the BT.2020/PQ description then takes the AB30 (DRM_FORMAT_ABGR2101010) pictures once the witness reaches RDD (tp8t also logs one picture mapped again). Plain HEVC attaches P010 buffers.",
+  "explanation": "As designed (patch 0006): the destination follows the window's preferred image description from the compositor and whether a PQ-capable native layer presents the stream; gfx.color_management.hdr is not consulted. So the prefs do not select the SDR destination, and the HDR-surface prefs are not needed for the HDR destination on this host.",
+  "sdr_half": "Not exercised here beyond the bootstrap pictures. Window 3 drew the video in-scene with a CSS filter: evidence/firefox-presentation-lab5-window3-20261205.json."
+ },
+ "per_frame_buffers": {
+  "observation": "The Dolby route creates one new AB30 wl_buffer per presented picture, each attached once (tp8t: 240 over the run; RDD decoded 250 pictures). Plain HEVC creates 29 to 47 P010 wl_buffers per run and reuses them. [source] The core allocates a fresh GBM buffer, imports it into Vulkan and destroys the texture for every picture (allocate_output), and Firefox disables recycling for mapped surfaces.",
+  "timing": "[measured, with timestamp,sync logging on] On the RDD decoder thread, the time from the decoded picture to the mapped output's DMABufSurfaceRGBA::Import() is synchronous work: VA sync, the map, allocate_output and the render, not separated. Most of it is a silent gap of about 21 ms between the VA-API frame line and the import. Values per run (p50 / p90 / min): tp8t (PQ, 2560x1280) 21.1 / 27.0 / 15.4 ms; window 3 np8t (PQ) 21.3 / 25.7 / 14.8 ms; window 3 sp8t (SDR) 18.2 / 23.5 / 13.1 ms; window 3 sp5t (SDR, 1920x1080) 18.4 / 25.3 / 11.0 ms. The parent imports the same surface about 0.4 ms later (p50). Plain HEVC has no such gap. Firefox's 'Frame decode takes' (p50 0.55 ms for tp8t, 0.91 ms for tb8t) is VA-API submission time and excludes this.",
+  "assessment": "At 24 fps (41.67 ms per frame) about 21 ms per picture fits, which is consistent with the drop parity on the HDR-surface prefs. It would not fit a 16.7 ms frame at 60 fps, and 2160p is untested. The allocation's share is not separated. This is the open item in docs/FIREFOX_DOLBY_VISION.md ('Open: per-picture output allocation'); the next step is to time allocate_output apart from the render and to play a 50 or 60 fps Dolby clip."
+ },
+ "not_verified": [
+  "The cause of window 1's base-pref Dolby drop excess: FFmpeg 4.4 to 4.5, the compositor, the pref set, or run-to-run scatter",
+  "Base-pref drop parity (no plain-HEVC control ran on base prefs after window 1)",
+  "The split of the ~21 ms per-picture map time between allocation and rendering",
+  "Dolby playback at 50 or 60 fps, 2160p, fullscreen, and NVIDIA",
+  "The SDR-destination half of AC-3 (window 3)",
+  "Pixels against the reference (AC-2)"
+ ],
+ "private_material": {
+  "archive": "firefox-present2.tar.gz",
+  "sha256": "621399bea98395e514516d048396e06a6206af3c68fb256899ae3e6715e8477c",
+  "location": "operator handoff folder, outside Git"
+ }
+}
