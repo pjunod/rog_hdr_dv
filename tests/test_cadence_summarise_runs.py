@@ -170,5 +170,57 @@ class Receipt(unittest.TestCase):
             self.assertIn("ioctl sd=None ioctl\u2192arm p95=None evasion max=None", out.getvalue())
 
 
+    def test_client_keeps_gate_fields_and_tail_reaches_both_reports(self):
+        import contextlib
+        import io
+        client = {"verdict": "even", "frames": 900, "expected_frames": 900.0,
+                  "within_1ms_of_period": 0.9, "held_over_period_12pct": 0.01,
+                  "collision_fraction": 0.02, "long_hold_times_s": [3.0],
+                  "fixed_refresh_departures": 2, "fixed_refresh_departure_fraction": 0.0022,
+                  "discarded": 1, "other_surfaces": {"9": 3}}
+        seen = []
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "runs"
+            runs.mkdir()
+            self.make_run(runs, "gtkvideo-win-60000-1001")
+            saved = sr.cadence.analyze, sr.wayland.report
+            sr.cadence.analyze = lambda *a, **k: seen.append(("flips", k["tail_s"])) or {"verdict": "even"}
+            sr.wayland.report = lambda *a, **k: seen.append(("client", k["tail_s"])) or dict(client)
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    sr.main(["x", str(runs), str(Path(tmp) / "out.json"), "--tail", "2.5"])
+            finally:
+                sr.cadence.analyze, sr.wayland.report = saved
+            doc = json.loads((Path(tmp) / "out.json").read_text())
+        self.assertEqual(seen, [("flips", 2.5), ("client", 2.5)])
+        self.assertEqual(doc["tail_s"], 2.5)
+        run = doc["runs"][0]
+        self.assertEqual(run["rate"], "60000/1001")
+        kept = run["client"]
+        for key in ("within_1ms_of_period", "held_over_period_12pct", "collision_fraction",
+                    "long_hold_times_s", "fixed_refresh_departures",
+                    "fixed_refresh_departure_fraction", "discarded"):
+            self.assertEqual(kept[key], client[key], key)
+        self.assertNotIn("other_surfaces", kept)
+        self.assertEqual(run["vrr"]["fraction_on"], 1.0)
+
+    def test_tail_defaults_to_zero(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "runs"
+            runs.mkdir()
+            self.make_run(runs, "showtime-fs-24")
+            saved = sr.cadence.analyze, sr.wayland.report
+            sr.cadence.analyze = lambda *a, **k: {"verdict": "even"}
+            sr.wayland.report = lambda *a, **k: {"verdict": "even"}
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    sr.main(["x", str(runs), str(Path(tmp) / "out.json")])
+            finally:
+                sr.cadence.analyze, sr.wayland.report = saved
+            doc = json.loads((Path(tmp) / "out.json").read_text())
+        self.assertEqual((doc["skip_s"], doc["window_s"], doc["tail_s"]), (6.0, 48.0, 0.0))
+
 if __name__ == "__main__":
     unittest.main()

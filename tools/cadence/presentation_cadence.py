@@ -747,9 +747,24 @@ def crc_presentations(crcs):
     return [(start, count, crc) for start, count, crc, _ in segments], lost
 
 
+LONG_HOLD_TIMES_CAP = 200
+
+
 def summarise(starts, refreshes, rate, tolerance_ms, repeats_returning=0,
-              lost_refreshes=0, source="flips"):
-    """Metrics and verdict for presentation start times of successive frames."""
+              lost_refreshes=0, source="flips", refresh_hz=240):
+    """Metrics and verdict for presentation start times of successive frames.
+
+    Besides the run-median metrics, a few fields are measured against the
+    source period P = 1000/rate ms rather than the run median:
+    `within_1ms_of_period` (|d - P| <= 1.0 ms), `held_over_period_12pct`
+    (d > 1.12 P), `collision_fraction` (P + 1.0 < d <= 1.5 P: a panel repeat
+    stretched the frame but no whole extra frame was shown), and
+    `long_hold_times_s`, the offsets from the first start of each hold
+    longer than 1.5 P (at most LONG_HOLD_TIMES_CAP entries). The
+    `fixed_refresh_*` fields compare the durations with the best-rounding
+    fixed-refresh model at `refresh_hz` (model_departures); they are computed
+    whatever the run's refresh mode, and a gate decides whether they apply.
+    """
     period_ms = 1000.0 / float(rate)
     durations = [1000.0 * (b - a) for a, b in zip(starts, starts[1:])]
     report = {
@@ -782,6 +797,21 @@ def summarise(starts, refreshes, rate, tolerance_ms, repeats_returning=0,
         "returning_content": repeats_returning,
         "lost_refreshes": lost_refreshes,
         "duration_histogram_ms": {str(k): v for k, v in sorted(histogram.items())[:24]},
+    })
+    n = len(durations)
+    report.update({
+        "within_1ms_of_period": round(sum(abs(d - period_ms) <= 1.0 for d in durations) / n, 4),
+        "held_over_period_12pct": round(sum(d > 1.12 * period_ms for d in durations) / n, 4),
+        "collision_fraction": round(
+            sum(period_ms + 1.0 < d <= 1.5 * period_ms for d in durations) / n, 4),
+        "long_hold_times_s": [round(starts[i] - starts[0], 3)
+                              for i in long_holds[:LONG_HOLD_TIMES_CAP]],
+    })
+    departures = model_departures(starts, rate, refresh_hz)
+    report.update({
+        "fixed_refresh_hz": refresh_hz,
+        "fixed_refresh_departures": departures["departures"],
+        "fixed_refresh_departure_fraction": departures["fraction"],
     })
     if refreshes:
         report["refresh_histogram"] = {
@@ -850,7 +880,9 @@ def decode_patterns(segments, calibration):
 
 
 def analyze(lines, rate, pipe="A", skip_s=5.0, window_s=None,
-            tolerance_ms=DEFAULT_TOLERANCE_MS, calibration=None):
+            tolerance_ms=DEFAULT_TOLERANCE_MS, calibration=None, tail_s=0.0):
+    """Cadence report for one trace; `tail_s` also ends the window that many
+    seconds before the last presentation."""
     lines_cache = list(lines)
     flips, planes, crcs, flip_source = parse_trace_source(lines_cache, pipe)
     all_flips = flips   # a cursor-only commit still completes before the next one
@@ -861,6 +893,8 @@ def analyze(lines, rate, pipe="A", skip_s=5.0, window_s=None,
         if segments:
             begin = segments[0][0] + skip_s
             end = begin + window_s if window_s else math.inf
+            if tail_s:
+                end = min(end, segments[-1][0] - tail_s)
             segments = [seg for seg in segments if begin <= seg[0] <= end]
         returning = 0
         if calibration:
@@ -876,6 +910,8 @@ def analyze(lines, rate, pipe="A", skip_s=5.0, window_s=None,
         if rows:
             begin = rows[0][0] + skip_s
             end = begin + window_s if window_s else math.inf
+            if tail_s:
+                end = min(end, rows[-1][0] - tail_s)
             rows = [row for row in rows if begin <= row[0] <= end]
         source = "flips"
     starts = [row[0] for row in rows]
@@ -996,6 +1032,43 @@ def model(rate, seconds, refresh_hz=None, vrr_min_hz=None, vrr_max_hz=None,
             if step == 0:
                 starts.append(start)
     return starts
+
+
+MODEL_PHASES = 32
+
+
+def model_departures(starts, rate, refresh_hz=240, phases=MODEL_PHASES):
+    """Presentations whose duration departs from the fixed-refresh model.
+
+    The model (`model` with `refresh_hz`) shows source frame k at the first
+    refresh at or after its due time, so each modelled duration is a whole
+    number of refreshes and, for one source rate, takes at most two adjacent
+    values. The phase of the due times against the refresh grid is unknown,
+    so `phases` evenly spaced phases are tried and the one with the smallest
+    total |measured - modelled| is kept (the best rounding). A presentation
+    departs when its duration differs from the modelled duration at the same
+    position by more than one refresh period, the difference counted in whole
+    refreshes (round(|d - m| / refresh) > 1): presentations on a fixed-refresh
+    grid are quantised, so this is two or more refreshes and is not moved by
+    timestamp noise. Returns {"departures", "fraction", "phase", "frames"}.
+    """
+    durations = [b - a for a, b in zip(starts, starts[1:])]
+    if not durations:
+        return {"departures": 0, "fraction": None, "phase": None, "frames": 0}
+    tick = 1.0 / refresh_hz
+    seconds = (len(durations) + 2) / float(rate)
+    best = None
+    for step in range(phases):
+        phase = step / phases
+        ideal = model(rate, seconds, refresh_hz=refresh_hz, phase=phase)
+        modelled = [b - a for a, b in zip(ideal, ideal[1:])][:len(durations)]
+        cost = sum(abs(d - m) for d, m in zip(durations, modelled))
+        if best is None or cost < best[0]:
+            best = (cost, phase, modelled)
+    _, phase, modelled = best
+    count = sum(1 for d, m in zip(durations, modelled) if round(abs(d - m) / tick) > 1)
+    return {"departures": count, "fraction": round(count / len(durations), 4),
+            "phase": phase, "frames": len(durations)}
 
 
 def lfc_multiplier(rate, vrr_min_hz, vrr_max_hz, margin=0.1):

@@ -229,6 +229,86 @@ class Models(unittest.TestCase):
         self.assertEqual(cadence.lfc_multiplier(Fraction(60), 48, 240), 1)
 
 
+class PeriodMetrics(unittest.TestCase):
+    """Fields measured against the source period, not the run median."""
+
+    def test_even_frames_all_within_period(self):
+        starts = [k / 24 for k in range(241)]
+        report = cadence.summarise(starts, [], Fraction(24), 0.75)
+        self.assertEqual(report["within_1ms_of_period"], 1.0)
+        self.assertEqual(report["held_over_period_12pct"], 0.0)
+        self.assertEqual(report["collision_fraction"], 0.0)
+        self.assertEqual(report["long_hold_times_s"], [])
+
+    def test_collision_long_hold_and_short_frame(self):
+        p = 1 / 24
+        durations = [p] * 100
+        durations[10] = p + 0.006       # 14% long: collision and held over 12%
+        durations[20] = p + 0.0015      # collision, not held over 12%
+        durations[30] = 2 * p           # long hold
+        durations[31] = p - 0.0042
+        starts = [0.0]
+        for d in durations:
+            starts.append(starts[-1] + d)
+        report = cadence.summarise(starts, [], Fraction(24), 0.75)
+        self.assertEqual(report["within_1ms_of_period"], 0.96)
+        self.assertEqual(report["collision_fraction"], 0.02)
+        self.assertEqual(report["held_over_period_12pct"], 0.02)
+        self.assertEqual(report["long_hold_times_s"], [round(starts[30], 3)])
+        self.assertEqual(report["long_holds"], 1)
+
+    def test_long_hold_times_are_capped(self):
+        starts = [0.0]
+        for k in range(600):
+            starts.append(starts[-1] + (0.1 if k % 2 else 1 / 24))
+        report = cadence.summarise(starts, [], Fraction(24), 0.75)
+        self.assertEqual(report["long_holds"], 300)
+        self.assertEqual(len(report["long_hold_times_s"]), cadence.LONG_HOLD_TIMES_CAP)
+
+
+class ModelDepartures(unittest.TestCase):
+    def test_fixed_refresh_model_has_no_departures(self):
+        for rate in (Fraction(24000, 1001), Fraction(25), Fraction(30), Fraction(50)):
+            starts = cadence.model(rate, 30, refresh_hz=240, phase=0.6)
+            found = cadence.model_departures([100 + t for t in starts], rate)
+            self.assertEqual(found["departures"], 0, rate)
+            self.assertEqual(found["fraction"], 0.0)
+
+    def test_one_refresh_offset_is_not_a_departure(self):
+        rate = Fraction(25)
+        starts = cadence.model(rate, 20, refresh_hz=240)
+        starts = starts[:100] + [t + 1 / 240 for t in starts[100:]]   # beat moved one refresh
+        self.assertEqual(cadence.model_departures(starts, rate)["departures"], 0)
+
+    def test_two_refresh_stall_and_dropped_frame_depart(self):
+        rate = Fraction(25)
+        starts = cadence.model(rate, 20, refresh_hz=240)
+        stalled = starts[:200] + [t + 2 / 240 for t in starts[200:]]
+        found = cadence.model_departures(stalled, rate)
+        self.assertEqual(found["departures"], 1)
+        self.assertAlmostEqual(found["fraction"], 1 / (len(starts) - 1), places=4)
+        dropped = starts[:300] + starts[301:]
+        self.assertEqual(cadence.model_departures(dropped, rate)["departures"], 1)
+
+    def test_summarise_exposes_fixed_refresh_fields(self):
+        rate = Fraction(24000, 1001)
+        report = cadence.summarise(cadence.model(rate, 10, refresh_hz=240), [], rate, 0.75)
+        self.assertEqual(report["fixed_refresh_hz"], 240)
+        self.assertEqual(report["fixed_refresh_departures"], 0)
+        self.assertEqual(report["fixed_refresh_departure_fraction"], 0.0)
+
+
+class AnalyzeTail(unittest.TestCase):
+    def test_tail_trims_the_end_of_the_window(self):
+        times = [1000 + k / 24 for k in range(24 * 30)]
+        times += [times[-1] + 0.2 + k / 24 for k in range(24 * 3)]   # stall near the end
+        whole = cadence.analyze(flips(times), Fraction(24), skip_s=1)
+        trimmed = cadence.analyze(flips(times), Fraction(24), skip_s=1, tail_s=4)
+        self.assertEqual(whole["long_holds"], 1)
+        self.assertEqual(trimmed["long_holds"], 0)
+        self.assertEqual(trimmed["verdict"], "even")
+
+
 class CaptureGuard(unittest.TestCase):
     def test_output_inside_repository_refused(self):
         with self.assertRaises(SystemExit):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One receipt per run directory: flip cadence, client feedback and VRR state.
 
-usage: summarise_runs.py RUNS_DIR OUT.json [--skip S] [--window W]
+usage: summarise_runs.py RUNS_DIR OUT.json [--skip S] [--window W] [--tail S]
 
 Each run directory holds trace.txt and capture.json from
 presentation_cadence.py capture, wayland-debug.log, run.json and
@@ -9,6 +9,13 @@ journal-flip.txt from run-one.sh, and, when present, validity.json,
 lifecycle.json and host-load.jsonl (summarised into `host_load`). The run label's rate field (for example
 `mpv-fs-24000-1001`) gives the source rate. Only derived numbers go into the
 receipt; raw traces stay where they are.
+
+The window starts --skip seconds (default 6) after the first presentation
+and lasts at most --window seconds (default 48); --tail S (default 0) also
+ends it S seconds before the run's last presentation. The `client` section
+(per-source-frame wp_presentation feedback) keeps the period-referenced and
+fixed-refresh fields in CLIENT_KEEP besides KEEP; gates read that section,
+not `flips`, which a compositor may split into several flips per frame.
 """
 
 import importlib.util
@@ -34,6 +41,11 @@ KEEP = ("verdict", "reason", "frames", "expected_frames", "frame_deficit", "medi
         "min_ms", "max_ms", "stdev_ms", "off_median", "long_holds", "irregular_every_s",
         "refresh_histogram", "cursor_only_flips", "arm_interval_ms", "atomic_ioctl",
         "ioctl_to_arm_ms", "pipe_update_ms")
+CLIENT_KEEP = ("nominal_ms", "span_s", "within_1ms_of_period", "held_over_period_12pct",
+               "collision_fraction", "long_hold_times_s", "fixed_refresh_hz",
+               "fixed_refresh_departures", "fixed_refresh_departure_fraction",
+               "discarded", "commits", "flags", "refresh_ns", "buffer_commit_interval_ms",
+               "surface")
 
 
 def rate_of(label):
@@ -98,19 +110,19 @@ def host_load_summary(path):
         return None
 
 
-def receipt(run, skip, window):
+def receipt(run, skip, window, tail=0.0):
     label = run.name
     rate = rate_of(label)
     out = {"label": label, "rate": f"{rate.numerator}/{rate.denominator}"}
     with open(run / "trace.txt", errors="replace") as handle:
-        flips = cadence.analyze(handle, rate, skip_s=skip, window_s=window)
+        flips = cadence.analyze(handle, rate, skip_s=skip, window_s=window, tail_s=tail)
     out["flips"] = {k: flips[k] for k in KEEP if k in flips}
     log = run / "wayland-debug.log"
     if log.exists():
         with open(log, errors="replace") as handle:
-            client = wayland.report(wayland.parse(handle), rate, skip_s=skip, window_s=window)
-        out["client"] = {k: client[k] for k in KEEP + ("discarded", "flags", "refresh_ns", "buffer_commit_interval_ms",
-                                                         "surface") if k in client}
+            client = wayland.report(wayland.parse(handle), rate, skip_s=skip, window_s=window,
+                                    tail_s=tail)
+        out["client"] = {k: client[k] for k in KEEP + CLIENT_KEEP if k in client}
     if re.search(r"(^|-)webkit(-|$)", label):
         counts = []
         if log.exists():
@@ -142,10 +154,12 @@ def main(argv):
     runs, target = Path(argv[1]), Path(argv[2])
     skip = float(argv[argv.index("--skip") + 1]) if "--skip" in argv else 6.0
     window = float(argv[argv.index("--window") + 1]) if "--window" in argv else 48.0
-    receipts = [receipt(run, skip, window) for run in sorted(runs.iterdir())
+    tail = float(argv[argv.index("--tail") + 1]) if "--tail" in argv else 0.0
+    receipts = [receipt(run, skip, window, tail) for run in sorted(runs.iterdir())
                 if (run / "trace.txt").exists()]
     target.write_text(json.dumps({"schema": "cadence-baseline-v1", "skip_s": skip,
-                                  "window_s": window, "runs": receipts}, indent=1) + "\n")
+                                  "window_s": window, "tail_s": tail, "runs": receipts},
+                                 indent=1) + "\n")
     for r in receipts:
         f, c = r["flips"], r.get("client", {})
         commit = c.get("buffer_commit_interval_ms", {}).get("stdev")

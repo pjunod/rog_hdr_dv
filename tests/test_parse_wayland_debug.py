@@ -79,5 +79,16 @@ class Parse(unittest.TestCase):
         self.assertEqual(result["verdict"], "incomplete")
 
 
+class Tail(unittest.TestCase):
+    def test_tail_ends_the_window_before_the_last_presentation(self):
+        times = [5000 + k / 25 for k in range(25 * 20)]
+        times += [times[-1] + 0.5 + k / 25 for k in range(25 * 2)]
+        whole = wl.report(wl.parse(log(times)), Fraction(25), skip_s=0)
+        trimmed = wl.report(wl.parse(log(times)), Fraction(25), skip_s=0, tail_s=3)
+        self.assertEqual(whole["long_holds"], 1)
+        self.assertEqual(trimmed["long_holds"], 0)
+        self.assertLess(trimmed["frames"], whole["frames"])
+
+
 if __name__ == "__main__":
     unittest.main()

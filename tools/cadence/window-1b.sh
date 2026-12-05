@@ -8,10 +8,20 @@
 # h7-dmabuf-fs-R (mpv wlshm and dmabuf-wayland outputs) separate compositor,
 # client-GPU and evasion causes of arm jitter in the trace.
 # The CRC phase is window-crc.sh and runs after this one.
+# Overrides: SECS (default 45) for every run; FS_SECS (default SECS) for the
+# fullscreen project-player runs (plurxargs, gtkvideo, showtime, webkit fs);
+# H7_VOS (default "wlshm dmabuf") selects the h7 discriminators that run.
+# RATES are N or N-D (24000-1001); a "/" is refused.
 cd "$(dirname "$0")/.."
-SECS=45
+SECS=${SECS:-45}
+FS_SECS=${FS_SECS:-$SECS}
 GAP=${GAP:-3}
 RATES=${RATES:-"24000-1001 24 25 30"}
+H7_VOS=${H7_VOS:-"wlshm dmabuf"}
+case $RATES in */*) echo "refusing to start: RATES must use N-D, not N/D (got: $RATES)"; exit 2 ;; esac
+for vo in $H7_VOS; do
+  case $vo in wlshm|dmabuf) ;; *) echo "refusing to start: unknown H7_VOS entry: $vo"; exit 2 ;; esac
+done
 F=$PWD/fixtures/hdr10-standard
 P=/usr/lib/plurx-player/plurx_player/scripts/cinema.lua
 V="--vo=gpu-next --gpu-api=vulkan --hwdec=auto-safe --target-colorspace-hint=yes"
@@ -28,11 +38,12 @@ for r in $RATES; do
   done
 done
 H7=""
-for r in $RATES; do H7="$H7 h7-wlshm-fs-$r h7-dmabuf-fs-$r"; done
+for r in $RATES; do for vo in $H7_VOS; do H7="$H7 h7-$vo-fs-$r"; done; done
 LABELS="h3-osd-fs-24$H7$LABELS"
 [ "${ATTENDED:-0}" = 1 ] && LABELS="h3-osd-fs-24 h3-pointer-fs-24${LABELS#h3-osd-fs-24}"
 N=0; for l in $LABELS; do N=$((N + 1)); done
-echo "window-1b: $N runs of ${SECS} s, ETA about $(( N * (SECS + 15) / 60 )) min"
+LONGEST=$(( FS_SECS > SECS ? FS_SECS : SECS ))
+echo "window-1b: $N runs of ${SECS} s (fullscreen players ${FS_SECS} s), ETA at most about $(( N * (LONGEST + 15) / 60 )) min"
 
 # Refuse before touching anything if any output already exists.
 for l in $LABELS; do
@@ -63,11 +74,13 @@ run() { # LABEL ARGV...  (mpv runs sample counters; fullscreen runs check VRR en
   sleep $GAP
 }
 
-plurx() { # LABEL MODE RATE [EXTRA mpv options...]
+PLURX_SECS=
+plurx() { # LABEL MODE RATE [EXTRA mpv options...]  (PLURX_SECS, when set, overrides SECS)
   label=$1; mode=$2; r=$3; shift 3
+  ps=${PLURX_SECS:-$SECS}
   g=$([ "$mode" = fs ] && echo --fs || echo --geometry=1280x720)
-  run "$label" $SECS mpv --no-config $g --no-terminal $V --force-seekable=yes --ytdl=no --osc=no \
-    --script=$P --length=$SECS "$@" "$F/cadence-hdr10-$r-1920x1080-660s.mp4"
+  run "$label" $ps mpv --no-config $g --no-terminal $V --force-seekable=yes --ytdl=no --osc=no \
+    --script=$P --length=$ps "$@" "$F/cadence-hdr10-$r-1920x1080-660s.mp4"
 }
 
 # H3: do the on-screen display or the pointer cause extra flips?
@@ -81,18 +94,23 @@ fi
 
 for r in $RATES; do
   f=$F/cadence-hdr10-$r-1920x1080-660s.mp4
-  run h7-wlshm-fs-$r $SECS mpv --no-config --fs --no-terminal --vo=wlshm --hwdec=no --length=$SECS "$f"
-  run h7-dmabuf-fs-$r $SECS mpv --no-config --fs --no-terminal --vo=dmabuf-wayland --hwdec=vaapi --length=$SECS "$f"
+  for vo in $H7_VOS; do
+    case $vo in
+      wlshm) run h7-wlshm-fs-$r $SECS mpv --no-config --fs --no-terminal --vo=wlshm --hwdec=no --length=$SECS "$f" ;;
+      dmabuf) run h7-dmabuf-fs-$r $SECS mpv --no-config --fs --no-terminal --vo=dmabuf-wayland --hwdec=vaapi --length=$SECS "$f" ;;
+    esac
+  done
 done
 
 for r in $RATES; do
   f=$F/cadence-hdr10-$r-1920x1080-660s.mp4
   page=file://$PWD/fixtures/page-$r.html
   for m in fs win; do
-    plurx plurxargs-$m-$r $m $r
+    if [ $m = fs ]; then s=$FS_SECS; else s=$SECS; fi
+    PLURX_SECS=$s; plurx plurxargs-$m-$r $m $r
     if [ $m = fs ]; then fsflag=--fullscreen; wkflag=--full-screen; else fsflag=; wkflag=; fi
     # shellcheck disable=SC2086
-    run gtkvideo-$m-$r $SECS python3 tools/gtk_video_window.py "$f" $SECS $fsflag
+    run gtkvideo-$m-$r $s python3 tools/gtk_video_window.py "$f" $s $fsflag
     if [ $m = fs ]; then
       # batch 2: the call returned () but the run exited rc=1 and VRR never engaged;
       # the call is kept, retried until Showtime's window is on the bus. The
@@ -106,9 +124,9 @@ for r in $RATES; do
         done
       ) &
     fi
-    run showtime-$m-$r $SECS showtime "$f"
+    run showtime-$m-$r $s showtime "$f"
     # shellcheck disable=SC2086
-    run webkit-$m-$r $SECS $WEBKIT $wkflag --autoplay-policy=allow "$page"
+    run webkit-$m-$r $s $WEBKIT $wkflag --autoplay-policy=allow "$page"
   done
 done
 

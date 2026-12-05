@@ -99,7 +99,9 @@ def _empty():
 
 
 def report(surfaces, rate, surface=None, skip_s=5.0, window_s=None,
-           tolerance_ms=cadence.DEFAULT_TOLERANCE_MS):
+           tolerance_ms=cadence.DEFAULT_TOLERANCE_MS, tail_s=0.0):
+    """Cadence of one surface's presented feedback; `tail_s` also ends the
+    window that many seconds before the last presentation."""
     if surface is None:
         candidates = [s for s in surfaces if surfaces[s]["presented"]]
         if not candidates:
@@ -111,6 +113,8 @@ def report(surfaces, rate, surface=None, skip_s=5.0, window_s=None,
     if rows:
         begin = rows[0][0] + skip_s
         end = begin + window_s if window_s else float("inf")
+        if tail_s:
+            end = min(end, rows[-1][0] - tail_s)
         rows = [row for row in rows if begin <= row[0] <= end]
     result = cadence.summarise([row[0] for row in rows], [], rate, tolerance_ms,
                                source="wayland-feedback")
