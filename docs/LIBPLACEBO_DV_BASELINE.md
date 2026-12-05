@@ -271,9 +271,10 @@ Closed form and libplacebo rows are restricted to the frames jellyfin was scored
    17.77). They restate the default curve, transfer, matrix and primaries,
    and set only the range and output format.
 3. **Plurx's HDR10 GPU terms double the distance.** `hable` with
-   `tonemap_mode=max` puts CUDA and OpenCL at a mean of 36–38. Plurx uses
-   these terms for HDR10 sources, not for its Dolby Vision graphs. They are
-   scored here because the effort asked for the settings Plurx passes.
+   `tonemap_mode=max` puts CUDA and OpenCL at a mean of 35–38. Plurx uses
+   these terms for every source it routes as HDR10, which includes Profile 7
+   and 8.1 Dolby Vision titles on the ordinary path
+   ([below](#what-the-targets-mean-and-where-plurx-uses-each-mapper)).
 4. **tonemap_vaapi is farthest.** Intel's VPP tone mapping ignores the
    Dolby Vision metadata and lands at a mean of 52. Its default and Plurx
    options give identical output.
@@ -333,32 +334,52 @@ small difference from #1289 was not traced further. Frame averages per title:
 output.** A Dolby Vision title is a master grade plus per-shot metadata that
 says how to map it to dimmer displays. The 100-nit SDR, 600-nit and 1000-nit
 cells score that mapping: what each mapper draws for a display that cannot
-show the master. The reference is Dolby's own render for the same target. Nothing here
-measures a Dolby Vision display doing its own mapping, because neither
-libplacebo nor jellyfin-ffmpeg does that.
+show the master. The reference is Dolby's own render for the same target.
+Nothing here measures a Dolby Vision display doing its own mapping, because
+neither libplacebo nor jellyfin-ffmpeg does that.
 
-**Where Plurx runs each mapper** (Plurx main a7da413, 2026-12-05):
+**Where Plurx runs each mapper** (Plurx main 6dcaafb, 2026-12-05). What an
+ordinary transcode does depends on the profile. Profile 7 and 8.1 titles have
+an HDR10-compatible base layer, and Plurx routes them as HDR10: the ordinary
+graph reads no RPU. Only Profile 5 takes the RPU-applying `tonemapx` graph.
 
-| Client display | What Plurx sends | Mapper | Row above |
-|---|---|---|---|
-| Dolby Vision (Apple TV, iPhone, Android clients) | The Dolby Vision stream, copied | The device's Dolby decoder | Not measured |
-| SDR, either setting below off (both default off), title scan incomplete or invalid, or before the processed upgrade | 100-nit SDR transcode | jellyfin `tonemapx` BT.2390 with `apply_dovi=1` (`tonemap_videotoolbox` on macOS) | tonemapx Plurx, 17.81 |
-| SDR, both settings on, eligible title | 100-nit SDR transcode | Closed form | Closed form, 1.75 (0.16 active) |
-| HDR10, either setting off, title fits the reported peak, or no peak reported | HDR10 master grade, reshaped (`tonemapx` passthrough) | The TV's own HDR10 tone mapping | Not measured |
-| HDR10 reporting 400–4999 nits, both settings on, title brighter than the display | HDR10 at the display's bucket | Closed form | Closed form at 600/1000 nits |
-| Linux player on the ROG laptop | Local playback | Closed form in the private mpv/libplacebo build | Closed form |
+| Client display | Source | What Plurx sends | Mapper | Nearest row above |
+|---|---|---|---|---|
+| Dolby Vision (Apple TV, iPhone, Android clients) | Profile it accepts | The Dolby Vision stream, copied (Profile 7 rewritten to 8.1 where the client does not list 7) | The device's Dolby decoder | Not measured |
+| SDR, ordinary path | Profile 7, 8.1 | 100-nit SDR transcode of the base layer | The node's HDR10 graph: `tonemap_cuda`/`tonemap_opencl` or Metal with `hable`, `tonemap_mode=max`; libplacebo BT.2390; VAAPI or QSV; or the CPU `zscale` + `tonemap=hable` chain | CUDA/OpenCL Plurx HDR10 terms, 35–38; VAAPI, 52; the CPU and Metal chains were not scored |
+| SDR, ordinary path | Profile 5 | 100-nit SDR transcode | jellyfin `tonemapx` BT.2390 with `apply_dovi=1` (`tonemap_videotoolbox` on macOS) | tonemapx Plurx, 17.81 (scored on Profile 7 and 8 frames) |
+| SDR, processed | 5, 7, 8.1, eligible | 100-nit SDR | Closed form | Closed form, 1.75 (0.16 active) |
+| HDR10, ordinary path | Profile 7, 8.1 | The base layer, scaled, no RPU applied | The TV's HDR10 tone mapping | Not measured; see the base-layer table for how far Profile 7 FEL bases sit from the master |
+| HDR10, ordinary path | Profile 5 | The master grade, reshaped (`tonemapx` passthrough) | The TV's HDR10 tone mapping | Not measured |
+| HDR10, processing on, display target off or declined | 5, 7, 8.1 | HDR10-E at the master grade | The TV's HDR10 tone mapping | Not measured |
+| HDR10 reporting 400–4999 nits, processed | 5, 7, 8.1, eligible, title brighter than the display's bucket | HDR10-E for the bucket (400, 600, 1000, 1600, 2000 or 4000 nits) | Closed form | Closed form at 600/1000 nits |
 
-The closed form needs two Playback settings, both off by default:
-"Dolby Vision display target" (`playback.dolby_vision_display_target`) and
-Dolby Vision HDR processing (`playback.dolby_vision_hdr_processing`). The
-title must also be Profile 5, 7 or 8.1 with a complete Dolby Vision scan. The processed
-render is an upgrade after the viewer's first frame, so every session starts
-on the ordinary path for its display. The `hable` / `tonemap_mode=max`
-CUDA and OpenCL terms scored above are what Plurx passes for HDR10 sources;
-no Plurx Dolby Vision graph uses them, so their 36–38 says nothing about
-Plurx's Dolby Vision output.
+The processed rows need all of these; anything else takes the ordinary path:
 
-**Reach.** Inside Plurx the closed form runs only where the table says. The
+- Two Playback settings, both default off: "Process Dolby Vision for HDR and
+  targeted SDR" (`playback.dolby_vision_hdr_processing`) and
+  "Display-targeted HDR10-E / SDR" (`playback.dolby_vision_display_target`).
+  The first alone gives the HDR10-E master-grade row.
+- A Linux server. Other server builds never attempt the processed upgrade.
+- An eligible title: Profile 5 (base compatibility 0), 8.1, or 7 (base
+  compatibility 1 or 6), with a complete Dolby Vision L1 scan.
+- A client that reports its capabilities and HLS fMP4 HEVC (`hvc1`), no
+  burned-in subtitles, and not the continuous adaptive route.
+
+The processed render is an upgrade after the viewer's first frame, so every
+session starts on the ordinary path. Most ordinary SDR transcodes of the
+corpus's own profiles (7 and 8.1) therefore land nearer the 35–38 rows than
+the 17.81 one, on the nodes those rows cover. Those rows are a close
+stand-in: on Profile 7 FEL and Profile 8 frames jellyfin's filters skip the
+reshaping and tone-map the base layer too ([above](#jellyfin-ffmpeg)). They
+take the source peak from the RPU, where Plurx passes its own.
+
+The Linux player's closed form ran in the private mpv/libplacebo build of
+its 0.4.x releases. The 0.5.0 candidate drops that build for system mpv and
+a shared native renderer, and is not yet physically accepted (Plurx
+`docs/clients/LINUX-PLAYER-PLAN.md`).
+
+**Reach.** Inside Plurx the closed form runs only on the processed rows. The
 upstream case rests on playback with no Dolby decoder: mpv and other
 libplacebo-based players on PCs, and Jellyfin servers transcoding for
 clients that cannot play Dolby Vision. Those map Dolby Vision through
