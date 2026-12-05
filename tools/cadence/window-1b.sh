@@ -1,5 +1,5 @@
 #!/bin/sh
-# Flip-trace phase: every player, 24000-1001/24/25/30 fps, fullscreen and
+# Flip-trace phase: every player, 24000-1001/24/25/30 fps (override with RATES), fullscreen and
 # windowed, 45 s each. It can run unattended with the session unlocked; only
 # h3-pointer-fs-24 needs a person moving the pointer and runs with ATTENDED=1.
 # Run on the ROG as the session user, from the deployment directory
@@ -11,7 +11,7 @@
 cd "$(dirname "$0")/.."
 SECS=45
 GAP=${GAP:-3}
-RATES="24000-1001 24 25 30"
+RATES=${RATES:-"24000-1001 24 25 30"}
 F=$PWD/fixtures/hdr10-standard
 P=/usr/lib/plurx-player/plurx_player/scripts/cinema.lua
 V="--vo=gpu-next --gpu-api=vulkan --hwdec=auto-safe --target-colorspace-hint=yes"

@@ -664,3 +664,39 @@ All gates passed:
 - **Start-up.** The first install attempt stopped before playback. About 2.2 s after the session started, DisplayConfig returned no connectors, and the journal recorded "Failed to create KMS output: No modes available" twice. Stock and GDM were restored. The single retry, with the same package bytes and a bounded wait, found eDP at 3.2 s. The same-boot stock session had eDP by 3.8 s, an upper bound. One occurrence; the cause is not established. [review, code only] Nothing in the series runs before outputs exist. The error comes from a connector the kernel probed with no modes, which suggests a probe race at session hand-off.
 - **Errors and pressure:** the per-case and candidate-window journals were clean. CPU pressure ("some") peaked at 1.7–2.3% for both stock and v12.
 - **Evidence limits:** one run per rate; MUTTER_DEBUG off; the impl-device fixes are compiled and measured only as part of the package, without unit tests; Plurx and windowed playback were not re-measured.
+
+### December 5 — pre-registered player matrix for v13 (decision, before any run)
+
+**[decision]** Mutter is frozen at revision 13 (vrrrepeat13). No revision 14 is built unless this matrix shows a periodic failure that the attribution rule below places in the compositor. Every earlier window measured fullscreen mpv only. This one window measures every project player the tooling can drive, and closes the effort's outcome or names exactly what is left.
+
+**Matrix.** `tools/cadence/window-1b.sh` with `RATES="24000-1001 24 25 30000-1001 30 50 60000-1001 60"`, run once on stock Mutter and once on vrrrepeat13, in the same boot, with the same installed decoder packages, fixtures and tool. Both passes run unattended, within the bounds of the owner's December 4 approval for the series.
+
+| Cells | Players | Modes |
+|---|---|---|
+| Project players | Plurx (mpv with the Plurx launcher arguments), GTK video, Showtime, WebKit MiniBrowser | fullscreen and windowed |
+| Discriminators | mpv `dmabuf-wayland` and `wlshm` | fullscreen |
+
+- That is 8 rates × 10 cells, plus the on-screen-display run: 81 runs of 45 s per pass.
+- **Firefox is not in the matrix.** The tooling cannot drive it. It stays unmeasured here and belongs to the Firefox Dolby Vision effort.
+
+**Per-cell gates, evaluated on the candidate pass.** The receipt is `summarise_runs.py` with the first 3 s skipped, plus forward matching of the client's commits to arms.
+
+| Gate | Applies to | Pass |
+|---|---|---|
+| V | every cell | The run is valid: playback advanced, and fullscreen cells had VRR active. Zero flip errors. Whole-window lifecycle passes. |
+| R (outcome) | every cell | No periodic repeated or dropped frame. A hold longer than 1.5 source periods, a frame deficit, or two client commits sharing one arm each counts as one event. A run passes with at most 2 events. Three or more events fail; they also count as periodic if their spacing has a coefficient of variation of 0.25 or less. |
+| F | fullscreen cells | At least 65% of holds within 1 ms of the source period. |
+| W | windowed cells | Windowed playback is fixed-refresh, because Mutter enables VRR only for fullscreen surfaces. The cell passes when its long holds and off-median frames do not exceed stock's by more than 1 hold and 2 percentage points. Fixed-refresh unevenness that the §1 table predicts (25 and 50 fps at 240 Hz) is a property of fixed refresh. It is recorded, not counted against the series. |
+
+**Attribution.** A cell that fails R or F is attributed before anything is changed:
+- **Player-side:** the client's own commit intervals carry the irregularity at the same positions, or the cell fails equally on stock. It becomes a follow-up in that player's repository.
+- **Compositor-side:** client commits are even and the arms are not. Only a periodic compositor-side failure reopens Mutter.
+
+**Done.** The outcome is met when:
+- every fullscreen cell of every driven player passes V, R and F on vrrrepeat13;
+- every windowed cell passes V, R and W;
+- every remaining failure is attributed with a follow-up.
+
+**[evidence limit]** The §1 threshold for variable refresh, every interval within 1.0 ms for ten minutes, is stricter than the effort's outcome. vrrrepeat13 does not meet it: 10–19% of holds fall outside 1 ms. It stays an open target and is not relaxed here.
+
+**Install.** Whether vrrrepeat13 stays installed after the window is the owner's decision, filed as its own question. Until it is answered, the window ends with stock restored as before.
