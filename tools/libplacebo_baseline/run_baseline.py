@@ -23,7 +23,11 @@ sandbox, and knows their invocation; this script does not. Contract:
 
   REFERENCE_ADAPTER render WORKDIR XML SRC DST FAMILY TARGET NITS BLACK
 
-SRC and DST are 3840x2160 interleaved little-endian f32 PQ BT.2020 RGB.
+SRC and DST are 3840x2160 interleaved little-endian f32 PQ BT.2020 RGB. DST is
+the display light the reference renders for the target, PQ-encoded by the
+reference itself, so it is compared without further decoding. A mapper's SDR
+signal, by contrast, is decoded here with the BT.1886 Annex 1 EOTF at
+100/0.005 nits (bt1886_to_pq2020) before scoring.
 FAMILY is cm29 or cm40; TARGET is sdr100 (BT.709, BT.1886) or p3 (PQ, P3 D65).
 It prints one JSON line: exit, command, target_display, tool_sha256.
 

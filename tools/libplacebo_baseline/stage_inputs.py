@@ -82,7 +82,7 @@ def main():
         post = corpus / variant / f'corpus8-claude09-post-{variant}-v1'
         params = json.loads((post / 'params.json').read_text())
         dest = out / 'frames' / fid
-        dest.mkdir(parents=True)
+        dest.mkdir(parents=True, exist_ok=True)
         shutil.copy2(post / 'master.rgba16.zst', dest / 'master.rgba16.zst')
         shutil.copy2(post / 'expanded.xml', dest / 'm.xml')
         shutil.copy2(post / 'frame.rpu.json', dest / 'rpu.json')

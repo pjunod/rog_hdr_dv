@@ -32,9 +32,9 @@ At 100-nit SDR on the 12 frames jellyfin-ffmpeg covers, full-frame mean / p95
 | Closed form (in-sample) | 1.75 / 6.39 (0.16 / 0.57) |
 | libplacebo default | 18.43 / 30.78 (18.62 / 30.82) |
 | libplacebo BT.2390 | 9.85 / 18.33 (9.86 / 17.90) |
-| jellyfin tonemapx, default or Plurx | 17.77 / 31.31 (18.25 / 31.66) |
-| jellyfin tonemap_cuda / tonemap_opencl, default | 18.36 / 31.41 · 18.19 / 31.22 |
-| jellyfin tonemap_cuda / tonemap_opencl, Plurx HDR10 terms | 37.98 / 66.77 · 35.49 / 64.52 |
+| jellyfin tonemapx, default (Plurx: 17.81 / 31.38) | 17.77 / 31.31 (18.25 / 31.66) |
+| jellyfin tonemap_cuda / tonemap_opencl, default | 18.36 / 31.41 (18.94 / 31.76) · 18.19 / 31.22 (18.73 / 31.58) |
+| jellyfin tonemap_cuda / tonemap_opencl, Plurx HDR10 terms | 37.98 / 66.77 (40.68 / 67.42) · 35.49 / 64.52 (37.78 / 65.23) |
 | jellyfin tonemap_videotoolbox, default | 17.83 / 30.01 (18.39 / 30.37) |
 | jellyfin tonemap_vaapi (Intel VPP), default or Plurx | 52.39 / 80.85 (57.79 / 81.34) |
 
@@ -81,8 +81,8 @@ unavailable. That leaves 40 scored cells.
 
 | Mapper | Version and settings |
 |---|---|
-| Closed form | Plurx main `5330359`, method `dolby-closed-form-cm4-cm29-v6`. `dv_dm_cpu_render` is the double-precision CPU reference of `dv_dm.h`, which Plurx qualifies its shader against. It is built CPU-only by [`prepare_closed_form_control.py`](../tools/libplacebo_baseline/prepare_closed_form_control.py), with no source edits. It receives all RPU levels (L1, L2, L3, L5, L6, L8, L9, L10, L254) and the target. |
-| libplacebo default | Upstream v7.387.0 (tag commit `275f7dea`), unmodified. It runs with `pl_render_default_params`, which uses the spline tone curve, perceptual gamut mapping, contrast recovery 0.30 and peak detection. See [`stock_render.c`](../tools/libplacebo_baseline/stock_render.c). |
+| Closed form | Plurx main `5330359`, method `dolby-closed-form-cm4-cm29-v6`. `dv_dm_cpu_render` is the double-precision CPU reference of `dv_dm.h`, which Plurx qualifies its shader against. [`prepare_closed_form_control.py`](../tools/libplacebo_baseline/prepare_closed_form_control.py) builds it CPU-only: it mechanically removes the GLSL section and the GPU half of the control and leaves the CPU equations untouched. The scored mapper is this CPU reference, not the shipping shader. It receives all RPU levels (L1, L2, L3, L5, L6, L8, L9, L10, L254) and the target. |
+| libplacebo default | Upstream v7.387.0 (tag commit `275f7dea`), unmodified. It runs with `pl_render_default_params`, which uses the spline tone curve, perceptual gamut mapping, contrast recovery 0.30 and peak detection (enabled, but it never overrides L1 metadata, so it does not change these frames). See [`stock_render.c`](../tools/libplacebo_baseline/stock_render.c). |
 | libplacebo BT.2390 | As default, with only `tone_mapping_function = &pl_tone_map_bt2390`. |
 | libplacebo spline | As default, with `tone_mapping_function = &pl_tone_map_spline` set explicitly. |
 | jellyfin-ffmpeg | Release 8.1.3-1, unmodified, as [below](#jellyfin-ffmpeg). |
@@ -102,10 +102,13 @@ cells. libplacebo's default curve is spline, so the tables show it once.
 computes ΔE ITP over all 8,294,400 pixels with the arithmetic of the harness
 [`metric.py`](../tools/dolby_harness/metric.py), vectorised. Every cell is
 cross-checked against `metric.py` on 64 sampled pixels. p95 is nearest-rank.
-Both sides are clamped to the metric's [0, 1] PQ domain; no pixel needed
-clamping. SDR outputs are decoded with the BT.1886 Annex 1 EOTF (100 nits
+Both sides are clamped to the metric's [0, 1] PQ domain; no PQ value needed
+clamping. SDR signals are clipped to [0, 1] before decoding, and
+out-of-range SDR codes (sub-black or super-white) were not counted. SDR outputs are decoded with the BT.1886 Annex 1 EOTF (100 nits
 white, 0.005 nits black), converted BT.709 → BT.2020, and encoded as PQ. HDR
-outputs are compared as PQ BT.2020 RGB. The L5 active-area scores use the
+outputs are compared as PQ BT.2020 RGB. The reference emits display light
+for every target, SDR included, already PQ-encoded, so it is compared without
+further decoding. The L5 active-area scores use the
 pixels inside the frame's L5 offsets.
 
 ## Findings — libplacebo
@@ -114,22 +117,25 @@ pixels inside the frame's L5 offsets.
    1.4× (600 nits) to 1.8× (1000 nits) the BT.2390 full-frame mean. At 600
    nits, BT.2390 is still about 3.7× the closed form's full-frame mean.
 2. **The error is mostly brightness.** Where the source peak is above the
-   target, the default mapping renders the picture darker than the reference
-   at almost every intensity. On The Godfather Part II w28 at 600 nits the
-   active-area intensity difference is about 18 ΔE units across the tonal
-   range. BT.2390 is closer but carries the same sign.
+   target, the default mapping renders the picture darker than the
+   reference. On The Godfather Part II w28 at 600 nits, the active-area
+   intensity difference is about 18 ΔE units across the tonal range.
+   BT.2390 is closer but has the same sign. This comes from a private
+   diagnostic on the retained outputs, not from the committed scripts.
 3. **Below-target frames make the curves identical.** Where the frame's L1
    peak is below the target, libplacebo leaves the picture nearly untouched,
    and its three curves give the same output. An example is The Sound of
    Music w32 at 1000 nits, a mean of 4.72 for all three. The remaining
    distance there is mostly the black floor (finding 4).
-4. **Black at zero costs ΔE 10.855.** The reference renders black,
-   letterbox bars included, at the target's 0.005-nit floor. Any output that
-   puts black at 0 nits differs there by ΔE 10.855. libplacebo replaces
-   a PQ target's minimum with 1e-6 nits, so it does this everywhere. On a
-   letterboxed frame the bars alone fix its p95 near 10.87, whatever its
-   curve does. The closed form's p95 of 10.85 on some frames has the same
-   cause, confined to the bar rows.
+4. **Letterbox bars cost ΔE 10.854 for every mapper.** Outside the L5
+   active area, the reference leaves the bars at exactly 0 nits (checked at
+   100-nit SDR and 600 nits). libplacebo and the closed form render the bars as picture black
+   at the target's 0.005-nit floor (bar median 0.0050 nits on the 2.39:1
+   frames checked). 0 against 0.005 nits is ΔE 10.854 per bar pixel. On a
+   letterboxed frame this alone puts p95 at 10.85–10.87, whatever the curve
+   does. On a 2.39:1 frame (25.6% bars) it puts the full-frame mean at
+   2.78, even for a mapper that matches the picture exactly. This was
+   checked on the retained outputs, not by a committed script.
 5. **Only L1 drives libplacebo.** It ignores the trims (L2, L8), the L3
    offsets, the active area (L5) and the target-display levels (L10). The
    reference and the closed form use them. The largest SDR distances are
@@ -137,11 +143,13 @@ pixels inside the frame's L5 offsets.
    27.1) and Little Brother (14.2, 25.4).
 
 Full frame and active area differ much more for the closed form than for
-libplacebo.
-The reference treats the letterbox rows next to the picture spatially:
-picture detail spreads one to four rows into the bars. The closed form models
-that inside the L5 area only, so its bar rows carry most of its full-frame
-error. Its per-frame active-area means are 0.00–0.75.
+libplacebo, for two reasons. First, the bar floor (finding 4) gives The
+Beekeeper, Companion and The Sound of Music full-frame means of 2.78–3.39
+and p95 of 10.85 or more. Second, on titles with thin bars (The Godfather
+Part II, Little Brother), the reference spreads picture detail one to four
+rows into the bars. The closed form models the picture only inside the L5
+area, so those rows also count against it. Its per-frame active-area means
+are 0.00–0.75.
 
 ## jellyfin-ffmpeg
 
@@ -173,13 +181,18 @@ GOP whose two leading frames the decoder drops. A first pass that counted
 from zero landed two frames late on those clips. The base-layer alignment
 check caught it, and both frames were rendered again.
 The clips' container bytes differ from the
-recorded hashes, because the muxer image has changed since. Their Dolby
-Vision RPU summaries match the recorded ones exactly: frame count, profile,
-CM version, L1, L5, L6 and trims. On all 12 frames the decoded capture frame is
+recorded hashes, because the muxer image has changed since; `MANIFEST.json`
+records both. `run_jellyfin.py verify` compares each clip's Dolby Vision
+RPU summary with the recorded one: frame count, profile, CM version, L1,
+L5, L6 and trims. All 12 match. On all 12 frames the decoded capture frame is
 closer to the master than either neighbour (`aligned` in the base-layer table).
 The Sound of Music's source is no longer in the library, so jellyfin covers
 12 frames and 7 titles. Each output was converted by the release's own
-swscale to planar float RGB, then scored like libplacebo's SDR output.
+swscale to planar float RGB, decoded as BT.709 limited range, then scored like
+libplacebo's SDR output. Every SDR output was checked to carry BT.709
+limited-range frame tags. tonemap_vaapi's stream reports a BT.2020 matrix,
+but its frames carry BT.709: swscale's automatic matrix gives the same bytes
+as BT.709, not BT.2020.
 
 **Settings.** For each filter, "default" means the filter with no options.
 "Plurx" means the options Plurx passes in
@@ -298,14 +311,16 @@ Every figure on this page and in plurx #1289 is standard ΔE ITP (BT.2124,
 including the ×720 scale). #1289's mean of 0.0036–0.0055 for its four CM v2.9
 titles at 600 nits is the **L5 active-area** mean: Plurx's CM v2.9
 qualification counts only the active picture. This page's full-frame means
-(0.67–3.68 for those titles) also include the letterbox bar rows. There the
-reference spreads picture detail and keeps a 0.005-nit black (finding 4).
+(0.67–3.68 for those titles) also include the letterbox bar rows. The
+reference leaves those rows at 0 nits where the mappers put black at
+0.005 nits, and spreads picture detail into the rows next to the picture
+(finding 4).
 The two figures differ by region, not by unit. On the same four titles at 600
 nits, the closed form's active-area means here are 0.0022–0.0047. This page measures a
 later closed-form revision (`5330359`, method v6) on its own frame set. The
 small difference from #1289 was not traced further. Frame averages per title:
 
-| Title | Frames | Closed form (in-sample) full mean / p95 | Closed form (in-sample) active mean / p95 | libplacebo default full mean / p95 | libplacebo default active mean / p95 | libplacebo BT.2390 full mean / p95 | libplacebo BT.2390 active mean / p95 |
+| Title | Frames | closed form (in-sample) full mean / p95 | closed form (in-sample) active mean / p95 | libplacebo default full mean / p95 | libplacebo default active mean / p95 | libplacebo BT.2390 full mean / p95 | libplacebo BT.2390 active mean / p95 |
 |---|---|---|---|---|---|---|---|
 | The Godfather Part II | 2 | 0.67 / 0.0080 | 0.0037 / 0.0078 | 20.32 / 31.37 | 20.70 / 31.40 | 4.80 / 12.71 | 4.55 / 10.65 |
 | The Sound of Music | 2 | 3.09 / 16.07 | 0.0047 / 0.0081 | 7.28 / 10.87 | 6.43 / 9.24 | 7.16 / 10.87 | 6.28 / 8.99 |
@@ -331,6 +346,9 @@ small difference from #1289 was not traced further. Frame averages per title:
 - **Player defaults differ.** These are libplacebo's library defaults. mpv
   sets some options differently (for example its HDR contrast recovery
   default is 0), so an mpv user may see different numbers.
+- **CPU reference, not shader.** The closed form scored is Plurx's
+  double-precision CPU reference. Plurx qualifies its GPU shader against
+  that reference separately.
 - **Software Vulkan.** libplacebo ran on lavapipe. GPU drivers may differ
   in floating-point detail, not in the mapping.
 - **jellyfin at SDR only.** jellyfin-ffmpeg's filters have no option to map
@@ -350,9 +368,13 @@ python3 tools/libplacebo_baseline/prepare_closed_form_control.py PLURX LIBDOVI_R
 docker build -t lpbase:v7.387.0 CONTEXT   # CONTEXT holds libplacebo/ (v7.387.0) and stock_render.c
 python3 tools/libplacebo_baseline/run_baseline.py WORK ADAPTER CF/dm_cpu_control lpbase:v7.387.0 tools/dolby_harness/metric.py
 python3 tools/libplacebo_baseline/run_jellyfin.py clips WORK MOVIES PLURX_SERVER_IMAGE
-python3 tools/libplacebo_baseline/run_jellyfin.py render WORK JELLYFIN_FFMPEG linux   # and mac
+python3 tools/libplacebo_baseline/run_jellyfin.py verify WORK PLURX_SERVER_IMAGE RECORDED_SUMMARIES
+python3 tools/libplacebo_baseline/run_jellyfin.py render WORK PORTABLE/ffmpeg linux
+LD_LIBRARY_PATH=DEB/lib LIBVA_DRIVERS_PATH=DEB/lib/dri python3 tools/libplacebo_baseline/run_jellyfin.py render WORK DEB/ffmpeg linux   # fills tonemap_vaapi
+python3 tools/libplacebo_baseline/run_jellyfin.py render WORK MACARM64/ffmpeg mac   # on a Mac, outputs copied into WORK
 python3 tools/libplacebo_baseline/run_jellyfin.py score WORK tools/dolby_harness/metric.py
 python3 tools/libplacebo_baseline/summarize.py WORK/results.jsonl WORK/jellyfin.jsonl
+python3 tools/libplacebo_baseline/summarize.py --manifest WORK > tools/libplacebo_baseline/MANIFEST.json
 ```
 
 The private result rows, reference records and logs are retained outside
@@ -403,7 +425,7 @@ every input, tool and output hash.
 | The Sound of Music | w7 | 2.64 | 10.85 | 4.74 | 10.87 | 20.69 | 26.28 |
 | **The Sound of Music** | *average* | **2.58** | **11.18** | **8.57** | **18.21** | **14.06** | **18.57** |
 
-### 100-nit SDR (BT.709, BT.1886): l5 active area
+### 100-nit SDR (BT.709, BT.1886): L5 active area
 
 | Title | Frame | closed form (in-sample) active_mean | closed form (in-sample) active_p95 | libplacebo default active_mean | libplacebo default active_p95 | libplacebo BT.2390 active_mean | libplacebo BT.2390 active_p95 |
 |---|---|---|---|---|---|---|---|
@@ -453,7 +475,7 @@ every input, tool and output hash.
 | The Sound of Music | w7 | 3.39 | 17.68 | 9.21 | 10.87 | 8.97 | 10.87 |
 | **The Sound of Music** | *average* | **3.09** | **16.07** | **7.28** | **10.87** | **7.16** | **10.87** |
 
-### 600-nit PQ, P3 D65: l5 active area
+### 600-nit PQ, P3 D65: L5 active area
 
 | Title | Frame | closed form (in-sample) active_mean | closed form (in-sample) active_p95 | libplacebo default active_mean | libplacebo default active_p95 | libplacebo BT.2390 active_mean | libplacebo BT.2390 active_p95 |
 |---|---|---|---|---|---|---|---|
@@ -501,7 +523,7 @@ every input, tool and output hash.
 | The Sound of Music | w7 | 3.03 | 15.77 | 6.25 | 10.88 | 6.25 | 10.88 |
 | **The Sound of Music** | *average* | **2.81** | **14.64** | **5.49** | **10.87** | **5.49** | **10.87** |
 
-### 1000-nit PQ, P3 D65: l5 active area
+### 1000-nit PQ, P3 D65: L5 active area
 
 | Title | Frame | closed form (in-sample) active_mean | closed form (in-sample) active_p95 | libplacebo default active_mean | libplacebo default active_p95 | libplacebo BT.2390 active_mean | libplacebo BT.2390 active_p95 |
 |---|---|---|---|---|---|---|---|

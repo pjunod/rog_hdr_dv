@@ -16,6 +16,7 @@
     276
    ],
    "clip_recorded_sha256": "ed3d3d5b52512309a77c92a9a274af1959f796d863e57f62365afe418e8e1c74",
+   "clip_recut_sha256": "8e24cf7ea99331768226732ec302fd8fe2acff8eccaea6f2567eee8c182cc848",
    "profile": "7 (FEL)",
    "capture_pts": 5.958
   },
@@ -33,6 +34,7 @@
     276
    ],
    "clip_recorded_sha256": "1abc50b8db3f3060b05900067fb1bba4f37bddce37cf5b2b783e54678e023bc6",
+   "clip_recut_sha256": "de20af2814c6baa39e11eecd6b00aa82af31c6c17db373e07b3c991c48993482",
    "profile": "7 (FEL)",
    "capture_pts": 5.75
   },
@@ -50,6 +52,7 @@
     277
    ],
    "clip_recorded_sha256": "5762ec83330a1be9cee693651d1a269c43d607cc4d3d0b2d9330e8776a921a61",
+   "clip_recut_sha256": "14a06855a87fbf9aa9223fc0c07e0e158b181fb28218762468a00600dbecc572",
    "profile": "8",
    "capture_pts": 5.923
   },
@@ -67,6 +70,7 @@
     277
    ],
    "clip_recorded_sha256": "4a19c7b03f6a20392fd22676b90c0c48dcf3a54f184ea9a31694470055ba031b",
+   "clip_recut_sha256": "097aa43d0ec98a67da6253040ebc78c3039ff9da51accfb3e9321b923ee3e5f8",
    "profile": "8",
    "capture_pts": 6.256
   },
@@ -84,6 +88,7 @@
     0
    ],
    "clip_recorded_sha256": "bd527a4f0597fe508aaac5d1295f17692abb0b7f3bf8c4a9795490f87e845efa",
+   "clip_recut_sha256": "5635ca0e855eecdf108595ce77745007979748c8bc814c1e41970fe814ea77b5",
    "profile": "8",
    "capture_pts": 6.006
   },
@@ -101,6 +106,7 @@
     0
    ],
    "clip_recorded_sha256": "e22e3491ea97186b1487c4a14de3c597eab4703e01d4349aa504285195a4a270",
+   "clip_recut_sha256": "071080f954c092f6207788523c036dee6d235d758a94e9309a25cf6809377490",
    "profile": "8",
    "capture_pts": 7.382
   },
@@ -118,6 +124,7 @@
     40
    ],
    "clip_recorded_sha256": "3ea91cfba7d1785145da0f6537761ad6126f80ad11a814061f4613d296622193",
+   "clip_recut_sha256": "e8a4d8c40b8e6f417a366b4e70d1dc985a70ae11d968478e779e9a764e5f3395",
    "profile": "8",
    "capture_pts": 5.75
   },
@@ -135,6 +142,7 @@
     40
    ],
    "clip_recorded_sha256": "f391c573f97a703f812fdaa427a992a9cf43be2f11fc0807691b6a1d50b4c556",
+   "clip_recut_sha256": "433f7e75fcb63ee1d931e0b6f951bd8a6c69ddf7722f7148ad3671b1f9ff0914",
    "profile": "8",
    "capture_pts": 6.625
   },
@@ -152,6 +160,7 @@
     277
    ],
    "clip_recorded_sha256": "57338bc4a5f474d7731ad4003c90f2199ce2e6127513c593f6ba5588e91efe36",
+   "clip_recut_sha256": "86719e5a4ec05776bcc9fb0ec3242cd907913fa9344659582bd32bb76c08c7df",
    "profile": "8",
    "capture_pts": 5.756
   },
@@ -169,6 +178,7 @@
     42
    ],
    "clip_recorded_sha256": "4b8f07a49946c46cc66130e85aee8201eaf9f566bc4944ea549f6a514558ad07",
+   "clip_recut_sha256": "b734a6eae61444757ce9abe044d7f50cd562fcf096a93e6af637643947ba98fa",
    "profile": "7 (FEL)",
    "capture_pts": 7.424
   },
@@ -186,6 +196,7 @@
     42
    ],
    "clip_recorded_sha256": "7db134dd69ef3a40940ed9cf72376591e793885121d4b55ffbf05a88ea714266",
+   "clip_recut_sha256": "6ce69a61a9388b20eff4b7bbdb22b2d4c28c863d422add2d7ddcdb54c2228284",
    "profile": "7 (FEL)",
    "capture_pts": 7.466
   },
@@ -203,6 +214,7 @@
     120
    ],
    "clip_recorded_sha256": "aacdf7f45f377d747043a0e0e457159a703849f3f373974fe65b6b35c51f67b9",
+   "clip_recut_sha256": "e20a11b00535af061323141cdc2ea290d8f895432021580d571a52bc0e2d4071",
    "profile": "7 (FEL)",
    "capture_pts": 7.174
   },
@@ -219,9 +231,7 @@
     207,
     207
    ],
-   "clip_recorded_sha256": "f5c2bb33c55b4dc03c0f83aa2c1a9915e49c88d1467814a7b24b24de70252524",
-   "profile": "7 (FEL)",
-   "capture_pts": 7.299
+   "jellyfin": "not measured: source no longer in the library"
   },
   {
    "id": "soundofmusic-w32",
@@ -236,25 +246,24 @@
     207,
     207
    ],
-   "clip_recorded_sha256": "e800722597e72a7b987413c6ff50aac3fee7e23580205cc41c2de5a4973f5057",
-   "profile": "7 (FEL)",
-   "capture_pts": 7.257
+   "jellyfin": "not measured: source no longer in the library"
   }
  ],
  "tools": {
   "libplacebo": {
    "tag": "v7.387.0",
-   "commit": "275f7dea",
+   "commit": "275f7dea27924cdd34ab2e6c20e448b6bc4fab65",
    "image": "sha256:145e4f5c874bcdeaec1caa7c1822d631c0aee8f8f4ad05158614a8e566ebc618",
-   "vulkan": "Mesa 26.2.4 lavapipe, LLVM 22.1.8, Ubuntu 26.10"
+   "base": "ubuntu:26.10@sha256:1c2a84ae3f2a24aeb97cded5b41f0211b441662f1a188cbd2e139e7625f6f1d6",
+   "vulkan": "Mesa 26.2.4 lavapipe, LLVM 22.1.8"
   },
   "closed_form": {
-   "plurx_commit": "5330359",
+   "plurx_commit": "5330359009c4e06448de2023dbbfecf292f6ba1b",
    "method": "dolby-closed-form-cm4-cm29-v6"
   },
   "jellyfin_ffmpeg": {
    "tag": "v8.1.3-1",
-   "commit": "253db2a",
+   "commit": "253db2a7b0a8045c54ce68ce33d7f601229b1822",
    "assets": {
     "jellyfin-ffmpeg_8.1.3-1_portable_linux64-gpl.tar.xz": "b86dc023c64a5a9a410e6e3a938a970460214fae78f31c1553c9f88f1c289b6a",
     "jellyfin-ffmpeg8_8.1.3-1-resolute_amd64.deb": "2f4cf15936625c4bb13ea8ea0e2f35536be7ecb84af83372ff5df45cd861576a",
@@ -2571,6 +2580,36 @@
    "reference_sha256": "14c35d55b6fddd8ecf0a178caa6116b497011a1f813ec0ee17759c1e8ef3e124",
    "output_sha256": "ff76210f92116c053062b849eb0bcdddb2d892308cd2cd884455f5944e6c4029",
    "frame_index": 170
+  },
+  {
+   "frame": "beekeeper-116893",
+   "target": "sdr100",
+   "mapper": "jellyfin-videotoolbox-plurx",
+   "status": "aborted"
+  },
+  {
+   "frame": "beekeeper-119620",
+   "target": "sdr100",
+   "mapper": "jellyfin-videotoolbox-plurx",
+   "status": "aborted"
+  },
+  {
+   "frame": "godfather2-w28",
+   "target": "sdr100",
+   "mapper": "jellyfin-videotoolbox-plurx",
+   "status": "aborted"
+  },
+  {
+   "frame": "godfather2-w43",
+   "target": "sdr100",
+   "mapper": "jellyfin-videotoolbox-plurx",
+   "status": "aborted"
+  },
+  {
+   "frame": "smile-w33",
+   "target": "sdr100",
+   "mapper": "jellyfin-videotoolbox-plurx",
+   "status": "aborted"
   }
  ]
 }

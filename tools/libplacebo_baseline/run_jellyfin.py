@@ -6,12 +6,18 @@ Subcommands (WORK is the staged directory used by run_baseline.py):
   clips WORK MOVIES IMAGE
       Re-cut each frame's 12-second source clip from the movie library exactly
       as the corpus selection did (ffmpeg stream copy + mkvmerge inside the
-      Plurx server image) and verify it against the recorded clip SHA-256.
+      Plurx server image) and compare it with the recorded clip SHA-256.
+  verify WORK IMAGE SUMMARIES
+      Compare each re-cut clip's Dolby Vision RPU summary (dovi_tool info -s in
+      the same image) with the recorded corpus summary SUMMARIES/<id>.txt.
   render WORK FFMPEG PLATFORM
       Decode the captured frame of each clip with an unmodified jellyfin-ffmpeg
       release and run every filter variant available on PLATFORM (linux|mac).
       Each output is converted by the same release's swscale to planar float
-      RGB (gbrpf32le) in the filter's output encoding.
+      RGB (gbrpf32le) in the filter's output encoding. Variants already rendered
+      are skipped, so a second run with another build fills only what failed:
+      the baseline ran the portable build first, then the release's .deb build
+      (with its packaged Intel driver) for tonemap_vaapi.
   score WORK METRIC_PY
       Score SDR outputs against the 100-nit Dolby reference (signal decoded with
       the BT.1886 EOTF at 100/0.005 nits, as for libplacebo), and the
@@ -22,6 +28,7 @@ The frame list and clip provenance come from WORK/jellyfin-frames.json.
 """
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from fractions import Fraction
@@ -100,11 +107,29 @@ def clips(work, movies, image):
                   f'-map 0:v:0 -c copy -bsf:v hevc_mp4toannexb -f hevc clip.hevc; '
                   f'mkvmerge -q -o clip.mkv --default-duration 0:{num}/{den}p clip.hevc; rm -f clip.hevc')
         subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--memory', '3g', '--memory-swap', '3g',
-                        '--cpus', '2', '--user', '1000:1000', '-v', f'{movies}:/m:ro', '-v', f'{d}:/out',
+                        '--cpus', '2', '--user', f'{os.getuid()}:{os.getgid()}', '-v', f'{movies}:/m:ro', '-v', f'{d}:/out',
                         '--entrypoint', 'sh', image, '-c', script], check=True)
         got = sha(d / 'clip.mkv')
         (d / 'clip.sha256').write_text(got + '\n')
         print(row['id'], 'clip', 'hash-match' if got == row['clip_sha256'] else 'HASH-DIFFERS', flush=True)
+
+
+def verify(work, image, summaries):
+    def lines(text):
+        return [l for l in text.splitlines() if l.strip() and not l.startswith(('Parsing', '['))]
+    for row in json.loads((work / 'jellyfin-frames.json').read_text()):
+        d = work / 'clips' / row['id']
+        if not (d / 'clip.mkv').exists():
+            print(row['id'], 'NO-CLIP', flush=True)
+            continue
+        script = ('cd /tmp && ffmpeg -v error -i /c/clip.mkv -map 0:v:0 -c copy -bsf:v hevc_mp4toannexb -f hevc - '
+                  '| dovi_tool extract-rpu - -o r.bin >/dev/null && dovi_tool info -s -i r.bin')
+        r = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
+                            '-v', f'{d}:/c:ro', '--entrypoint', 'sh', image, '-c', script],
+                           capture_output=True, text=True)
+        (d / 'summary.txt').write_text(r.stdout)
+        same = r.returncode == 0 and lines(r.stdout) == lines((summaries / f"{row['id']}.txt").read_text())
+        print(row['id'], 'rpu-summary-match' if same else 'RPU-SUMMARY-DIFFERS', flush=True)
 
 
 def render(work, ffmpeg, platform):
@@ -163,7 +188,18 @@ def score(work, metric_py):
         R = rb.load_rgb(ref, 3)
         for name, (_, _, _, kind) in VARIANTS.items():
             path = out / f'{name}.f32'
-            if not path.exists() or (row['id'], f'jellyfin-{name}') in done:
+            if (row['id'], f'jellyfin-{name}') in done:
+                continue
+            if not path.exists():
+                log = out / f'{name}.json'
+                if log.exists() and json.loads(log.read_text())['exit']:
+                    with results.open('a') as fh:   # an aborted filter is a result, not a gap
+                        fh.write(json.dumps({'frame': row['id'], 'title': f['title'], 'family': f['family'],
+                                             'profile': row['profile'], 'mapper': f'jellyfin-{name}',
+                                             'target': 'sdr100' if kind == 'sdr' else 'base-layer',
+                                             'status': 'aborted',
+                                             'error': json.loads(log.read_text())['stderr'].strip().splitlines()[-1]})
+                                 + '\n')
                 continue
             base = {'frame': row['id'], 'title': f['title'], 'family': f['family'], 'profile': row['profile'],
                     'mapper': f'jellyfin-{name}', 'jellyfin_ffmpeg': row['jellyfin_ffmpeg'],
@@ -189,6 +225,8 @@ if __name__ == '__main__':
     cmd, work = sys.argv[1], Path(sys.argv[2])
     if cmd == 'clips':
         clips(work, sys.argv[3], sys.argv[4])
+    elif cmd == 'verify':
+        verify(work, sys.argv[3], Path(sys.argv[4]))
     elif cmd == 'render':
         render(work, Path(sys.argv[3]), sys.argv[4])
     elif cmd == 'score':

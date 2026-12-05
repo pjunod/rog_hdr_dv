@@ -2,7 +2,7 @@
 """Aggregate tables for docs/LIBPLACEBO_DV_BASELINE.md.
 
 usage: summarize.py RESULTS_JSONL JELLYFIN_JSONL
-       summarize.py --manifest RESULTS_JSONL JELLYFIN_JSONL FRAMES_JSON JELLYFIN_FRAMES_JSON
+       summarize.py --manifest WORK
 
 --manifest prints MANIFEST.json instead: input, tool and output SHA-256 per
 cell, without reference-tool text.
@@ -63,6 +63,22 @@ def table(rows, mappers, target, keys):
     return '\n'.join(out)
 
 
+def reconcile(lp):
+    titles = ['The Godfather Part II', 'The Sound of Music', 'Smile', 'Dumb Money']
+    fmt = lambda v: f'{v:.4f}' if v < 0.1 else f'{v:.2f}'
+    out = ['| Title | Frames | ' + ' | '.join(f'{l} full mean / p95 | {l} active mean / p95' for _, l in LP_MAPPERS) + ' |',
+           '|---|---|' + '---|---|' * len(LP_MAPPERS)]
+    for t in titles:
+        cells = []
+        for m, _ in LP_MAPPERS:
+            rs = [r for r in lp if r['title'] == t and r['target'] == 'p3-600' and r['mapper'] == m
+                  and r.get('status', 'scored') == 'scored']
+            avg = lambda k: sum(r[k] for r in rs) / len(rs)
+            cells += [f"{fmt(avg('mean'))} / {fmt(avg('p95'))}", f"{fmt(avg('active_mean'))} / {fmt(avg('active_p95'))}"]
+        out.append(f'| {t} | {len(rs)} | ' + ' | '.join(cells) + ' |')
+    return '\n'.join(out)
+
+
 def overall(rows, mappers, target, key):
     out = {}
     for m, label in mappers:
@@ -88,7 +104,7 @@ def main():
                                     [f'{v[0]:.2f} (n={v[1]})' if v else '—' for v in o.values()]) + ' |')
     for t, tlabel in TARGETS:
         for keys, kind in ((('mean', 'p95'), 'Full frame'), (('active_mean', 'active_p95'), 'L5 active area')):
-            print(f'\n### {tlabel}: {kind.lower()}\n')
+            print(f'\n### {tlabel}: {kind if kind.startswith('L5') else kind.lower()}\n')
             print(table(lp, LP_MAPPERS, t, keys))
     print('\n### 100-nit SDR on the jellyfin frames: frame averages\n')
     print('Closed form and libplacebo rows are restricted to the frames jellyfin was scored on.\n')
@@ -97,12 +113,15 @@ def main():
     lp_same = [r for r in lp if r['frame'] in jf_frames]
     for m, label in list(LP_MAPPERS) + [
             (m, f'jellyfin {l}') for m, l in JF_MAPPERS]:
-        vals = [r for r in lp_same + jf if r['mapper'] == m and r['target'] == 'sdr100']
+        vals = [r for r in lp_same + jf if r['mapper'] == m and r['target'] == 'sdr100'
+                and r.get('status', 'scored') == 'scored']
         if vals:
             avg = [sum(r[k] for r in vals) / len(vals) for k in ('mean', 'p95', 'active_mean', 'active_p95')]
             print(f'| {label} | {len(vals)} | ' + ' | '.join(f'{v:.2f}' for v in avg) + ' |')
     print('\n### jellyfin-ffmpeg at 100-nit SDR: full frame\n')
     print(table(jf, JF_MAPPERS, 'sdr100', ('mean', 'p95')))
+    print('\n### The four plurx #1289 titles at 600 nits\n')
+    print(reconcile(lp))
     print('\n### jellyfin-ffmpeg unreshaped base layer against the reconstructed master\n')
     print('| Title | Frame | Profile | mean | p95 | active mean | aligned |\n|---|---|---|---|---|---|---|')
     for r in sorted((r for r in jf if r['target'] == 'base-layer'), key=lambda r: (r['title'], r['frame'])):
@@ -110,34 +129,44 @@ def main():
               f"{r['active_mean']:.2f} | {r['aligned']} |")
 
 
-def manifest(results, jellyfin, frames_json, jf_frames_json):
-    frames = json.load(open(frames_json))
+def manifest(work):
+    from pathlib import Path
+    work = Path(work)
+    frames = json.load(open(work / 'frames.json'))
     keep = ('id', 'title', 'family', 'master_rgba16_sha256', 'xml_sha256', 'rpu_json_sha256', 'l5')
-    clips = {r['id']: r for r in json.load(open(jf_frames_json))}
+    clips = {r['id']: r for r in json.load(open(work / 'jellyfin-frames.json'))}
     cells = []
-    for r in load(results) + load(jellyfin):
+    for r in load(work / 'results.jsonl') + load(work / 'jellyfin.jsonl'):
         cell = {k: r[k] for k in ('frame', 'target', 'mapper', 'status') if k in r}
         cell.update({k: r[k] for k in ('reference_sha256', 'output_sha256', 'frame_index', 'aligned') if k in r})
         cells.append(cell)
+
+    def clip(fid):
+        if fid not in clips:
+            return {'jellyfin': 'not measured: source no longer in the library'}
+        d = work / 'clips' / fid
+        return {'clip_recorded_sha256': clips[fid]['clip_sha256'],
+                'clip_recut_sha256': (d / 'clip.sha256').read_text().split()[0],
+                'profile': clips[fid]['profile'], 'capture_pts': clips[fid]['pts']}
     print(json.dumps({
         'effort': 'E-4CA434043B', 'date': '2026-12-04',
-        'frames': [{**{k: f[k] for k in keep},
-                    **({'clip_recorded_sha256': clips[f['id']]['clip_sha256'], 'profile': clips[f['id']]['profile'],
-                        'capture_pts': clips[f['id']]['pts']} if f['id'] in clips else {})} for f in frames],
+        'frames': [{**{k: f[k] for k in keep}, **clip(f['id'])} for f in frames],
         'tools': {
-            'libplacebo': {'tag': 'v7.387.0', 'commit': '275f7dea', 'image': 'sha256:145e4f5c874bcdeaec1caa7c1822d631c0aee8f8f4ad05158614a8e566ebc618',
-                           'vulkan': 'Mesa 26.2.4 lavapipe, LLVM 22.1.8, Ubuntu 26.10'},
-            'closed_form': {'plurx_commit': '5330359', 'method': 'dolby-closed-form-cm4-cm29-v6'},
-            'jellyfin_ffmpeg': {'tag': 'v8.1.3-1', 'commit': '253db2a', 'assets': {
+            'libplacebo': {'tag': 'v7.387.0', 'commit': '275f7dea27924cdd34ab2e6c20e448b6bc4fab65',
+                           'image': 'sha256:145e4f5c874bcdeaec1caa7c1822d631c0aee8f8f4ad05158614a8e566ebc618',
+                           'base': 'ubuntu:26.10@sha256:1c2a84ae3f2a24aeb97cded5b41f0211b441662f1a188cbd2e139e7625f6f1d6',
+                           'vulkan': 'Mesa 26.2.4 lavapipe, LLVM 22.1.8'},
+            'closed_form': {'plurx_commit': '5330359009c4e06448de2023dbbfecf292f6ba1b',
+                            'method': 'dolby-closed-form-cm4-cm29-v6'},
+            'jellyfin_ffmpeg': {'tag': 'v8.1.3-1', 'commit': '253db2a7b0a8045c54ce68ce33d7f601229b1822', 'assets': {
                 'jellyfin-ffmpeg_8.1.3-1_portable_linux64-gpl.tar.xz': 'b86dc023c64a5a9a410e6e3a938a970460214fae78f31c1553c9f88f1c289b6a',
                 'jellyfin-ffmpeg8_8.1.3-1-resolute_amd64.deb': '2f4cf15936625c4bb13ea8ea0e2f35536be7ecb84af83372ff5df45cd861576a',
                 'jellyfin-ffmpeg_8.1.3-1_portable_macarm64-gpl.tar.xz': '22445d7299742749ad2eeb9ce87963d50def0357e45b3e6c7b69987c8365dbf6'}},
             'metric': 'tools/dolby_harness/metric.py'},
         'cells': cells}, indent=1))
 
-
 if __name__ == '__main__':
     if sys.argv[1] == '--manifest':
-        manifest(*sys.argv[2:6])
+        manifest(sys.argv[2])
     else:
         main()

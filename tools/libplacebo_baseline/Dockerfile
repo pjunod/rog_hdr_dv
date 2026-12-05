@@ -4,7 +4,8 @@
 #   stock_render.c
 # The libplacebo source is never patched; only its default meson options for a
 # headless Vulkan build are chosen.
-FROM ubuntu:26.10
+# Base pinned to the digest the recorded image was built from.
+FROM ubuntu:26.10@sha256:1c2a84ae3f2a24aeb97cded5b41f0211b441662f1a188cbd2e139e7625f6f1d6
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         build-essential meson ninja-build pkg-config python3 \
         libvulkan-dev glslang-dev glslang-tools spirv-tools mesa-vulkan-drivers vulkan-tools \
