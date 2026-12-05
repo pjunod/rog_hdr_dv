@@ -292,6 +292,26 @@ Closed form and libplacebo rows are restricted to the frames jellyfin was scored
 | The Godfather Part II | w28 | 7 (FEL) | 8.76 | 24.10 | 9.05 | True |
 | The Godfather Part II | w43 | 7 (FEL) | 7.30 | 16.45 | 7.56 | True |
 
+## Reconciliation with plurx #1289
+
+Every figure on this page and in plurx #1289 is standard ΔE ITP (BT.2124,
+including the ×720 scale). #1289's mean of 0.0036–0.0055 for its four CM v2.9
+titles at 600 nits is the **L5 active-area** mean: Plurx's CM v2.9
+qualification counts only the active picture. This page's full-frame means
+(0.67–3.68 for those titles) also include the letterbox bar rows. There the
+reference spreads picture detail and keeps a 0.005-nit black (finding 4).
+The two figures differ by region, not by unit. On the same four titles at 600
+nits, the closed form's active-area means here are 0.0022–0.0047. This page measures a
+later closed-form revision (`5330359`, method v6) on its own frame set. The
+small difference from #1289 was not traced further. Frame averages per title:
+
+| Title | Frames | Closed form (in-sample) full mean / p95 | Closed form (in-sample) active mean / p95 | libplacebo default full mean / p95 | libplacebo default active mean / p95 | libplacebo BT.2390 full mean / p95 | libplacebo BT.2390 active mean / p95 |
+|---|---|---|---|---|---|---|---|
+| The Godfather Part II | 2 | 0.67 / 0.0080 | 0.0037 / 0.0078 | 20.32 / 31.37 | 20.70 / 31.40 | 4.80 / 12.71 | 4.55 / 10.65 |
+| The Sound of Music | 2 | 3.09 / 16.07 | 0.0047 / 0.0081 | 7.28 / 10.87 | 6.43 / 9.24 | 7.16 / 10.87 | 6.28 / 8.99 |
+| Smile | 1 | 1.33 / 11.91 | 0.0039 / 0.0080 | 3.23 / 10.87 | 2.28 / 7.02 | 3.38 / 10.87 | 2.44 / 6.80 |
+| Dumb Money | 1 | 3.68 / 14.35 | 0.0022 / 0.0049 | 4.87 / 10.87 | 2.80 / 4.43 | 4.60 / 10.87 | 2.43 / 4.34 |
+
 ## Limits
 
 - **Selected frames.** 14 frames (12 for jellyfin) from 8 titles (7), chosen
