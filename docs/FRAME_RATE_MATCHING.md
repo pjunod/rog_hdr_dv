@@ -664,3 +664,40 @@ All gates passed:
 - **Start-up.** The first install attempt stopped before playback. About 2.2 s after the session started, DisplayConfig returned no connectors, and the journal recorded "Failed to create KMS output: No modes available" twice. Stock and GDM were restored. The single retry, with the same package bytes and a bounded wait, found eDP at 3.2 s. The same-boot stock session had eDP by 3.8 s, an upper bound. One occurrence; the cause is not established. [review, code only] Nothing in the series runs before outputs exist. The error comes from a connector the kernel probed with no modes, which suggests a probe race at session hand-off.
 - **Errors and pressure:** the per-case and candidate-window journals were clean. CPU pressure ("some") peaked at 1.7–2.3% for both stock and v12.
 - **Evidence limits:** one run per rate; MUTTER_DEBUG off; the impl-device fixes are compiled and measured only as part of the package, without unit tests; Plurx and windowed playback were not re-measured.
+
+### December 5 — pre-registered player matrix for v13 (decision, before any run)
+
+**[decision]** Mutter is frozen at revision 13 (vrrrepeat13). No revision 14 is built unless this matrix shows a compositor-side failure (attribution below). Every earlier window measured fullscreen mpv only. This one window measures every player the tooling can drive and either meets the effort's outcome for them or names exactly what is left. An adversarial review of the first draft found gates the tooling could not compute and gates looser than G1–G6; this version replaces it.
+
+**Matrix.** `tools/cadence/window-1b.sh`, run in two separate deployment directories, one for stock Mutter and one for vrrrepeat13. Both run in the same boot, with the same installed decoder packages, fixtures and tool. The script refuses to reuse a directory, so each pass has its own runs and logs.
+- **Settings:** `RATES="24000-1001 24 25 30000-1001 30 50 60000-1001 60" FS_SECS=90 SECS=45 H7_VOS=dmabuf`.
+- **Cells:**
+
+| Class | Cells | Modes, length |
+|---|---|---|
+| Project | the Plurx launcher's mpv arguments and script (a proxy, not the Plurx application), GTK video, Showtime, WebKit MiniBrowser | fullscreen 90 s, windowed 45 s |
+| Diagnostic | mpv `dmabuf-wayland`; the on-screen-display run | fullscreen 45 s |
+
+- That gives 73 runs per pass, about 1.6 h, so about 3.3 h for both passes plus installs.
+- **Fixtures:** HDR10 1920×1080 only. Before the window, regenerate them with `make_fixtures.py fixtures/hdr10-standard --kind hdr10 --rates 24000/1001 24 25 30000/1001 30 50 60000/1001 60`, then the pages with `make_webkit_page.py fixtures --rates 24000-1001 24 25 30000-1001 30 50 60000-1001 60`. Record a SHA256 manifest of both. The script refuses to start if any fixture or page is missing.
+- **Not covered:** Dolby Vision, 4K and Firefox. The tooling cannot drive Firefox, so it belongs to the Firefox Dolby Vision effort.
+
+**Analysis.** Receipts come from `summarise_runs.py --skip 6 --fs-window 81 --win-window 36`. Every player is measured over the same interval from its first presentation, whether it stops on its own or at the timeout. `matrix_gates.py STOCK CANDIDATE OUT` evaluates the gates; its docstring is the exact rule. Every gate reads the per-source-frame `client` section, which is wp_presentation feedback. None reads the trace's flips, because v13 splits colliding frames into several flips. P is the source period.
+
+| Gate | Cells | Pass on vrrrepeat13 |
+|---|---|---|
+| V | all | VRR on for at least 95% of the analysed window (fullscreen) or off throughout (windowed). The run is valid, its lifecycle passes, and playback is confirmed where recorded. Presentations span at least 90% of the intended window. |
+| R (outcome) | all | Events are holds over 1.5·P, discarded commits, and the rounded frame deficit. A run passes with at most 1 event per 1000 source frames, and fails if two holds are spaced at 1–3 × a known beat (±10%). The beats are 1000/rate s at the NTSC rates and the 240 Hz panel beat at 25 and 50 fps. At 25 and 50 fps the short beats cover about a fifth of possible spacings, so this test errs toward failing. A repeated frame shows only as a negative frame deficit, so repeats are bounded from below, not counted exactly: the fixtures' content identity is not checked in this window. |
+| F | fullscreen | At least 65% of durations within 1 ms of P. G2: at most 5% collision (P + 1 ms to 1.5·P) at 23.976/24/25/50. G3: at most 2% over 1.12·P at every rate. |
+| W | windowed | Mutter enables VRR only for fullscreen surfaces, so windowed cells are compared with a best-rounding 240 Hz model fitted to the run's phase. At most 1% of durations depart from it by two or more refreshes. One-refresh departures may exceed stock's by at most 1 point: this is a regression bound, not §1's zero-departure threshold, which stays an open target for windowed playback. In addition, compared with stock, at most 1 more long hold and at most 2 points more off-median frames. |
+
+**Attribution** is decided only from where the irregularity sits, never from whether stock fails too. Stock's own collisions are compositor faults. `matrix_gates.py` labels a failing cell player-side when the client's own commit intervals are irregular, compositor-side when they are even, and unattributed otherwise.
+- **[evidence limit]** The commit statistic covers the whole log, not the analysed window. GTK clients commit on the compositor's frame callbacks, so irregular GTK commits can be compositor-caused. WebKit's feedback comes from the page-compositor surface, not from the video frames themselves. Any label used to close a cell is checked against the raw logs first.
+- Player-side failures become follow-ups in that player's repository.
+- Compositor-side failures, periodic or not, stay with this effort. They are the one condition for a revision 14.
+
+**Done.** The outcome is met for the measured scope only when `matrix_gates.py` reports "met": every project cell passes V, R and F (fullscreen) or V, R and W (windowed). Any failing or missing project cell means "not met", with follow-ups named; attribution never turns a failure into a pass. Diagnostic cells inform attribution and do not gate. Even when met, the claim covers HDR10 1080p fixtures, the Plurx proxy and these players only.
+
+**[evidence limit]** §1's threshold for variable refresh, every interval within 1.0 ms for ten minutes, is stricter than the effort's outcome. vrrrepeat13 does not meet it: 10–19% of holds fall outside 1 ms. It stays an open target and is not relaxed here.
+
+**Bounds and rollback.** The window runs under the owner's December 4 approval of unattended render-jitter test installs (A-8D029CE6), with the same bounds: stock first in the same boot, gates fixed beforehand, stock restored and the session relocked. These events roll back to stock at once: the session fails to start, the lifecycle fails, or flip errors appear. Gate failures are only recorded. Whether vrrrepeat13 stays installed afterwards is a separate owner decision (A-7819B563). Until it is answered, the window ends with stock restored.

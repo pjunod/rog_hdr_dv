@@ -49,7 +49,9 @@ def parse(lines):
     presentation: Mesa's Vulkan WSI also sends an empty FIFO-barrier commit
     per frame, whose feedback reports the same picture again. `buffer_commits`
     holds the client-side time of each buffer commit (wall clock, for
-    intervals only).
+    intervals only). `discarded_after` holds, for each discarded feedback,
+    the latest presented time the surface had received by then (None before
+    the first), which places the discard in a presentation-clock window.
     """
     surfaces = {}
     feedback = {}       # feedback object id -> surface id
@@ -89,17 +91,35 @@ def parse(lines):
             surfaces[surface]["presented"].append((when, refresh, flags))
             del feedback[obj]
         elif msg == "discarded":
-            surfaces[surface]["discarded"] += 1
+            data = surfaces[surface]
+            data["discarded"] += 1
+            data["discarded_after"].append(
+                max(row[0] for row in data["presented"]) if data["presented"] else None)
             del feedback[obj]
     return surfaces
 
 
 def _empty():
-    return {"presented": [], "discarded": 0, "commits": 0, "buffer_commits": []}
+    return {"presented": [], "discarded": 0, "discarded_after": [], "commits": 0,
+            "buffer_commits": []}
+
+
+CLOCK = re.compile(r"wp_presentation[#@]\d+\.clock_id\((?P<id>\d+)\)")
+
+
+def clock_id(lines):
+    """The wp_presentation clock id the compositor announced (1 is CLOCK_MONOTONIC)."""
+    for line in lines:
+        found = CLOCK.search(line)
+        if found:
+            return int(found["id"])
+    return None
 
 
 def report(surfaces, rate, surface=None, skip_s=5.0, window_s=None,
-           tolerance_ms=cadence.DEFAULT_TOLERANCE_MS):
+           tolerance_ms=cadence.DEFAULT_TOLERANCE_MS, tail_s=0.0):
+    """Cadence of one surface's presented feedback; `tail_s` also ends the
+    window that many seconds before the last presentation."""
     if surface is None:
         candidates = [s for s in surfaces if surfaces[s]["presented"]]
         if not candidates:
@@ -108,10 +128,18 @@ def report(surfaces, rate, surface=None, skip_s=5.0, window_s=None,
         surface = max(candidates, key=lambda s: len(surfaces[s]["presented"]))
     data = surfaces.get(surface, _empty())
     rows = sorted(data["presented"])
+    begin = end = None
     if rows:
         begin = rows[0][0] + skip_s
         end = begin + window_s if window_s else float("inf")
+        if tail_s:
+            end = min(end, rows[-1][0] - tail_s)
         rows = [row for row in rows if begin <= row[0] <= end]
+    discarded_in_window = None
+    if begin is not None:
+        # a discard belongs to the window when the last presentation before it does
+        discarded_in_window = sum(1 for t in data.get("discarded_after", [])
+                                  if t is not None and begin <= t <= end)
     result = cadence.summarise([row[0] for row in rows], [], rate, tolerance_ms,
                                source="wayland-feedback")
     flags = Counter()
@@ -132,6 +160,7 @@ def report(surfaces, rate, surface=None, skip_s=5.0, window_s=None,
         "surface": surface,
         "commits": data["commits"],
         "discarded": data["discarded"],
+        "discarded_in_window": discarded_in_window,
         "flags": dict(flags),
         "refresh_ns": dict(Counter(str(row[1]) for row in rows).most_common(4)),
         "other_surfaces": {str(s): len(v["presented"]) for s, v in surfaces.items()
