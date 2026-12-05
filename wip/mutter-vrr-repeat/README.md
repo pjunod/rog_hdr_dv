@@ -108,6 +108,7 @@ Two causes remain:
   - Steady 30 fps commit-to-arm is about 3 ms above v12's. The hold (fence to ioctl) is unchanged at a median of 4.5 ms. The extra time is in the GPU composite: 6.2 ms against 3.9 ms for both v12 and the same-boot stock. 0007 changes only when the KMS thread commits; the cause is not established.
   - The probe case did not run: the launcher looked for libmutter-clutter in the wrong directory. No probe was attached.
   - The decoder differs from the v12 run, so absolute numbers compare only within a same-boot pair.
+  - **Quiet-host replication (Dec 5).** At 24 and 30 fps, with a pre-registered quiet-host condition, G1–G6 passed again. The GPU composite then equals stock, so the earlier slowdown came with background load. A probe of the lock confirmed one lock for the whole run, with targets within ±0.24 ms of the content phase and slack peaking at 8 ms against the 31 ms cap. See [frame-rate matching](../../docs/FRAME_RATE_MATCHING.md).
 - **Review of v13 (independent agent, code plus a v12/v13 replay harness).** No blocking defect.
   - The steering is a stable first-order loop that leaves a 3e offset for a steady estimate error e.
   - Slots that are steered out of range fall into the existing re-phase.

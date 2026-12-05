@@ -613,6 +613,17 @@ All gates passed:
   - the planned 30 fps probe case did not run (launcher path error), so the phase was verified only from timing;
   - one run per rate.
 
+**v13 quiet-host replication [measured, same boot, installed +rogdv4.5, tool 62b9981].** This run checked whether the slower 24 and 30 fps composite came from v13 or from load.
+- **Pre-registered quiet condition:** each case started only below load average 4, after 30 s in which no localsearch, rustc, cargo or git process exceeded 10% CPU.
+- **Gates:** G1–G6 passed again at 24 and 30 fps.
+- **Composite [measured]:** with all frames matched by commit, the GPU composite equals the same-boot stock. Medians are 3.68 against 3.56 ms at 24 fps, and 3.83 against 3.69 ms at 30 fps. The earlier difference coincided with background work: the file indexer, a compiler and git, at load average 7–17. It did not recur.
+- **Cost of the hold:** v13 commit-to-arm medians are 10.9 ms at 24 fps (stock 7.5) and 10.9 ms at 30 fps (stock 7.0), with p95 of 11.9 and 12.8 ms. The difference is the hold itself (fence to ioctl median 5.0 and 4.5 ms).
+- **Private probe of `meta_vrr_cadence_lock_assign()` [measured, one 30 fps run]:**
+  - 1,795 calls: 10 while measuring, one lock at 0.33 s, then 1,776 slotted updates and 8 outliers, with no re-lock.
+  - Each target lies within −0.21 / +0.24 ms (p5 / p95) of content time + phase.
+  - Slack (target minus earliest target) is 1.7 / 3.3 / 6.4 ms (p5 / p50 / p95), with a maximum of 8.0 ms against a 31 ms cap.
+  - The 5 s median slack peaked at 6.2 ms around 10–15 s, then pulled back to about 3 ms. There is no start-up ramp.
+
 **Revision 12: fixes for the review of v11 [measured, same boot, FFmpeg +rogdv4.4, tool 62b9981; G1–G5 unchanged].** Revision 12 fixes the two medium defects of v11:
 - a new content update releases the previous update's hold before it gets its own slot, and slots lie less than one interval ahead. The independent review of v12 found that this only mitigates the dropped frame. The merge still replaces a held frame whose successor is ready before it posts, and the cap leaves about 0.5–1.5 ms against the render-time spread;
 - the lock step uses a robust, capped lead, and pull-in starts from the actual slack.
