@@ -271,9 +271,10 @@ Closed form and libplacebo rows are restricted to the frames jellyfin was scored
    17.77). They restate the default curve, transfer, matrix and primaries,
    and set only the range and output format.
 3. **Plurx's HDR10 GPU terms double the distance.** `hable` with
-   `tonemap_mode=max` puts CUDA and OpenCL at a mean of 36–38. Plurx uses
-   these terms for HDR10 sources, not for its Dolby Vision graphs. They are
-   scored here because the effort asked for the settings Plurx passes.
+   `tonemap_mode=max` puts CUDA and OpenCL at a mean of 35–38. Plurx uses
+   these terms for every source it routes as HDR10, which includes Profile 7
+   and 8.1 Dolby Vision titles on the ordinary path
+   ([below](#what-the-targets-mean-and-where-plurx-uses-each-mapper)).
 4. **tonemap_vaapi is farthest.** Intel's VPP tone mapping ignores the
    Dolby Vision metadata and lands at a mean of 52. Its default and Plurx
    options give identical output.
@@ -327,6 +328,71 @@ small difference from #1289 was not traced further. Frame averages per title:
 | Smile | 1 | 1.33 / 11.91 | 0.0039 / 0.0080 | 3.23 / 10.87 | 2.28 / 7.02 | 3.38 / 10.87 | 2.44 / 6.80 |
 | Dumb Money | 1 | 3.68 / 14.35 | 0.0022 / 0.0049 | 4.87 / 10.87 | 2.80 / 4.43 | 4.60 / 10.87 | 2.43 / 4.34 |
 
+## What the targets mean, and where Plurx uses each mapper
+
+**Every target here is Dolby Vision display mapping, not native Dolby Vision
+output.** A Dolby Vision title is a master grade plus per-shot metadata that
+says how to map it to dimmer displays. The 100-nit SDR, 600-nit and 1000-nit
+cells score that mapping: what each mapper draws for a display that cannot
+show the master. The reference is Dolby's own render for the same target.
+Nothing here measures a Dolby Vision display doing its own mapping, because
+neither libplacebo nor jellyfin-ffmpeg does that.
+
+**Where Plurx runs each mapper** (Plurx main 6dcaafb, 2026-12-05). What an
+ordinary transcode does depends on the profile. Profile 7 and 8.1 titles have
+an HDR10-compatible base layer, and Plurx routes them as HDR10: the ordinary
+graph reads no RPU. Only Profile 5 takes the RPU-applying `tonemapx` graph.
+
+| Client display | Source | What Plurx sends | Mapper | Nearest row above |
+|---|---|---|---|---|
+| Dolby Vision (Apple TV, iPhone, Android clients) | Profile it accepts | The Dolby Vision stream, copied (Profile 7 rewritten to 8.1 where the client does not list 7) | The device's Dolby decoder | Not measured |
+| SDR, ordinary path | Profile 7, 8.1 | 100-nit SDR transcode of the base layer | The node's HDR10 graph: `tonemap_cuda`/`tonemap_opencl` or Metal with `hable`, `tonemap_mode=max`; libplacebo BT.2390; VAAPI or QSV; or the CPU `zscale` + `tonemap=hable` chain | CUDA/OpenCL Plurx HDR10 terms, 35–38; VAAPI, 52; the CPU and Metal chains were not scored |
+| SDR, ordinary path | Profile 5 | 100-nit SDR transcode | jellyfin `tonemapx` BT.2390 with `apply_dovi=1` (`tonemap_videotoolbox` on macOS) | tonemapx Plurx, 17.81 (scored on Profile 7 and 8 frames) |
+| SDR, processed | 5, 7, 8.1, eligible | 100-nit SDR | Closed form | Closed form, 1.75 (0.16 active) |
+| HDR10, ordinary path | Profile 7, 8.1 | The base layer, scaled, no RPU applied | The TV's HDR10 tone mapping | Not measured; see the base-layer table for how far Profile 7 FEL bases sit from the master |
+| HDR10, ordinary path | Profile 5 | The master grade, reshaped (`tonemapx` passthrough) | The TV's HDR10 tone mapping | Not measured |
+| HDR10, processing on, display target off or declined | 5, 7, 8.1 | HDR10-E at the master grade | The TV's HDR10 tone mapping | Not measured |
+| HDR10 reporting 400–4999 nits, processed | 5, 7, 8.1, eligible, title brighter than the display's bucket | HDR10-E for the bucket (400, 600, 1000, 1600, 2000 or 4000 nits) | Closed form | Closed form at 600/1000 nits |
+
+The processed rows need all of these; anything else takes the ordinary path:
+
+- Two Playback settings, both default off: "Process Dolby Vision for HDR and
+  targeted SDR" (`playback.dolby_vision_hdr_processing`) and
+  "Display-targeted HDR10-E / SDR" (`playback.dolby_vision_display_target`).
+  The first alone gives the HDR10-E master-grade row.
+- A Linux server. Other server builds never attempt the processed upgrade.
+- An eligible title: Profile 5 (base compatibility 0), 8.1, or 7 (base
+  compatibility 1 or 6), with a complete Dolby Vision L1 scan.
+- A client that reports its capabilities and HLS fMP4 HEVC (`hvc1`), no
+  burned-in subtitles, and not the continuous adaptive route.
+
+The processed render is an upgrade after the viewer's first frame, so every
+session starts on the ordinary path. Most ordinary SDR transcodes of the
+corpus's own profiles (7 and 8.1) therefore land nearer the 35–38 rows than
+the 17.81 one, on the nodes those rows cover. Those rows are a stand-in,
+not Plurx's exact graph ([above](#jellyfin-ffmpeg)):
+
+- On Profile 7 FEL frames, jellyfin's CUDA and OpenCL filters skip the
+  reshaping and tone-map the base layer, as Plurx's graph does.
+- On Profile 8 frames they apply the RPU's reshaping, which Plurx's graph
+  does not. The [unreshaped base-layer table](#jellyfin-ffmpeg-unreshaped-base-layer-against-the-reconstructed-master)
+  shows what that leaves out: a mean of 0.4–0.9 on most frames, 17.8 on
+  Little Brother.
+- The scored rows take the source peak from the RPU. Plurx passes `peak=`
+  from MaxCLL, else the mastering maximum, else 1000 nits, so its curve
+  differs where those disagree with the RPU.
+
+The Linux player's closed form ran in the private mpv/libplacebo build of
+its 0.4.x releases. The 0.5.0 candidate drops that build for system mpv and
+a shared native renderer, and is not yet physically accepted (Plurx
+`docs/clients/LINUX-PLAYER-PLAN.md`).
+
+**Reach.** Inside Plurx the closed form runs only on the processed rows. The
+upstream case rests on playback with no Dolby decoder: mpv and other
+libplacebo-based players on PCs, and Jellyfin servers transcoding for
+clients that cannot play Dolby Vision. Those map Dolby Vision through
+libplacebo or jellyfin-ffmpeg today.
+
 ## Limits
 
 - **Selected frames.** 14 frames (12 for jellyfin) from 8 titles (7), chosen
@@ -353,6 +419,9 @@ small difference from #1289 was not traced further. Frame averages per title:
   in floating-point detail, not in the mapping.
 - **jellyfin at SDR only.** jellyfin-ffmpeg's filters have no option to map
   to a stated HDR target peak, so they are scored at 100-nit SDR only.
+- **No native Dolby Vision display.** Every cell is mapping for a display
+  that cannot show the master grade. A Dolby Vision device's own mapping is
+  not measured.
 
 ## Reproduce
 
