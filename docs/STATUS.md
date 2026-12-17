@@ -6,10 +6,11 @@ The five HDR and VRR kernel patches replay cleanly on Ubuntu `7.3.0-15.15`
 Ubuntu's new stream-discovery and V4L2 fixes alongside the custom media
 patches. The current GTK4 sink and Showtime accept newer compatible
 GStreamer packages through minimum dependencies. The kernel's five display objects compile with warnings enabled and all four
-DisplayID parser cases pass. The Base package builds with the same generated
-ABI table as its predecessor. Full kernel and Good package qualification is
-in progress. The running kernel is still
-`7.3.0-nativehdr3`. Activation requires a coordinated test window.
+DisplayID parser cases pass. Both GStreamer packages passed native builds, their focused runtime tests and
+the live ROG upgrade. The Base package keeps the same generated ABI table as
+its predecessor. The signed release installed exactly nine packages. A live
+FLAC encode and decode pipeline ran to completion. The full kernel package
+build is in progress. The running kernel is `7.3.0-nativehdr3`.
 [Kernel rebase](KERNEL_REBASE.md) · [GStreamer port](UBUNTU_UPDATE_RECOVERY.md#december-17-2026-package-refresh).
 
 **December 4, 2026 — stock libplacebo and jellyfin-ffmpeg measured against Dolby's reference grade.**

@@ -18,8 +18,16 @@ Good version is `1.28.7-1ubuntu0.2+rogdv5`.
 Fresh Debian source-package extractions matched both replayed trees,
 including file modes. The GTK4 sink and Showtime installed on the laptop
 declare minimums for both GStreamer families where they depend on them.
-The package transaction still needs to confirm the resolver keeps those
-consumers and avoids introducing development packages.
+The Base symbol table matches the previous signed archive byte for byte.
+Candidate-library checks passed for the focused decoder, parser, FLAC,
+and Dolby metadata cases. Synthetic parsebin and decodebin3 pipelines ran
+through end of stream. The V4L2 check verified plugin registration. Buffer
+sizing on affected hardware remains a device test.
+
+The signed package release carried both families together. The ROG matched
+the nine intended runtime archive hashes and installed those exact versions
+without adding or removing packages. A synthetic FLAC encode and decode
+pipeline passed against the installed stack.
 
 ## What happened
 
