@@ -1,30 +1,14 @@
-From 897220bfa9ada122173955ad3326450a7031be36 Mon Sep 17 00:00:00 2001
+From 1abb6de4953cfc29ab0f48965b3f4a296c6fc4ed Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Sun, 8 Nov 2026 04:17:24 +0000
-Subject: [PATCH] debian: package the frame metadata and sample configuration
- ABI
+Subject: [PATCH 3/7] debian: package the frame metadata and sample
+ configuration ABI
 
 ---
- debian/changelog                              | 7 +++++++
  debian/control                                | 1 +
  debian/libgstreamer-plugins-base1.0-0.symbols | 4 ++++
- 3 files changed, 12 insertions(+)
+ 2 files changed, 5 insertions(+)
 
-diff --git a/debian/changelog b/debian/changelog
-index 303b5fc..e047e18 100644
---- a/debian/changelog
-+++ b/debian/changelog
-@@ -1,3 +1,10 @@
-+gst-plugins-base1.0 (1.28.7-1+rogdv1) stonking; urgency=medium
-+
-+  * Ship frame-owned Dolby RPU metadata and bounded HEVC configuration parsing.
-+  * Name the joint video and pbutils ABI for downstream runtime consumers.
-+
-+ -- ROG HDR contributors <rog-hdr@invalid>  Sun, 08 Nov 2026 04:17:00 +0000
-+
- gst-plugins-base1.0 (1.28.7-1ubuntu0.2) stonking-security; urgency=medium
- 
-   * SECURITY UPDATE: Heap overflow in plane strides and offsets parsing
 diff --git a/debian/control b/debian/control
 index ed95e2e..dd48b4c 100644
 --- a/debian/control

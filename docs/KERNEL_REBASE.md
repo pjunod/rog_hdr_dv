@@ -4,6 +4,33 @@ Companion to [status](STATUS.md) (the running stack),
 [development](DEVELOPMENT.md) (source and review rules), and
 [operations](OPERATIONS.md) (deliberate installation and recovery).
 
+## December 17, 2026 refresh
+
+The signed Ubuntu APT index supplies `linux-source-7.3.0` at `7.3.0-15.15`.
+Its source reports Linux `7.3.5`. All five existing display patches apply
+without conflicts and change only DRM display code and parser tests. The
+new source and candidate trees are pinned in [sources.json](../sources.json).
+The native candidate uses release `7.3.5-15-nativehdr4`, package revision
+`7.3.0-15.15+nativehdr4` and the deployed nativehdr3 configuration as input
+to `olddefconfig`. The Ubuntu build uses GCC 15.3.0, Pahole 1.31 and libdw
+headers for the retained DWARF symbol versioning. The five affected DRM,
+i915 and xe objects compile with `W=1`. The `drm_displayid_luminance` suite
+passed all four cases in an isolated x86_64 QEMU boot.
+
+Build the image and matching headers in the same output tree after replacing
+the local version and version signature. Use `LOCALVERSION=`,
+`KDEB_PKGVERSION=7.3.0-15.15+nativehdr4` and
+`DEB_BUILD_PROFILES=pkg.linux-upstream.nokerneldbg` with `bindeb-pkg`.
+The build keeps the prior custom configuration's Binder, AppArmor, lockdown,
+module signing and BTF settings.
+
+The December port has its own build and boot qualification. The October
+results below describe nativehdr3 and its original Ubuntu source pin, which
+is retained as the previous source in the manifest. The installed stock
+`7.3.0-15-generic` and the deployed nativehdr3 are available for recovery.
+
+## October 29, 2026 qualification
+
 **Status:** source replay, review, affected compilation, four parser tests,
 complete packages, packaged CVE proof and five NVIDIA modules passed.
 Signing, installation and postboot security/driver verification passed.

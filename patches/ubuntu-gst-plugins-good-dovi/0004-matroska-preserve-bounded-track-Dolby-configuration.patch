@@ -1,7 +1,8 @@
-From 52ab466dfb2eed980d47c29f12e7e81c0000f5c8 Mon Sep 17 00:00:00 2001
+From 276f7ad6266368484c8b75b9a3decb3a25201b6d Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Thu, 12 Nov 2026 03:30:00 +0000
-Subject: [PATCH] 0004-matroska-preserve-bounded-track-Dolby-configuration
+Subject: [PATCH 04/11] 
+ 0004-matroska-preserve-bounded-track-Dolby-configuration
 
 ---
  gst/matroska/ebml-read.c      |  2 +-

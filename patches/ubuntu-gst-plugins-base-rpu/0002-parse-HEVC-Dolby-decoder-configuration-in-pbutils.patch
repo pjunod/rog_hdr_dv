@@ -1,8 +1,8 @@
-From 608b973ef2bf64484968be9a2fc34de5308692bd Mon Sep 17 00:00:00 2001
+From b09c0928c12ae48bbf3846d564081311159ebd39 Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Sun, 8 Nov 2026 03:20:51 +0000
-Subject: [PATCH] pbutils: decode bounded ISO Dolby Vision HEVC configuration
- records
+Subject: [PATCH 2/7] pbutils: decode bounded ISO Dolby Vision HEVC
+ configuration records
 
 ---
  gst-libs/gst/pbutils/codec-utils.c | 63 ++++++++++++++++++++++++++++++

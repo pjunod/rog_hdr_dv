@@ -1,27 +1,14 @@
-From 0e8344b3f7a5cb4bddb4e818f80d6ed03a9fd71a Mon Sep 17 00:00:00 2001
+From e3fc0799794fb4ea27d2c41e59192d54b4dda326 Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Fri, 4 Dec 2026 02:42:56 +0000
-Subject: [PATCH] debian: retain the deployed adaptive HLS crypto backend
+Subject: [PATCH 10/11] debian: retain the deployed adaptive HLS crypto backend
 
 Select libgcrypt explicitly and declare its build dependency so clean rebuilds preserve the deployed adaptive HLS backend.
 ---
- debian/changelog | 1 +
- debian/control   | 1 +
- debian/rules     | 2 ++
- 3 files changed, 4 insertions(+)
+ debian/control | 1 +
+ debian/rules   | 2 ++
+ 2 files changed, 3 insertions(+)
 
-diff --git a/debian/changelog b/debian/changelog
-index a76ff40..01786ce 100644
---- a/debian/changelog
-+++ b/debian/changelog
-@@ -1,6 +1,7 @@
- gst-plugins-good1.0 (1.28.7-1ubuntu0.1+rogdv5) stonking; urgency=medium
- 
-   * Honor authored FLAC channel masks before negotiating decoded audio.
-+  * Keep the packaged adaptive HLS demuxer on its existing libgcrypt backend.
- 
-  -- ROG HDR contributors <rog-hdr@invalid>  Thu, 03 Dec 2026 21:00:00 -0500
- 
 diff --git a/debian/control b/debian/control
 index 3302914..d335530 100644
 --- a/debian/control

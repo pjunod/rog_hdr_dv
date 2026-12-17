@@ -1,5 +1,17 @@
 # Status — what is working and what remains
 
+**December 17, 2026 — Ubuntu package refresh.**
+The five HDR and VRR kernel patches replay cleanly on Ubuntu `7.3.0-15.15`
+(Linux `7.3.5`). The ported GStreamer Base and Good source packages retain
+Ubuntu's new stream-discovery and V4L2 fixes alongside the custom media
+patches. The current GTK4 sink and Showtime accept newer compatible
+GStreamer packages through minimum dependencies. The kernel's five display objects compile with warnings enabled and all four
+DisplayID parser cases pass. The Base package builds with the same generated
+ABI table as its predecessor. Full kernel and Good package qualification is
+in progress. The running kernel is still
+`7.3.0-nativehdr3`. Activation requires a coordinated test window.
+[Kernel rebase](KERNEL_REBASE.md) · [GStreamer port](UBUNTU_UPDATE_RECOVERY.md#december-17-2026-package-refresh).
+
 **December 4, 2026 — stock libplacebo and jellyfin-ffmpeg measured against Dolby's reference grade.**
 On 14 retained reconstructed frames from 8 titles, unmodified libplacebo v7.387.0
 lands at a mean ΔE ITP of 17.0 at 100-nit SDR with its default (spline) curve

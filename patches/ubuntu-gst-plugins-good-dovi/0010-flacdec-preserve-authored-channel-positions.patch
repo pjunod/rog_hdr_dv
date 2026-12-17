@@ -1,33 +1,18 @@
-From e8edea528a5972c7c8d47c9578f6fe1c9abc52b2 Mon Sep 17 00:00:00 2001
+From 4b329d8175e59bb3ff6ff58af6e7c0a1e89d7ca6 Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Fri, 4 Dec 2026 01:56:16 +0000
-Subject: [PATCH] flacdec: preserve authored channel positions
+Subject: [PATCH 09/11] flacdec: preserve authored channel positions
 
 Honor valid WAVEFORMATEXTENSIBLE_CHANNEL_MASK comments before negotiating decoded PCM. Retain the native default for absent or inconsistent masks. Cover labeled side channels and fallback with the same synthetic audio frames.
 ---
- debian/changelog                              |   6 +
  .../rog-flac-authored-channel-mask.patch      | 425 ++++++++++++++++++
  debian/patches/series                         |   1 +
  ext/flac/gstflacdec.c                         | 137 ++++--
  ext/flac/gstflacdec.h                         |   2 +
  tests/check/pipelines/flacdec.c               | 168 +++++++
- 6 files changed, 713 insertions(+), 26 deletions(-)
+ 5 files changed, 707 insertions(+), 26 deletions(-)
  create mode 100644 debian/patches/rog-flac-authored-channel-mask.patch
 
-diff --git a/debian/changelog b/debian/changelog
-index 87590ed..a76ff40 100644
---- a/debian/changelog
-+++ b/debian/changelog
-@@ -1,3 +1,9 @@
-+gst-plugins-good1.0 (1.28.7-1ubuntu0.1+rogdv5) stonking; urgency=medium
-+
-+  * Honor authored FLAC channel masks before negotiating decoded audio.
-+
-+ -- ROG HDR contributors <rog-hdr@invalid>  Thu, 03 Dec 2026 21:00:00 -0500
-+
- gst-plugins-good1.0 (1.28.7-1ubuntu0.1+rogdv4) stonking; urgency=medium
- 
-   * Rebase the Dolby transport and precision series onto the current Ubuntu
 diff --git a/debian/patches/rog-flac-authored-channel-mask.patch b/debian/patches/rog-flac-authored-channel-mask.patch
 new file mode 100644
 index 0000000..6744467
@@ -460,10 +445,10 @@ index 0000000..6744467
 +   return s;
 + }
 diff --git a/debian/patches/series b/debian/patches/series
-index bbd1e6d..a9addfe 100644
+index d104b11..1c07f41 100644
 --- a/debian/patches/series
 +++ b/debian/patches/series
-@@ -4,3 +4,4 @@ rog-dovi-isobmff.patch
+@@ -5,3 +5,4 @@ rog-dovi-isobmff.patch
  rog-dovi-matroska-track.patch
  rog-deinterlace-filter.patch
  rog-rtp-channel-layout-boundary-test.patch
@@ -893,6 +878,3 @@ index 651d77f..e70fcdd 100644
  
    return s;
  }
--- 
-2.55.0
-

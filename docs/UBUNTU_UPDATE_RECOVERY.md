@@ -6,6 +6,21 @@ being corrected. [Current status](STATUS.md) separates current installation
 from earlier qualification; [APT operations](UBUNTU_APT_REPOSITORY.md) covers
 repository setup.
 
+## December 17, 2026 package refresh
+
+Ubuntu moved GStreamer Base to `1.28.7-1ubuntu0.3` and Good to
+`1.28.7-1ubuntu0.2`. Base adds two parsebin and decodebin3 stream-discovery
+fixes. Good corrects V4L2 handling of unsupported frame sizes. Both ports
+retain the Ubuntu quilt order, all existing custom code and the existing
+ABI floors. The new Base version is `1.28.7-1+rogdv4.ubuntu0.3` and the new
+Good version is `1.28.7-1ubuntu0.2+rogdv5`.
+
+Fresh Debian source-package extractions matched both replayed trees,
+including file modes. The GTK4 sink and Showtime installed on the laptop
+declare minimums for both GStreamer families where they depend on them.
+The package transaction still needs to confirm the resolver keeps those
+consumers and avoids introducing development packages.
+
 ## What happened
 
 APT recorded replacement of `libwebkitgtk-6.0-4` and
