@@ -1,0 +1,159 @@
+From 511b1ca9c3c69eb5b946a0923bf9ee009f2b3008 Mon Sep 17 00:00:00 2001
+From: claude-agent <claude-agent@users.noreply.invalid>
+Date: Fri, 4 Dec 2026 01:09:14 -0500
+Subject: [PATCH 6/9] clutter/frame, kms/update: Carry the frame dispatch time
+ to KMS updates
+
+With variable refresh rate, the frame clock dispatches a frame when a
+client commits, so the dispatch time follows the client's cadence before
+the compositor's render time is added to it. The time a KMS update
+becomes ready to be posted, after its render fence signals, carries the
+variation of that render time as well.
+
+Record the dispatch time in ClutterFrame, from the same value the frame
+clock keeps for the dispatch, and pass it on as the content time of the
+KMS update that assigns the frame's framebuffer to the primary plane,
+for composited and directly scanned out frames alike. Updates that do not
+change the primary plane framebuffer carry no content time. Merged
+updates keep the latest content time.
+
+Also add a private function clearing the target presentation time of an
+update, for the KMS thread to drop a target it assigned itself.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ clutter/clutter/clutter-frame-clock.c         |  1 +
+ clutter/clutter/clutter-frame-private.h       |  3 +++
+ src/backends/native/meta-kms-update-private.h |  2 ++
+ src/backends/native/meta-kms-update.c         | 27 +++++++++++++++++++
+ src/backends/native/meta-kms-update.h         |  5 ++++
+ src/backends/native/meta-onscreen-native.c    |  7 +++++
+ 6 files changed, 45 insertions(+)
+
+diff --git a/clutter/clutter/clutter-frame-clock.c b/clutter/clutter/clutter-frame-clock.c
+index d00c414..4f2ef40 100644
+--- a/clutter/clutter/clutter-frame-clock.c
++++ b/clutter/clutter/clutter-frame-clock.c
+@@ -1931,6 +1931,7 @@ clutter_frame_clock_dispatch (ClutterFrameClock *frame_clock,
+     frame = clutter_frame_new (ClutterFrame, NULL);
+ 
+   frame->frame_count = frame_count;
++  frame->dispatch_time_us = time_us;
+   frame->has_expected_presentation_time =
+     frame_clock->is_next_presentation_time_valid;
+   frame->expected_presentation_time_us =
+diff --git a/clutter/clutter/clutter-frame-private.h b/clutter/clutter/clutter-frame-private.h
+index d5df8d6..376124d 100644
+--- a/clutter/clutter/clutter-frame-private.h
++++ b/clutter/clutter/clutter-frame-private.h
+@@ -28,6 +28,9 @@ struct _ClutterFrame
+ 
+   int64_t frame_count;
+ 
++  /* When the frame clock dispatched this frame */
++  int64_t dispatch_time_us;
++
+   gboolean has_expected_presentation_time;
+   gboolean is_target_presentation_time;
+   int64_t expected_presentation_time_us;
+diff --git a/src/backends/native/meta-kms-update-private.h b/src/backends/native/meta-kms-update-private.h
+index 824a27e..1442098 100644
+--- a/src/backends/native/meta-kms-update-private.h
++++ b/src/backends/native/meta-kms-update-private.h
+@@ -245,5 +245,7 @@ void meta_kms_page_flip_listener_unref (MetaKmsPageFlipListener *listener);
+ 
+ gboolean meta_kms_update_is_empty (MetaKmsUpdate *update);
+ 
++void meta_kms_update_clear_target_presentation_time (MetaKmsUpdate *update);
++
+ G_DEFINE_AUTOPTR_CLEANUP_FUNC (MetaKmsPlaneFeedback,
+                                meta_kms_plane_feedback_free)
+diff --git a/src/backends/native/meta-kms-update.c b/src/backends/native/meta-kms-update.c
+index 7478c39..99b4695 100644
+--- a/src/backends/native/meta-kms-update.c
++++ b/src/backends/native/meta-kms-update.c
+@@ -53,6 +53,7 @@ struct _MetaKmsUpdate
+   int sync_fd;
+ 
+   int64_t target_presentation_time_us;
++  int64_t content_time_us;
+ };
+ 
+ void
+@@ -1192,6 +1193,8 @@ meta_kms_update_merge_from (MetaKmsUpdate *update,
+   update->target_presentation_time_us =
+     MAX (update->target_presentation_time_us,
+          other_update->target_presentation_time_us);
++  update->content_time_us =
++    MAX (update->content_time_us, other_update->content_time_us);
+ }
+ 
+ gboolean
+@@ -1278,6 +1281,30 @@ meta_kms_update_set_target_presentation_time (MetaKmsUpdate *update,
+   update->target_presentation_time_us = target_presentation_time_us;
+ }
+ 
++void
++meta_kms_update_clear_target_presentation_time (MetaKmsUpdate *update)
++{
++  update->target_presentation_time_us = 0;
++}
++
++/*
++ * The time the content of the update was produced at, e.g. when the frame
++ * clock dispatched the frame whose framebuffer the update assigns to the
++ * primary plane, or 0 if unknown.
++ */
++int64_t
++meta_kms_update_get_content_time (MetaKmsUpdate *update)
++{
++  return update->content_time_us;
++}
++
++void
++meta_kms_update_set_content_time (MetaKmsUpdate *update,
++                                  int64_t        content_time_us)
++{
++  update->content_time_us = content_time_us;
++}
++
+ void
+ meta_kms_update_set_sync_fd (MetaKmsUpdate *update,
+                              int            sync_fd)
+diff --git a/src/backends/native/meta-kms-update.h b/src/backends/native/meta-kms-update.h
+index 2ac666f..b577359 100644
+--- a/src/backends/native/meta-kms-update.h
++++ b/src/backends/native/meta-kms-update.h
+@@ -172,6 +172,11 @@ int64_t meta_kms_update_get_target_presentation_time (MetaKmsUpdate *update);
+ void meta_kms_update_set_target_presentation_time (MetaKmsUpdate *update,
+                                                    int64_t        target_presentation_time_us);
+ 
++int64_t meta_kms_update_get_content_time (MetaKmsUpdate *update);
++
++void meta_kms_update_set_content_time (MetaKmsUpdate *update,
++                                       int64_t        content_time_us);
++
+ void meta_kms_plane_assignment_set_fb_damage (MetaKmsPlaneAssignment *plane_assignment,
+                                               const MtkRegion        *region);
+ 
+diff --git a/src/backends/native/meta-onscreen-native.c b/src/backends/native/meta-onscreen-native.c
+index 55bc0e5..1d7b344 100644
+--- a/src/backends/native/meta-onscreen-native.c
++++ b/src/backends/native/meta-onscreen-native.c
+@@ -2238,6 +2238,13 @@ maybe_post_next_frame (CoglOnscreen *onscreen)
+                                                     frame->expected_presentation_time_us);
+     }
+ 
++  /* With variable refresh rate, the frame clock dispatches when a client
++   * commits, so the dispatch time follows the client's pace before the
++   * render time of the frame is added to it.
++   */
++  if (is_direct_scanout || is_swap_buffers)
++    meta_kms_update_set_content_time (kms_update, frame->dispatch_time_us);
++
+   meta_kms_device_post_update (kms_device, kms_update,
+                                META_KMS_UPDATE_FLAG_NONE);
+ 
+-- 
+2.54.0 (Apple Git-157)
+

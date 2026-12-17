@@ -1,0 +1,1770 @@
+Description: present Dolby Vision DISPLAY_PQ pictures and witness them for RDD
+ The parent side of the HDR slice (ROG HDR docs/FIREFOX_DOLBY_VISION.md,
+ sections 5.5, 6.1-6.3).
+ .
+ Display target (widget/gtk). WaylandColorTarget follows each window's
+ preferred image description through wp_color_management_surface_feedback_v1
+ (get_preferred_parametric, preferred_changed, get_information): target_primaries,
+ target_luminance and the luminances' reference white. The monitor list,
+ content metadata and the description's own primaries are never used.
+ Without parametric BT.2020/PQ colour management with set_luminances, or for
+ an ICC or incomplete description, the window has no valid target. Each
+ change takes a new process-wide uint32 generation, compared for equality
+ only (0 is "none" and is skipped on wrap). The root surface of each window's
+ NativeLayerRootWayland attaches its target on map and detaches it on unmap;
+ protocol objects live on the main thread.
+ .
+ Present. nsWaylandDisplay creates one explicit description, BT.2020, PQ,
+ luminances 0/10000/203 cd/m2, no mastering block.
+ WaylandSurface::SetDisplayMappedDescriptionLocked() describes each external
+ layer buffer from its display-mapped tag in the commit that attaches it, on
+ the existing colour surface: that description for DisplayPQ, none (sRGB)
+ for StandardSdrSrgb, the surface's own description (or none) for an untagged
+ buffer after a tagged one; surfaces that never carry a tagged buffer are
+ unchanged. SetColorProperties() returns early for a tagged first surface and
+ is otherwise untouched; gfx.color_management.hdr is not consulted.
+ DMABUFTextureHostOGL registers a DisplayPQ picture (ABGR2101010) as an
+ opaque RGBA8 external image and always pushes it as a compositor surface with
+ external compositing. A DisplayPQ picture never gets a texture or a CPU
+ mapping: RenderDMABUFTextureHost::Lock() with a GL context and MapPlane()
+ refuse it (WebRender binds texture 0 for the invalid image and draws nothing
+ of the picture), and DMABUFTextureHostOGL::GetAsSurface() returns nothing.
+ .
+ Witness. DolbyVisionWitness, on the render thread, takes its inputs from the
+ actual presentation: NativeLayerWaylandExternal::AttachExternalImage() of a
+ tagged surface (with the window's target and whether the PQ description is
+ ready), a layer that stops presenting the stream, an in-scene refusal, and
+ window target changes. A stream is DISPLAY_PQ only if every current
+ presenter is a PQ-capable native layer (the explicit PQ description is
+ ready and the parent has ABGR2101010 modifiers for RDD's output) of a
+ window with a valid target, and all targets are equal by value (the first
+ presenter's generation is sent); anything else, or an in-scene refusal, is
+ the SDR destination. A refusal holds until the stream's presenter set
+ changes. A destination counts as RDD's only after its send succeeded; a
+ stream nothing presents is forgotten once RDD has its SDR destination. The
+ witness is sent on change, from the main thread, as the new PRDD message
+ DolbyVisionWitness(streamId, destination, generation, target), and RDD's
+ DolbyVisionTargets table (keyed by the mapper's stream id, mutex-guarded)
+ records it; witnesses for unknown streams are ignored.
+Author: ROG HDR contributors <rog-hdr@invalid>
+Forwarded: not-needed
+--- a/dom/media/ipc/PRDD.ipdl
++++ b/dom/media/ipc/PRDD.ipdl
+@@ -68,6 +68,14 @@ parent:
+                         bool createHardwareDevice,
+                         ContentDeviceData contentDeviceData);
+ 
++  // The parent's render witness for one Dolby Vision stream (the streamId of
++  // its display-mapped surfaces): destination 1 DISPLAY_PQ, with target
++  // {Rx Ry Gx Gy Bx By Wx Wy, min, max, reference} cd/m2 and the target's
++  // generation, or 2 STANDARD_SDR_SRGB with no target and generation 0.
++  // Sent only when it changes.
++  async DolbyVisionWitness(uint64_t streamId, uint8_t destination,
++                           uint32_t generation, double[] target);
++
+ #if defined(XP_WIN)
+   async GetUntrustedModulesData() returns (UntrustedModulesData? data);
+ 
+--- a/dom/media/ipc/RDDParent.cpp
++++ b/dom/media/ipc/RDDParent.cpp
+@@ -36,6 +36,10 @@
+ 
+ #include "ChildProfilerController.h"
+ 
++#ifdef MOZ_WIDGET_GTK
++#  include "mozilla/DolbyVisionTargets.h"
++#endif
++
+ #if defined(XP_MACOSX) && defined(MOZ_SANDBOX)
+ #  include "RDDProcessHost.h"
+ #  include "mozilla/Sandbox.h"
+@@ -195,6 +199,27 @@ mozilla::ipc::IPCResult RDDParent::RecvInitProfiler(
+   return IPC_OK();
+ }
+ 
++mozilla::ipc::IPCResult RDDParent::RecvDolbyVisionWitness(
++    const uint64_t& aStreamId, const uint8_t& aDestination,
++    const uint32_t& aGeneration, nsTArray<double>&& aTarget) {
++#ifdef MOZ_WIDGET_GTK
++  // Anything but a complete DISPLAY_PQ witness is the SDR destination.
++  DolbyVisionStreamTarget target;
++  if (aDestination == 1 && aGeneration && aTarget.Length() == 11) {
++    target.mDisplayPQ = true;
++    target.mGeneration = aGeneration;
++    for (size_t i = 0; i < 8; i++) {
++      target.mPrimaries[i] = aTarget[i];
++    }
++    target.mMinNits = aTarget[8];
++    target.mMaxNits = aTarget[9];
++    target.mReferenceNits = aTarget[10];
++  }
++  DolbyVisionTargets::Set(aStreamId, target);
++#endif
++  return IPC_OK();
++}
++
+ mozilla::ipc::IPCResult RDDParent::RecvNewContentRemoteMediaManager(
+     Endpoint<PRemoteMediaManagerParent>&& aEndpoint,
+     const ContentParentId& aParentId) {
+--- a/dom/media/ipc/RDDParent.h
++++ b/dom/media/ipc/RDDParent.h
+@@ -55,6 +55,9 @@ class RDDParent final : public PRDDParent {
+ #endif  // defined(XP_WIN)
+   mozilla::ipc::IPCResult RecvPreferenceUpdate(const Pref& pref);
+   mozilla::ipc::IPCResult RecvUpdateVar(const nsTArray<GfxVarUpdate>& var);
++  mozilla::ipc::IPCResult RecvDolbyVisionWitness(
++      const uint64_t& aStreamId, const uint8_t& aDestination,
++      const uint32_t& aGeneration, nsTArray<double>&& aTarget);
+ 
+ #if defined(MOZ_SANDBOX) && defined(MOZ_DEBUG) && defined(ENABLE_TESTS)
+   mozilla::ipc::IPCResult RecvInitSandboxTesting(
+--- /dev/null
++++ b/dom/media/platforms/ffmpeg/DolbyVisionTargets.cpp
+@@ -0,0 +1,75 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "DolbyVisionTargets.h"
++
++#include <map>
++
++#include "mozilla/StaticMutex.h"
++
++namespace mozilla {
++
++bool DolbyVisionStreamTarget::operator==(
++    const DolbyVisionStreamTarget& aOther) const {
++  if (mDisplayPQ != aOther.mDisplayPQ || mGeneration != aOther.mGeneration) {
++    return false;
++  }
++  if (!mDisplayPQ) {
++    return true;
++  }
++  for (size_t i = 0; i < 8; i++) {
++    if (mPrimaries[i] != aOther.mPrimaries[i]) {
++      return false;
++    }
++  }
++  return mMinNits == aOther.mMinNits && mMaxNits == aOther.mMaxNits &&
++         mReferenceNits == aOther.mReferenceNits;
++}
++
++namespace {
++
++StaticMutex sDolbyVisionTargetsMutex MOZ_UNANNOTATED;
++
++std::map<uint64_t, DolbyVisionStreamTarget>& DolbyVisionTargetTable() {
++  static std::map<uint64_t, DolbyVisionStreamTarget> sTable;
++  return sTable;
++}
++
++}  // namespace
++
++/* static */
++void DolbyVisionTargets::Register(uint64_t aStreamId) {
++  StaticMutexAutoLock lock(sDolbyVisionTargetsMutex);
++  DolbyVisionTargetTable().try_emplace(aStreamId);
++}
++
++/* static */
++void DolbyVisionTargets::Unregister(uint64_t aStreamId) {
++  StaticMutexAutoLock lock(sDolbyVisionTargetsMutex);
++  DolbyVisionTargetTable().erase(aStreamId);
++}
++
++/* static */
++bool DolbyVisionTargets::Set(uint64_t aStreamId,
++                             const DolbyVisionStreamTarget& aTarget) {
++  StaticMutexAutoLock lock(sDolbyVisionTargetsMutex);
++  auto entry = DolbyVisionTargetTable().find(aStreamId);
++  if (entry == DolbyVisionTargetTable().end() || entry->second == aTarget) {
++    return false;
++  }
++  entry->second = aTarget;
++  return true;
++}
++
++/* static */
++DolbyVisionStreamTarget DolbyVisionTargets::Get(uint64_t aStreamId) {
++  StaticMutexAutoLock lock(sDolbyVisionTargetsMutex);
++  auto entry = DolbyVisionTargetTable().find(aStreamId);
++  return entry == DolbyVisionTargetTable().end() ? DolbyVisionStreamTarget()
++                                                  : entry->second;
++}
++
++}  // namespace mozilla
+--- /dev/null
++++ b/dom/media/platforms/ffmpeg/DolbyVisionTargets.h
+@@ -0,0 +1,51 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef DOM_MEDIA_PLATFORMS_FFMPEG_DOLBYVISIONTARGETS_H_
++#define DOM_MEDIA_PLATFORMS_FFMPEG_DOLBYVISIONTARGETS_H_
++
++#include <stdint.h>
++
++namespace mozilla {
++
++// The destination the parent's render witness gives one Dolby Vision stream
++// (ROG HDR docs/FIREFOX_DOLBY_VISION.md, sections 6.2 and 6.3): DISPLAY_PQ
++// with the window's physical target and its generation, or the standard SDR
++// destination.
++struct DolbyVisionStreamTarget {
++  bool mDisplayPQ = false;
++  // Equality only; 0 for the SDR destination.
++  uint32_t mGeneration = 0;
++  // Rx Ry Gx Gy Bx By Wx Wy.
++  double mPrimaries[8] = {};
++  double mMinNits = 0;
++  double mMaxNits = 0;
++  double mReferenceNits = 0;
++
++  bool operator==(const DolbyVisionStreamTarget& aOther) const;
++};
++
++// The RDD process's table of stream destinations, keyed by the mapper's
++// stream id. Written from the PRDD actor (the parent's witness), read by the
++// decoders' task queues and by re-mapping; thread-safe.
++//
++// A stream exists from its mapper's creation to the mapper's destruction:
++// the mapper outlives its decoder for as long as a picture it mapped is
++// alive, and such a picture can still be re-mapped. A witness for a stream
++// that does not exist is ignored. A stream without a witness maps to the SDR
++// destination (bootstrap).
++class DolbyVisionTargets final {
++ public:
++  static void Register(uint64_t aStreamId);
++  static void Unregister(uint64_t aStreamId);
++  // True when an existing stream's destination changed.
++  static bool Set(uint64_t aStreamId, const DolbyVisionStreamTarget& aTarget);
++  static DolbyVisionStreamTarget Get(uint64_t aStreamId);
++};
++
++}  // namespace mozilla
++
++#endif  // DOM_MEDIA_PLATFORMS_FFMPEG_DOLBYVISIONTARGETS_H_
+--- a/dom/media/platforms/ffmpeg/moz.build
++++ b/dom/media/platforms/ffmpeg/moz.build
+@@ -25,11 +25,18 @@ if CONFIG["MOZ_WIDGET_TOOLKIT"] == "gtk":
+     include("/ipc/chromium/chromium-config.mozbuild")
+     # DolbyVisionMapper emits DMABuf surfaces (widget/gtk), like the VA-API
+     # code here, and is built once for every FFmpeg version's decoder.
+-    UNIFIED_SOURCES += ["DolbyVisionMapper.cpp", "VALibWrapper.cpp"]
++    UNIFIED_SOURCES += [
++        "DolbyVisionMapper.cpp",
++        "DolbyVisionTargets.cpp",
++        "VALibWrapper.cpp",
++    ]
+     SOURCE_HEADERS += [
+         "DolbyVisionMapper.h",
+         "VALibWrapper.h",
+     ]
++    # The RDD process's Dolby Vision stream destinations, written from the
++    # PRDD actor (dom/media/ipc).
++    EXPORTS.mozilla += ["DolbyVisionTargets.h"]
+     if CONFIG["MOZ_ENABLE_VULKAN_VIDEO"]:
+         UNIFIED_SOURCES += ["VulkanDeviceHolder.cpp"]
+         SOURCE_HEADERS += [
+--- /dev/null
++++ b/gfx/layers/DolbyVisionWitness.cpp
+@@ -0,0 +1,295 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "DolbyVisionWitness.h"
++
++#include <cinttypes>
++#include <map>
++#include <utility>
++
++#include "mozilla/Atomics.h"
++#include "mozilla/Logging.h"
++#include "mozilla/RDDChild.h"
++#include "mozilla/RDDProcessManager.h"
++#include "mozilla/webrender/RenderThread.h"
++#include "mozilla/gfx/gfxVars.h"
++#include "mozilla/widget/DMABufFormats.h"
++#include "mozilla/widget/DMABufSurface.h"
++#include "mozilla/widget/nsWaylandDisplay.h"
++#include "mozilla/widget/WaylandColorTarget.h"
++#include "nsTArray.h"
++#include "nsThreadUtils.h"
++
++namespace mozilla::layers {
++
++static LazyLogModule sDolbyVisionWitnessLog("DolbyVisionWitness");
++#define WITNESS_LOG(...) \
++  MOZ_LOG(sDolbyVisionWitnessLog, LogLevel::Debug, (__VA_ARGS__))
++
++namespace {
++
++struct Presenter {
++  RefPtr<widget::WaylandColorTarget> mTarget;
++  bool mPQCapable = false;
++};
++
++// A destination as sent to RDD: the SDR destination, or DISPLAY_PQ with a
++// target and the generation it was sent with.
++struct Destination {
++  DMABufDisplayMappedKind mKind = DMABufDisplayMappedKind::StandardSdrSrgb;
++  widget::DisplayColorTarget mTarget;
++
++  // Targets compare by value: two windows on one panel have the same target
++  // under different generations, and a stream presented in both keeps the
++  // generation it was first sent with.
++  bool Same(const Destination& aOther) const {
++    return mKind == aOther.mKind &&
++           (mKind != DMABufDisplayMappedKind::DisplayPQ ||
++            mTarget.SameTarget(aOther.mTarget));
++  }
++};
++
++struct StreamWitness {
++  std::map<uint64_t, Presenter> mPresenters;
++  bool mRefusedInScene = false;
++  // What RDD has received; mConfirmed only after a send succeeded.
++  bool mConfirmed = false;
++  Destination mConfirmedDestination;
++  // A send is on its way through the main thread.
++  bool mInFlight = false;
++};
++
++// Render thread only.
++std::map<uint64_t, StreamWitness>& Streams() {
++  static std::map<uint64_t, StreamWitness> sStreams;
++  return sStreams;
++}
++
++template <typename F>
++void OnRenderThread(const char* aName, F&& aTask) {
++  if (wr::RenderThread::IsInRenderThread()) {
++    aTask();
++    return;
++  }
++  if (wr::RenderThread* renderThread = wr::RenderThread::Get()) {
++    renderThread->PostRunnable(
++        NS_NewRunnableFunction(aName, std::forward<F>(aTask)));
++  }
++}
++
++void Evaluate(uint64_t aStreamId);
++
++// A stream nothing presents is forgotten once RDD has its SDR destination
++// (or cannot be told anything).
++void MaybeForget(uint64_t aStreamId, bool aSendFailed) {
++  auto entry = Streams().find(aStreamId);
++  if (entry == Streams().end()) {
++    return;
++  }
++  const StreamWitness& stream = entry->second;
++  if (!stream.mPresenters.empty() || stream.mInFlight) {
++    return;
++  }
++  if (aSendFailed ||
++      (stream.mConfirmed && stream.mConfirmedDestination.mKind ==
++                                DMABufDisplayMappedKind::StandardSdrSrgb)) {
++    Streams().erase(entry);
++  }
++}
++
++// Render thread: the result of a send.
++void Sent(uint64_t aStreamId, const Destination& aDestination, bool aSent) {
++  auto entry = Streams().find(aStreamId);
++  if (entry == Streams().end()) {
++    return;
++  }
++  StreamWitness& stream = entry->second;
++  stream.mInFlight = false;
++  if (!aSent) {
++    // No RDD to tell (it crashed or is restarting): its next streams have
++    // new ids. The next presentation of this stream tries again.
++    MaybeForget(aStreamId, /* aSendFailed */ true);
++    return;
++  }
++  stream.mConfirmed = true;
++  stream.mConfirmedDestination = aDestination;
++  // Anything that changed while the send was on its way.
++  Evaluate(aStreamId);
++}
++
++// Sends the witness to RDD from the main thread, where the PRDD actor lives,
++// and reports the result back on the render thread.
++void SendWitness(uint64_t aStreamId, const Destination& aDestination) {
++  const bool pq = aDestination.mKind == DMABufDisplayMappedKind::DisplayPQ;
++  // Rx Ry Gx Gy Bx By Wx Wy, then min, max and reference luminance.
++  nsTArray<double> target;
++  if (pq) {
++    target.AppendElements(aDestination.mTarget.mPrimaries, 8);
++    target.AppendElement(aDestination.mTarget.mMinNits);
++    target.AppendElement(aDestination.mTarget.mMaxNits);
++    target.AppendElement(aDestination.mTarget.mReferenceNits);
++  }
++  const uint32_t generation = pq ? aDestination.mTarget.mGeneration : 0;
++  WITNESS_LOG("DolbyVisionWitness: stream %" PRIx64 " -> %s generation %u",
++              aStreamId, pq ? "DISPLAY_PQ" : "STANDARD_SDR_SRGB", generation);
++  NS_DispatchToMainThread(NS_NewRunnableFunction(
++      "DolbyVisionWitness::Send",
++      [aStreamId, aDestination, generation, target = std::move(target)]() {
++        RDDProcessManager* manager = RDDProcessManager::Get();
++        RDDChild* child = manager ? manager->GetRDDChild() : nullptr;
++        const bool sent =
++            child && child->CanSend() &&
++            child->SendDolbyVisionWitness(
++                aStreamId, static_cast<uint8_t>(aDestination.mKind),
++                generation, target);
++        OnRenderThread("DolbyVisionWitness::Sent",
++                       [aStreamId, aDestination, sent]() {
++                         Sent(aStreamId, aDestination, sent);
++                       });
++      }));
++}
++
++void Evaluate(uint64_t aStreamId) {
++  auto entry = Streams().find(aStreamId);
++  if (entry == Streams().end()) {
++    return;
++  }
++  StreamWitness& stream = entry->second;
++  Destination destination;
++  if (!stream.mRefusedInScene && !stream.mPresenters.empty()) {
++    bool pq = true;
++    bool first = true;
++    for (const auto& [id, presenter] : stream.mPresenters) {
++      if (!presenter.mPQCapable || !presenter.mTarget) {
++        pq = false;
++        break;
++      }
++      const widget::DisplayColorTarget current = presenter.mTarget->Get();
++      if (!current.mValid ||
++          (!first && !current.SameTarget(destination.mTarget))) {
++        pq = false;
++        break;
++      }
++      if (first) {
++        // The first presenter's target and generation.
++        destination.mTarget = current;
++        first = false;
++      }
++    }
++    if (pq) {
++      destination.mKind = DMABufDisplayMappedKind::DisplayPQ;
++    }
++  }
++  if (destination.mKind != DMABufDisplayMappedKind::DisplayPQ) {
++    destination.mTarget = widget::DisplayColorTarget();
++  }
++  if (stream.mInFlight) {
++    // Evaluated again when the send completes.
++    return;
++  }
++  if (stream.mConfirmed && stream.mConfirmedDestination.Same(destination)) {
++    MaybeForget(aStreamId, /* aSendFailed */ false);
++    return;
++  }
++  stream.mInFlight = true;
++  SendWitness(aStreamId, destination);
++}
++
++// Removes aPresenter from every stream but aKeep.
++void RemovePresenter(uint64_t aPresenter, uint64_t aKeep) {
++  AutoTArray<uint64_t, 4> changed;
++  for (auto& [id, stream] : Streams()) {
++    if (id != aKeep && stream.mPresenters.erase(aPresenter)) {
++      // The presenter set changed.
++      stream.mRefusedInScene = false;
++      changed.AppendElement(id);
++    }
++  }
++  for (uint64_t id : changed) {
++    Evaluate(id);
++  }
++}
++
++Atomic<uint64_t> sNextPresenterId(0);
++
++}  // namespace
++
++/* static */
++uint64_t DolbyVisionWitness::NewPresenterId() { return ++sNextPresenterId; }
++
++/* static */
++bool DolbyVisionWitness::CanPresentPQ() {
++  // The explicit PQ description, and an ABGR2101010 format with modifiers
++  // RDD can allocate the DISPLAY_PQ output with (the list it is offered).
++  if (!widget::WaylandDisplayGet()->GetDisplayMappedPQDescription()) {
++    return false;
++  }
++  // The list GlobalDMABufFormats publishes, which RDD's mapper reads.
++  for (uint64_t modifier : gfx::gfxVars::DMABufModifiersABGR2101010()) {
++    if (modifier != DRM_FORMAT_MOD_INVALID) {
++      return true;
++    }
++  }
++  return false;
++}
++
++/* static */
++void DolbyVisionWitness::NativePresent(uint64_t aPresenter, uint64_t aStreamId,
++                                       widget::WaylandColorTarget* aTarget,
++                                       bool aPQCapable) {
++  OnRenderThread(
++      "DolbyVisionWitness::NativePresent",
++      [aPresenter, aStreamId, target = RefPtr{aTarget}, aPQCapable]() {
++        // A layer presents one stream at a time.
++        RemovePresenter(aPresenter, aStreamId);
++        StreamWitness& stream = Streams()[aStreamId];
++        auto [it, inserted] = stream.mPresenters.try_emplace(aPresenter);
++        it->second.mTarget = target;
++        it->second.mPQCapable = aPQCapable;
++        if (inserted) {
++          stream.mRefusedInScene = false;
++        }
++        Evaluate(aStreamId);
++      });
++}
++
++/* static */
++void DolbyVisionWitness::PresenterGone(uint64_t aPresenter) {
++  OnRenderThread("DolbyVisionWitness::PresenterGone", [aPresenter]() {
++    if (!Streams().empty()) {
++      RemovePresenter(aPresenter, /* aKeep */ 0);
++    }
++  });
++}
++
++/* static */
++void DolbyVisionWitness::InSceneRefused(uint64_t aStreamId) {
++  // Demotion. During playback the pictures RDD already mapped to DISPLAY_PQ
++  // are refused (drawn black) until SDR pictures replace them: about the
++  // video queue depth (media.video-queue.default-size, 10 frames) plus the
++  // pictures in flight from RDD. A still picture is mapped again on content's
++  // request (RemapDolbyVision).
++  OnRenderThread("DolbyVisionWitness::InSceneRefused", [aStreamId]() {
++    StreamWitness& stream = Streams()[aStreamId];
++    stream.mRefusedInScene = true;
++    Evaluate(aStreamId);
++  });
++}
++
++/* static */
++void DolbyVisionWitness::TargetsChanged() {
++  OnRenderThread("DolbyVisionWitness::TargetsChanged", []() {
++    AutoTArray<uint64_t, 4> ids;
++    for (const auto& [id, stream] : Streams()) {
++      ids.AppendElement(id);
++    }
++    for (uint64_t id : ids) {
++      Evaluate(id);
++    }
++  });
++}
++
++}  // namespace mozilla::layers
+--- /dev/null
++++ b/gfx/layers/DolbyVisionWitness.h
+@@ -0,0 +1,65 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef MOZILLA_LAYERS_DOLBYVISIONWITNESS_H
++#define MOZILLA_LAYERS_DOLBYVISIONWITNESS_H
++
++#include <stdint.h>
++
++namespace mozilla::widget {
++class WaylandColorTarget;
++}
++
++namespace mozilla::layers {
++
++// The parent's render witness for Dolby Vision streams (ROG HDR
++// docs/FIREFOX_DOLBY_VISION.md, section 6.2): it decides, per stream (the
++// streamId of a display-mapped surface's tag), the destination the RDD
++// mapper uses, and sends it to RDD as {streamId, destination, target,
++// generation} whenever it changes.
++//
++// The table lives on the WebRender render thread, which presents every
++// window; calls from other threads are dispatched there. Its inputs are the
++// actual presentations:
++// - a native Wayland layer attaching a tagged surface (NativePresent), with
++//   that window's display target and whether the layer can present PQ;
++// - a layer no longer presenting a stream (PresenterGone);
++// - an in-scene draw of a DISPLAY_PQ surface, which is refused
++//   (InSceneRefused): such a surface never gets a texture or a CPU mapping;
++// - a window's target change (TargetsChanged).
++//
++// A stream's destination is DISPLAY_PQ, with the target, only if every
++// current presenter is a PQ-capable native layer of a window with a valid
++// target and all those targets are equal by value (the first presenter's
++// generation is sent). Anything else
++// (no presenter, an SDR-only layer, disagreeing targets, an in-scene
++// refusal) is STANDARD_SDR_SRGB. An in-scene refusal stays until the
++// stream's presenter set changes, so a video drawn in-scene in one container
++// and natively in another cannot flip between destinations. A destination
++// counts as RDD's only once its send succeeded; a stream nothing presents is
++// forgotten once RDD has its SDR destination.
++class DolbyVisionWitness final {
++ public:
++  // aPresenter identifies one native layer for the lifetime of the process.
++  static void NativePresent(uint64_t aPresenter, uint64_t aStreamId,
++                            widget::WaylandColorTarget* aTarget,
++                            bool aPQCapable);
++  static void PresenterGone(uint64_t aPresenter);
++  static void InSceneRefused(uint64_t aStreamId);
++  static void TargetsChanged();
++
++  // A new presenter identifier; any thread.
++  static uint64_t NewPresenterId();
++
++  // Whether this process can present a DISPLAY_PQ picture on a native layer:
++  // the explicit PQ description is ready and the parent has ABGR2101010
++  // modifiers to offer RDD for the DISPLAY_PQ output. Any thread.
++  static bool CanPresentPQ();
++};
++
++}  // namespace mozilla::layers
++
++#endif  // MOZILLA_LAYERS_DOLBYVISIONWITNESS_H
+--- a/gfx/layers/NativeLayerWayland.cpp
++++ b/gfx/layers/NativeLayerWayland.cpp
+@@ -34,11 +34,13 @@
+ #include "mozilla/gfx/DataSurfaceHelpers.h"
+ #include "mozilla/gfx/Logging.h"
+ #include "mozilla/gfx/gfxVars.h"
++#include "mozilla/layers/DolbyVisionWitness.h"
+ #include "mozilla/layers/SurfacePoolWayland.h"
+ #include "mozilla/webrender/RenderDMABUFTextureHost.h"
+ #include "mozilla/webrender/RenderThread.h"
+ #include "mozilla/webrender/RenderWaylandTextureHost.h"
+ #include "mozilla/widget/SHMBufSurface.h"
++#include "mozilla/widget/WaylandColorTarget.h"
+ #include "mozilla/widget/WaylandSurface.h"
+ #include "mozilla/widget/nsWaylandDisplay.h"
+ #include "nsGtkUtils.h"
+@@ -181,6 +183,9 @@ void NativeLayerRootWayland::Init() {
+ 
+   WaylandSurfaceLock lock(mRootSurface);
+ 
++  // The window's display target for display-mapped Dolby Vision pictures.
++  mRootSurface->EnableColorTargetLocked(lock, mColorTarget);
++
+   // Repaint layers if we're mapped.
+   mRootSurface->SetMapCallbackLocked(
+       lock,
+@@ -298,6 +303,7 @@ void NativeLayerRootWayland::Shutdown() {
+     mRootSurface->ClearUnmapCallbackLocked(lock);
+     mRootSurface->ClearGdkCommitCallbackLocked(lock);
+     mRootSurface->DisableDMABufFormatsLocked(lock);
++    mRootSurface->DisableColorTargetLocked(lock);
+   }
+ 
+   mRootSurface = nullptr;
+@@ -307,7 +313,9 @@ void NativeLayerRootWayland::Shutdown() {
+ 
+ NativeLayerRootWayland::NativeLayerRootWayland(
+     RefPtr<WaylandSurface> aWaylandSurface)
+-    : mRootSurface(aWaylandSurface) {
++    : mRootSurface(aWaylandSurface),
++      mColorTarget(new widget::WaylandColorTarget(
++          [] { DolbyVisionWitness::TargetsChanged(); })) {
+ #ifdef MOZ_LOGGING
+   mLoggingWidget = mRootSurface->GetLoggingWidget();
+   mRootSurface->SetLoggingWidget(this);
+@@ -1027,7 +1035,9 @@ void NativeLayerWayland::RenderLayer(double aScale) {
+   mState.mMutatedFrontBuffer = false;
+   mState.mMutatedVisibility = false;
+ 
+-  if (mState.mIsVisible) {
++  // Every stock commit attaches a buffer (returns true); only a DISPLAY_PQ
++  // picture that cannot be described is not attached.
++  if (mState.mIsVisible && mState.mIsRendered) {
+     MOZ_DIAGNOSTIC_ASSERT(mSurface->HasBufferAttached());
+   }
+ 
+@@ -1095,6 +1105,17 @@ void NativeLayerWayland::SetColorProperties(
+     return;
+   }
+ 
++  // A picture a Dolby Vision mapper produced is described per buffer from
++  // its tag (WaylandSurface::SetDisplayMappedDescriptionLocked), never from
++  // the derivation below.
++  if (DMABufSurface* dmabuf = surface->GetAsDMABufSurface();
++      dmabuf &&
++      dmabuf->GetDisplayMappedKind() != DMABufDisplayMappedKind::None) {
++    LOG("NativeLayerWayland::SetColorProperties() - display-mapped picture, "
++        "described per buffer");
++    return;
++  }
++
+   LOG("NativeLayerWayland::SetColorProperties()");
+ 
+   mSurface->SetColorRepresentationLocked(
+@@ -1525,7 +1546,8 @@ RefPtr<BufferSurface> NativeLayerWaylandExternal::GetSurface() {
+ 
+ NativeLayerWaylandExternal::NativeLayerWaylandExternal(
+     NativeLayerRootWayland* aRootLayer, bool aIsOpaque)
+-    : NativeLayerWayland(aRootLayer, IntSize(), aIsOpaque) {}
++    : NativeLayerWayland(aRootLayer, IntSize(), aIsOpaque),
++      mWitnessId(DolbyVisionWitness::NewPresenterId()) {}
+ 
+ void NativeLayerWaylandExternal::AttachExternalImage(
+     RenderTextureHost* aExternalImage) {
+@@ -1539,6 +1561,33 @@ void NativeLayerWaylandExternal::AttachExternalImage(
+     return;
+   }
+ 
++  // A picture a Dolby Vision mapper produced: this attach is the render
++  // witness for its stream (DolbyVisionWitness), and the picture is
++  // described from its tag when it is committed.
++  DMABufSurface* dmabuf = surface->GetAsDMABufSurface();
++  const DMABufDisplayMappedKind kind =
++      dmabuf ? dmabuf->GetDisplayMappedKind() : DMABufDisplayMappedKind::None;
++  if (kind != DMABufDisplayMappedKind::None) {
++    const bool pqDescribable =
++        !!WaylandDisplayGet()->GetDisplayMappedPQDescription();
++    // PQ-capable: describable here, and RDD can allocate the PQ output.
++    const bool pqCapable =
++        pqDescribable && DolbyVisionWitness::CanPresentPQ();
++    if (kind == DMABufDisplayMappedKind::DisplayPQ && !pqDescribable) {
++      // It cannot be described truthfully here: keep presenting the previous
++      // picture and demote the stream.
++      LOG("NativeLayerWaylandExternal::AttachExternalImage() PQ picture "
++          "without a PQ description, kept the previous one");
++      DolbyVisionWitness::InSceneRefused(dmabuf->GetStreamId());
++      return;
++    }
++    DolbyVisionWitness::NativePresent(mWitnessId, dmabuf->GetStreamId(),
++                                      mRootLayer->GetColorTarget(),
++                                      pqCapable);
++  } else if (mFrontBufferKind != DMABufDisplayMappedKind::None) {
++    DolbyVisionWitness::PresenterGone(mWitnessId);
++  }
++
+   if (mSize != surface->GetSize(0)) {
+     mSize = surface->GetSize(0);
+     mDisplayRect = IntRect(IntPoint{}, mSize);
+@@ -1595,6 +1644,7 @@ void NativeLayerWaylandExternal::AttachExternalImage(
+   mFrontBuffer = surface->CanRecycle()
+                      ? mRootLayer->BorrowExternalBuffer(surface)
+                      : widget::WaylandBuffer::Create(surface);
++  mFrontBufferKind = kind;
+ }
+ 
+ void NativeLayerWaylandExternal::DiscardBackbuffersLocked(
+@@ -1606,6 +1656,10 @@ void NativeLayerWaylandExternal::DiscardBackbuffersLocked(
+   mFrontBuffer = nullptr;
+   mTextureHost = nullptr;
+   mLastSurface = 0;
++  if (mFrontBufferKind != DMABufDisplayMappedKind::None) {
++    DolbyVisionWitness::PresenterGone(mWitnessId);
++  }
++  mFrontBufferKind = DMABufDisplayMappedKind::None;
+ }
+ 
+ RefPtr<DrawTarget> NativeLayerWaylandExternal::NextSurfaceAsDrawTarget(
+@@ -1632,6 +1686,18 @@ bool NativeLayerWaylandExternal::IsFrontBufferChanged() {
+ bool NativeLayerWaylandExternal::CommitFrontBufferToScreenLocked(
+     const WaylandSurfaceLock& aProofOfLock) {
+   LOG("NativeLayerWaylandExternal::CommitFrontBufferToScreenLocked()");
++  // The description follows the buffer's display-mapped tag in this commit;
++  // an untagged buffer on a surface that never had a tagged one changes
++  // nothing. A DISPLAY_PQ buffer that cannot be described is not attached.
++  if (!mSurface->SetDisplayMappedDescriptionLocked(aProofOfLock,
++                                                   mFrontBufferKind)) {
++    LOG("NativeLayerWaylandExternal::CommitFrontBufferToScreenLocked() PQ "
++        "picture cannot be described, not attached");
++    if (auto* surface = mFrontBuffer->GetDMABufSurface()) {
++      DolbyVisionWitness::InSceneRefused(surface->GetStreamId());
++    }
++    return false;
++  }
+   mSurface->InvalidateLocked(aProofOfLock);
+   if (auto* surface = mFrontBuffer->GetDMABufSurface()) {
+     surface->FenceWait(mRootLayer->gl());
+@@ -1642,6 +1708,9 @@ bool NativeLayerWaylandExternal::CommitFrontBufferToScreenLocked(
+ 
+ NativeLayerWaylandExternal::~NativeLayerWaylandExternal() {
+   LOG("NativeLayerWaylandExternal::~NativeLayerWaylandExternal()");
++  if (mFrontBufferKind != DMABufDisplayMappedKind::None) {
++    DolbyVisionWitness::PresenterGone(mWitnessId);
++  }
+ }
+ 
+ /* static */ UniquePtr<NativeLayerRootSnapshotterWayland>
+--- a/gfx/layers/NativeLayerWayland.h
++++ b/gfx/layers/NativeLayerWayland.h
+@@ -10,6 +10,7 @@
+ #include "mozilla/layers/NativeLayer.h"
+ #include "mozilla/layers/SurfacePoolWayland.h"
+ #include "mozilla/widget/DMABufFormats.h"
++#include "mozilla/widget/DMABufSurface.h"
+ #include "nsRegion.h"
+ #include "nsTArray.h"
+ 
+@@ -21,6 +22,7 @@ class RenderDMABUFTextureHost;
+ 
+ namespace mozilla::widget {
+ class WaylandSurfaceLock;
++class WaylandColorTarget;
+ }  // namespace mozilla::widget
+ 
+ namespace mozilla::layers {
+@@ -119,6 +121,10 @@ class NativeLayerRootWayland final : public NativeLayerRoot {
+ 
+   NativeLayerWaylandRender* GetLayerForSnapshot();
+ 
++  // This window's display target, from the compositor's preferred image
++  // description of the root surface. Any thread.
++  widget::WaylandColorTarget* GetColorTarget() const { return mColorTarget; }
++
+   void SetGLContext(gl::GLContext* aGL) { mGL = aGL; }
+   gl::GLContext* gl() { return mGL; }
+ 
+@@ -151,6 +157,9 @@ class NativeLayerRootWayland final : public NativeLayerRoot {
+   // read/write.
+   RefPtr<widget::WaylandSurface> mRootSurface;
+ 
++  // Follows mRootSurface's preferred image description while it is mapped.
++  const RefPtr<widget::WaylandColorTarget> mColorTarget;
++
+   // Copy of DRM format we use to create DMABuf surfaces
+   Atomic<widget::DRMFormat*> mDRMFormat{nullptr};
+ 
+@@ -416,6 +425,12 @@ class NativeLayerWaylandExternal final : public NativeLayerWayland {
+ 
+   uintptr_t mLastSurface = 0;
+   RefPtr<wr::RenderTextureHost> mTextureHost;
++
++  // This layer as a presenter in the Dolby Vision render witness.
++  const uint64_t mWitnessId;
++  // The display-mapped tag of mFrontBuffer's surface; the subsurface is
++  // described from it in the commit that attaches the buffer.
++  DMABufDisplayMappedKind mFrontBufferKind = DMABufDisplayMappedKind::None;
+ };
+ 
+ class NativeLayerRootSnapshotterWayland final
+--- a/gfx/layers/moz.build
++++ b/gfx/layers/moz.build
+@@ -258,10 +258,12 @@ if CONFIG["MOZ_WIDGET_TOOLKIT"] == "gtk":
+ 
+ if CONFIG["MOZ_WAYLAND"]:
+     EXPORTS.mozilla.layers += [
++        "DolbyVisionWitness.h",
+         "NativeLayerWayland.h",
+         "SurfacePoolWayland.h",
+     ]
+     UNIFIED_SOURCES += [
++        "DolbyVisionWitness.cpp",
+         "NativeLayerWayland.cpp",
+         "SurfacePoolWayland.cpp",
+     ]
+--- a/gfx/layers/opengl/DMABUFTextureHostOGL.cpp
++++ b/gfx/layers/opengl/DMABUFTextureHostOGL.cpp
+@@ -39,6 +39,11 @@ already_AddRefed<gfx::DataSourceSurface> DMABUFTextureHostOGL::GetAsSurface(
+   if (!mSurface) {
+     return nullptr;
+   }
++  // A DISPLAY_PQ picture holds PQ code values; it is never read back as an
++  // sRGB image (its readback is the readback rule's, not this one's).
++  if (mSurface->GetDisplayMappedKind() == DMABufDisplayMappedKind::DisplayPQ) {
++    return nullptr;
++  }
+   // DMABufSurface reads back through a blit, so it cannot reuse aSurface.
+   return mSurface->GetAsSourceSurface();
+ }
+@@ -130,6 +135,26 @@ void DMABUFTextureHostOGL::PushResourceUpdates(
+                            /* aNormalizedUvs */ false);
+       break;
+     }
++    case gfx::SurfaceFormat::R10G10B10A2_UINT32: {
++      // Only a DISPLAY_PQ picture of a Dolby Vision mapper: it is presented
++      // on a native layer and never sampled (RenderDMABUFTextureHost refuses
++      // it a texture), so the descriptor's RGBA8 is never used to read it.
++      // WebRender has no 10-bit RGBA format.
++      if (mSurface->GetDisplayMappedKind() !=
++          DMABufDisplayMappedKind::DisplayPQ) {
++        MOZ_ASSERT_UNREACHABLE("unexpected to be called");
++        return;
++      }
++      if (aImageKeys.length() != 1) {
++        MOZ_ASSERT_UNREACHABLE("unexpected key length");
++        return;
++      }
++      wr::ImageDescriptor descriptor(GetSize(), wr::ImageFormat::RGBA8,
++                                     wr::OpacityType::Opaque);
++      (aResources.*method)(aImageKeys[0], descriptor, aExtID, imageType, 0,
++                           /* aNormalizedUvs */ false);
++      break;
++    }
+     case gfx::SurfaceFormat::NV12: {
+       if (aImageKeys.length() != 2 || mSurface->GetTextureCount() != 2) {
+         MOZ_ASSERT_UNREACHABLE("unexpected key length or plane count");
+@@ -218,6 +243,27 @@ void DMABUFTextureHostOGL::PushDisplayItems(
+                          preferCompositorSurface, supportsDirectComposition);
+       break;
+     }
++    case gfx::SurfaceFormat::R10G10B10A2_UINT32: {
++      // Only a DISPLAY_PQ picture of a Dolby Vision mapper, which WebRender
++      // cannot draw: it always asks for a compositor surface with external
++      // compositing (a native layer). Drawn in-scene anyway, it shows nothing
++      // (RenderDMABUFTextureHost refuses it a texture), never PQ as sRGB.
++      if (mSurface->GetDisplayMappedKind() !=
++          DMABufDisplayMappedKind::DisplayPQ) {
++        MOZ_ASSERT_UNREACHABLE("unexpected to be called");
++        return;
++      }
++      if (aImageKeys.length() != 1) {
++        MOZ_ASSERT_UNREACHABLE("unexpected key length");
++        return;
++      }
++      aBuilder.PushImage(aBounds, aClip, true, false, aFilter, aImageKeys[0],
++                         /* aPremultipliedAlpha */ true,
++                         wr::ColorF{1.0f, 1.0f, 1.0f, 1.0f},
++                         /* aPreferCompositorSurface */ true,
++                         /* aSupportsExternalCompositing */ true);
++      break;
++    }
+     case gfx::SurfaceFormat::NV12: {
+       if (aImageKeys.length() != 2 || mSurface->GetTextureCount() != 2) {
+         MOZ_ASSERT_UNREACHABLE("unexpected key length or plane count");
+--- a/gfx/webrender_bindings/RenderDMABUFTextureHost.cpp
++++ b/gfx/webrender_bindings/RenderDMABUFTextureHost.cpp
+@@ -7,9 +7,22 @@
+ #include "GLContextEGL.h"
+ #include "ScopedGLHelpers.h"
+ #include "mozilla/gfx/Logging.h"
++#ifdef MOZ_WAYLAND
++#  include "mozilla/layers/DolbyVisionWitness.h"
++#endif
+ 
+ namespace mozilla::wr {
+ 
++bool RenderDMABUFTextureHost::RefusesDisplayPQ() const {
++  if (mSurface->GetDisplayMappedKind() != DMABufDisplayMappedKind::DisplayPQ) {
++    return false;
++  }
++#ifdef MOZ_WAYLAND
++  layers::DolbyVisionWitness::InSceneRefused(mSurface->GetStreamId());
++#endif
++  return true;
++}
++
+ RenderDMABUFTextureHost::RenderDMABUFTextureHost(DMABufSurface* aSurface)
+     : mSurface(aSurface) {
+   MOZ_COUNT_CTOR_INHERITED(RenderDMABUFTextureHost, RenderTextureHost);
+@@ -33,6 +46,14 @@ wr::WrExternalImage RenderDMABUFTextureHost::Lock(uint8_t aChannelIndex,
+                                           static_cast<float>(size.height));
+   }
+ 
++  // A DISPLAY_PQ picture of a Dolby Vision mapper never gets a texture: it
++  // holds PQ code values that would be drawn as sRGB. WebRender binds no
++  // texture (handle 0) for an invalid external image, so nothing of the
++  // picture is drawn, and the stream is demoted to the SDR destination.
++  if (RefusesDisplayPQ()) {
++    return InvalidToWrExternalImage();
++  }
++
+   if (mGL.get() != aGL) {
+     if (mGL) {
+       // This should not happen. EGLImage is created only in
+@@ -95,6 +116,11 @@ bool RenderDMABUFTextureHost::MapPlane(RenderCompositor* aCompositor,
+     // DMABufSurfaceYUV is not supported.
+     return false;
+   }
++  // Software WebRender: a DISPLAY_PQ picture is never mapped to the CPU
++  // either (see Lock()).
++  if (RefusesDisplayPQ()) {
++    return false;
++  }
+ 
+   const RefPtr<gfx::SourceSurface> surface = mSurface->GetAsSourceSurface();
+   if (!surface) {
+--- a/gfx/webrender_bindings/RenderDMABUFTextureHost.h
++++ b/gfx/webrender_bindings/RenderDMABUFTextureHost.h
+@@ -49,6 +49,9 @@ class RenderDMABUFTextureHost final : public RenderTextureHostSWGL {
+  private:
+   virtual ~RenderDMABUFTextureHost();
+   void DeleteTextureHandle();
++  // True, reporting the in-scene refusal to the Dolby Vision render witness,
++  // for a DISPLAY_PQ picture, which never gets a texture or a CPU mapping.
++  bool RefusesDisplayPQ() const;
+ 
+   RefPtr<DMABufSurface> mSurface;
+   RefPtr<gl::GLContext> mGL;
+--- /dev/null
++++ b/widget/gtk/WaylandColorTarget.cpp
+@@ -0,0 +1,334 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "WaylandColorTarget.h"
++
++#include <unistd.h>
++
++#include "WaylandSurface.h"
++#include "WaylandSurfaceLock.h"
++#include "mozilla/Atomics.h"
++#include "mozilla/Logging.h"
++#include "nsThreadUtils.h"
++#include "nsWaylandDisplay.h"
++
++extern mozilla::LazyLogModule gWidgetWaylandLog;
++#define LOGCT(...) \
++  MOZ_LOG(gWidgetWaylandLog, mozilla::LogLevel::Debug, (__VA_ARGS__))
++
++namespace mozilla::widget {
++
++static Atomic<uint32_t> sDisplayColorTargetGeneration(0);
++
++// The next process-wide generation; 0 means "no target" and is skipped.
++static uint32_t NextDisplayColorTargetGeneration() {
++  uint32_t generation = ++sDisplayColorTargetGeneration;
++  if (!generation) {
++    generation = ++sDisplayColorTargetGeneration;
++  }
++  return generation;
++}
++
++bool DisplayColorTarget::SameTarget(const DisplayColorTarget& aOther) const {
++  if (mValid != aOther.mValid) {
++    return false;
++  }
++  if (!mValid) {
++    return true;
++  }
++  for (size_t i = 0; i < 8; i++) {
++    if (mPrimaries[i] != aOther.mPrimaries[i]) {
++      return false;
++    }
++  }
++  return mMinNits == aOther.mMinNits && mMaxNits == aOther.mMaxNits &&
++         mReferenceNits == aOther.mReferenceNits;
++}
++
++// Protocol listeners; aData is the WaylandColorTarget, which destroys every
++// object it listens to before it goes away.
++static void color_target_feedback_preferred_changed(
++    void* aData, wp_color_management_surface_feedback_v1* aFeedback,
++    uint32_t aIdentity) {
++  static_cast<WaylandColorTarget*>(aData)->PreferredChanged();
++}
++
++static const struct wp_color_management_surface_feedback_v1_listener
++    color_target_feedback_listener = {color_target_feedback_preferred_changed};
++
++static void color_target_description_failed(
++    void* aData, wp_image_description_v1* aDescription, uint32_t aCause,
++    const char* aMsg) {
++  LOGCT("WaylandColorTarget: preferred description failed: %u %s", aCause,
++        aMsg ? aMsg : "");
++  static_cast<WaylandColorTarget*>(aData)->DescriptionFailed();
++}
++
++static void color_target_description_ready(
++    void* aData, wp_image_description_v1* aDescription, uint32_t aIdentity) {
++  static_cast<WaylandColorTarget*>(aData)->DescriptionReady();
++}
++
++static const struct wp_image_description_v1_listener
++    color_target_description_listener = {color_target_description_failed,
++                                         color_target_description_ready};
++
++static void color_target_info_done(void* aData,
++                                   wp_image_description_info_v1* aInfo) {
++  static_cast<WaylandColorTarget*>(aData)->InfoDone();
++}
++
++static void color_target_info_icc_file(void* aData,
++                                       wp_image_description_info_v1* aInfo,
++                                       int32_t aIcc, uint32_t aIccSize) {
++  // The fd is ours; an ICC description is never a target.
++  close(aIcc);
++  static_cast<WaylandColorTarget*>(aData)->InfoIcc();
++}
++
++// The description's own (signal) primaries and transfer function are not
++// the target and are not used.
++static void color_target_info_primaries(void* aData,
++                                        wp_image_description_info_v1* aInfo,
++                                        int32_t r_x, int32_t r_y, int32_t g_x,
++                                        int32_t g_y, int32_t b_x, int32_t b_y,
++                                        int32_t w_x, int32_t w_y) {}
++static void color_target_info_primaries_named(
++    void* aData, wp_image_description_info_v1* aInfo, uint32_t aPrimaries) {}
++static void color_target_info_tf_power(void* aData,
++                                       wp_image_description_info_v1* aInfo,
++                                       uint32_t aExp) {}
++static void color_target_info_tf_named(void* aData,
++                                       wp_image_description_info_v1* aInfo,
++                                       uint32_t aTf) {}
++
++static void color_target_info_luminances(void* aData,
++                                         wp_image_description_info_v1* aInfo,
++                                         uint32_t aMin, uint32_t aMax,
++                                         uint32_t aReference) {
++  static_cast<WaylandColorTarget*>(aData)->InfoLuminances(aMin, aMax,
++                                                          aReference);
++}
++
++static void color_target_info_target_primaries(
++    void* aData, wp_image_description_info_v1* aInfo, int32_t r_x,
++    int32_t r_y, int32_t g_x, int32_t g_y, int32_t b_x, int32_t b_y,
++    int32_t w_x, int32_t w_y) {
++  const int32_t primaries[8] = {r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y};
++  static_cast<WaylandColorTarget*>(aData)->InfoTargetPrimaries(primaries);
++}
++
++static void color_target_info_target_luminance(
++    void* aData, wp_image_description_info_v1* aInfo, uint32_t aMin,
++    uint32_t aMax) {
++  static_cast<WaylandColorTarget*>(aData)->InfoTargetLuminance(aMin, aMax);
++}
++
++static void color_target_info_target_max_cll(
++    void* aData, wp_image_description_info_v1* aInfo, uint32_t aMaxCll) {}
++static void color_target_info_target_max_fall(
++    void* aData, wp_image_description_info_v1* aInfo, uint32_t aMaxFall) {}
++
++static const struct wp_image_description_info_v1_listener
++    color_target_info_listener = {
++        color_target_info_done,
++        color_target_info_icc_file,
++        color_target_info_primaries,
++        color_target_info_primaries_named,
++        color_target_info_tf_power,
++        color_target_info_tf_named,
++        color_target_info_luminances,
++        color_target_info_target_primaries,
++        color_target_info_target_luminance,
++        color_target_info_target_max_cll,
++        color_target_info_target_max_fall,
++};
++
++WaylandColorTarget::WaylandColorTarget(std::function<void()>&& aOnChange)
++    : mOnChange(std::move(aOnChange)) {}
++
++WaylandColorTarget::~WaylandColorTarget() {
++  // Detach() ran on the main thread before the last reference went away.
++  MOZ_DIAGNOSTIC_ASSERT(!mFeedback && !mDescription && !mInfo);
++}
++
++DisplayColorTarget WaylandColorTarget::Get() const {
++  MutexAutoLock lock(mMutex);
++  return mTarget;
++}
++
++void WaylandColorTarget::Attach(WaylandSurface* aSurface) {
++  const uint32_t request = ++mRequest;
++  if (!NS_IsMainThread()) {
++    NS_DispatchToMainThread(NS_NewRunnableFunction(
++        "WaylandColorTarget::Attach",
++        [self = RefPtr{this}, surface = RefPtr{aSurface}, request]() {
++          if (request != self->mRequest) {
++            return;
++          }
++          WaylandSurfaceLock lock(surface);
++          self->AttachOnMainThread(
++              surface->IsMapped() ? surface->GetWlSurface() : nullptr,
++              request);
++        }));
++    return;
++  }
++  // The caller holds aSurface's lock.
++  AttachOnMainThread(aSurface ? aSurface->GetWlSurface() : nullptr, request);
++}
++
++void WaylandColorTarget::Detach() {
++  const uint32_t request = ++mRequest;
++  if (!NS_IsMainThread()) {
++    NS_DispatchToMainThread(NS_NewRunnableFunction(
++        "WaylandColorTarget::Detach", [self = RefPtr{this}, request]() {
++          // A later Attach() replaces what this would detach.
++          if (request == self->mRequest) {
++            self->DetachOnMainThread();
++          }
++        }));
++    return;
++  }
++  DetachOnMainThread();
++}
++
++void WaylandColorTarget::AttachOnMainThread(wl_surface* aSurface,
++                                            uint32_t aRequest) {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (aRequest != mRequest) {
++    // Detached, or attached again, since.
++    return;
++  }
++  DetachOnMainThread();
++  nsWaylandDisplay* display = WaylandDisplayGet();
++  wp_color_manager_v1* colorManager =
++      display ? display->GetColorManager() : nullptr;
++  wl_surface* surface = aSurface;
++  if (!colorManager || !surface || !display->IsHDREnabled() ||
++      !display->IsSetLuminancesSupported()) {
++    LOGCT("WaylandColorTarget::Attach(): no parametric BT.2020/PQ colour "
++          "management; no target");
++    return;
++  }
++  mFeedback = wp_color_manager_v1_get_surface_feedback(colorManager, surface);
++  wp_color_management_surface_feedback_v1_add_listener(
++      mFeedback, &color_target_feedback_listener, this);
++  RequestPreferred();
++}
++
++void WaylandColorTarget::DetachOnMainThread() {
++  MOZ_ASSERT(NS_IsMainThread());
++  ClearDescription();
++  if (mFeedback) {
++    wp_color_management_surface_feedback_v1_destroy(mFeedback);
++    mFeedback = nullptr;
++  }
++  Publish(DisplayColorTarget());
++}
++
++void WaylandColorTarget::ClearDescription() {
++  if (mInfo) {
++    wp_image_description_info_v1_destroy(mInfo);
++    mInfo = nullptr;
++  }
++  if (mDescription) {
++    wp_image_description_v1_destroy(mDescription);
++    mDescription = nullptr;
++  }
++}
++
++void WaylandColorTarget::RequestPreferred() {
++  MOZ_ASSERT(NS_IsMainThread());
++  ClearDescription();
++  if (!mFeedback) {
++    return;
++  }
++  // Parametric only: an ICC preferred description fails here and leaves the
++  // window without a target.
++  mDescription =
++      wp_color_management_surface_feedback_v1_get_preferred_parametric(
++          mFeedback);
++  wp_image_description_v1_add_listener(
++      mDescription, &color_target_description_listener, this);
++}
++
++void WaylandColorTarget::PreferredChanged() {
++  LOGCT("WaylandColorTarget::PreferredChanged()");
++  RequestPreferred();
++}
++
++void WaylandColorTarget::DescriptionFailed() {
++  ClearDescription();
++  Publish(DisplayColorTarget());
++}
++
++void WaylandColorTarget::DescriptionReady() {
++  if (!mDescription || mInfo) {
++    return;
++  }
++  mPending = Pending();
++  mInfo = wp_image_description_v1_get_information(mDescription);
++  wp_image_description_info_v1_add_listener(mInfo, &color_target_info_listener,
++                                            this);
++}
++
++void WaylandColorTarget::InfoTargetPrimaries(const int32_t aPrimaries[8]) {
++  // The protocol carries chromaticity coordinates multiplied by 1000000.
++  for (size_t i = 0; i < 8; i++) {
++    mPending.mTarget.mPrimaries[i] = aPrimaries[i] / 1000000.0;
++  }
++  mPending.mHasTargetPrimaries = true;
++}
++
++void WaylandColorTarget::InfoLuminances(uint32_t aMin, uint32_t aMax,
++                                        uint32_t aReference) {
++  mPending.mTarget.mReferenceNits = aReference;
++  mPending.mHasLuminances = true;
++}
++
++void WaylandColorTarget::InfoTargetLuminance(uint32_t aMin, uint32_t aMax) {
++  // The minimum is carried multiplied by 10000, the maximum in cd/m2.
++  mPending.mTarget.mMinNits = aMin / 10000.0;
++  mPending.mTarget.mMaxNits = aMax;
++  mPending.mHasTargetLuminance = true;
++}
++
++void WaylandColorTarget::InfoDone() {
++  // done is a destructor event: the compositor has destroyed the object.
++  if (mInfo) {
++    wp_image_description_info_v1_destroy(mInfo);
++    mInfo = nullptr;
++  }
++  if (mDescription) {
++    wp_image_description_v1_destroy(mDescription);
++    mDescription = nullptr;
++  }
++  DisplayColorTarget target = mPending.mTarget;
++  target.mValid = !mPending.mIcc && mPending.mHasTargetPrimaries &&
++                  mPending.mHasTargetLuminance && mPending.mHasLuminances;
++  LOGCT(
++      "WaylandColorTarget::InfoDone() valid %d target %f-%f cd/m2 reference "
++      "%f cd/m2",
++      target.mValid, target.mMinNits, target.mMaxNits, target.mReferenceNits);
++  Publish(target);
++}
++
++void WaylandColorTarget::Publish(const DisplayColorTarget& aTarget) {
++  {
++    MutexAutoLock lock(mMutex);
++    if (mTarget.SameTarget(aTarget)) {
++      return;
++    }
++    mTarget = aTarget;
++    mTarget.mGeneration =
++        aTarget.mValid ? NextDisplayColorTargetGeneration() : 0;
++  }
++  if (mOnChange) {
++    mOnChange();
++  }
++}
++
++}  // namespace mozilla::widget
+--- /dev/null
++++ b/widget/gtk/WaylandColorTarget.h
+@@ -0,0 +1,117 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef MOZ_WAYLAND_COLOR_TARGET_H_
++#define MOZ_WAYLAND_COLOR_TARGET_H_
++
++#include <functional>
++
++#include "mozilla/Atomics.h"
++#include "mozilla/Mutex.h"
++#include "mozilla/RefPtr.h"
++#include "nsISupportsImpl.h"
++
++struct wl_surface;
++struct wp_color_management_surface_feedback_v1;
++struct wp_image_description_v1;
++struct wp_image_description_info_v1;
++
++namespace mozilla::widget {
++
++class WaylandSurface;
++
++// The physical display target of one window, as the compositor describes it
++// in the window's preferred image description: target_primaries and
++// target_luminance are the panel the window is shown on, luminances'
++// reference the reference white the compositor maps to it.
++//
++// mGeneration names one target. It changes, process-wide, whenever any
++// window's target changes or becomes invalid; it is compared for equality
++// only, so its wrap-around after 2^32 - 1 changes is harmless (0 is skipped:
++// it means "no target").
++struct DisplayColorTarget {
++  bool mValid = false;
++  uint32_t mGeneration = 0;
++  // Rx Ry Gx Gy Bx By Wx Wy (CIE 1931 xy).
++  double mPrimaries[8] = {};
++  double mMinNits = 0;
++  double mMaxNits = 0;
++  double mReferenceNits = 0;
++
++  bool SameTarget(const DisplayColorTarget& aOther) const;
++};
++
++// Follows one window's preferred image description through
++// wp_color_management_surface_feedback_v1 (get_preferred_parametric and
++// preferred_changed). It never uses the monitor list, content metadata or
++// nominal primaries. Without a colour manager, parametric descriptions, the
++// BT.2020 primaries, the PQ transfer function and set_luminances, or with
++// an ICC preferred description or one without target primaries, target
++// luminance and luminances, the window has no valid target.
++//
++// Attach() and Detach() run on the main thread, where the protocol objects
++// are created, receive their events and are destroyed. Get() is safe on any
++// thread. aOnChange runs on the main thread after each change.
++class WaylandColorTarget final {
++ public:
++  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(WaylandColorTarget)
++
++  explicit WaylandColorTarget(std::function<void()>&& aOnChange);
++
++  // Starts following aSurface's preferred description. Dispatches to the
++  // main thread when called elsewhere.
++  void Attach(WaylandSurface* aSurface);
++  // Stops following; the target becomes invalid. Dispatches to the main
++  // thread when called elsewhere.
++  void Detach();
++
++  DisplayColorTarget Get() const;
++
++  // wp_color_management_surface_feedback_v1 / wp_image_description_v1 /
++  // wp_image_description_info_v1 events.
++  void PreferredChanged();
++  void DescriptionReady();
++  void DescriptionFailed();
++  void InfoTargetPrimaries(const int32_t aPrimaries[8]);
++  void InfoIcc() { mPending.mIcc = true; }
++  void InfoLuminances(uint32_t aMin, uint32_t aMax, uint32_t aReference);
++  void InfoTargetLuminance(uint32_t aMin, uint32_t aMax);
++  void InfoDone();
++
++ private:
++  ~WaylandColorTarget();
++
++  void AttachOnMainThread(wl_surface* aSurface, uint32_t aRequest);
++  void DetachOnMainThread();
++  void RequestPreferred();
++  void ClearDescription();
++  void Publish(const DisplayColorTarget& aTarget);
++
++  const std::function<void()> mOnChange;
++
++  // Every Attach() and Detach() takes a new request number; a dispatched
++  // attach runs only if no later request was made.
++  Atomic<uint32_t> mRequest{0};
++
++  mutable Mutex mMutex{"WaylandColorTarget::mMutex"};
++  DisplayColorTarget mTarget MOZ_GUARDED_BY(mMutex);
++
++  // Main thread only.
++  wp_color_management_surface_feedback_v1* mFeedback = nullptr;
++  wp_image_description_v1* mDescription = nullptr;
++  wp_image_description_info_v1* mInfo = nullptr;
++  struct Pending {
++    bool mIcc = false;
++    bool mHasTargetPrimaries = false;
++    bool mHasTargetLuminance = false;
++    bool mHasLuminances = false;
++    DisplayColorTarget mTarget;
++  } mPending;
++};
++
++}  // namespace mozilla::widget
++
++#endif /* MOZ_WAYLAND_COLOR_TARGET_H_ */
+--- a/widget/gtk/WaylandSurface.cpp
++++ b/widget/gtk/WaylandSurface.cpp
+@@ -9,8 +9,10 @@
+ #include <wayland-egl.h>
+ 
+ #include "DMABufFormats.h"
++#include "DMABufSurface.h"
+ #include "ScreenHelperGTK.h"
+ #include "WaylandBuffer.h"
++#include "WaylandColorTarget.h"
+ #include "mozilla/StaticPrefs_widget.h"
+ #include "mozilla/ToString.h"
+ #include "mozilla/gfx/Logging.h"
+@@ -483,6 +485,10 @@ bool WaylandSurface::MapLocked(const WaylandSurfaceLock& aProofOfLock,
+     EnableDMABufFormatsLocked(aProofOfLock, mDMABufFormatRefreshCallback);
+   }
+ 
++  if (mColorTarget) {
++    mColorTarget->Attach(this);
++  }
++
+   return true;
+ }
+ 
+@@ -584,6 +590,11 @@ void WaylandSurface::UnmapLocked(WaylandSurfaceLock& aSurfaceLock) {
+   mColorSurface = nullptr;
+   mColorRepresentationSurface = nullptr;
+   mImageDescription = nullptr;
++  mDisplayMappedDescription =
++      static_cast<uint8_t>(DMABufDisplayMappedKind::None);
++  if (mColorTarget) {
++    mColorTarget->Detach();
++  }
+   mParentSurface = nullptr;
+   mFormats = nullptr;
+   mVisibleFrameCallback = nullptr;
+@@ -1501,9 +1512,14 @@ void WaylandSurface::ImageDescriptionReady(
+     uint32_t aIdentity) {
+   RefPtr waylandSurface = dont_AddRef(static_cast<WaylandSurface*>(aData));
+   WaylandSurfaceLock lock(waylandSurface);
+-  wp_color_management_surface_v1_set_image_description(
+-      waylandSurface->mColorSurface.get(),
+-      waylandSurface->mImageDescription.get(), 0);
++  // A display-mapped buffer's own description stays until an untagged
++  // buffer restores this one (SetDisplayMappedDescriptionLocked).
++  if (waylandSurface->mDisplayMappedDescription ==
++      static_cast<uint8_t>(DMABufDisplayMappedKind::None)) {
++    wp_color_management_surface_v1_set_image_description(
++        waylandSurface->mColorSurface.get(),
++        waylandSurface->mImageDescription.get(), 0);
++  }
+   waylandSurface->mHDRSet = true;
+   LOGS("[%p] WaylandSurface::ImageDescriptionReady()",
+        waylandSurface->mLoggingWidget);
+@@ -1568,6 +1584,75 @@ void WaylandSurface::SetColorManagementLocked(
+                                        &image_description_listener, this);
+ }
+ 
++bool WaylandSurface::SetDisplayMappedDescriptionLocked(
++    const WaylandSurfaceLock& aProofOfLock, DMABufDisplayMappedKind aKind) {
++  const auto applied =
++      static_cast<DMABufDisplayMappedKind>(mDisplayMappedDescription);
++  if (aKind == applied) {
++    return true;
++  }
++  switch (aKind) {
++    case DMABufDisplayMappedKind::DisplayPQ: {
++      nsWaylandDisplay* display = WaylandDisplayGet();
++      wp_image_description_v1* description =
++          display->GetDisplayMappedPQDescription();
++      wp_color_manager_v1* colorManager = display->GetColorManager();
++      if (!description || !colorManager || !mIsMapped) {
++        return false;
++      }
++      if (!mColorSurface) {
++        mColorSurface = WUniquePtr<wp_color_management_surface_v1>(
++            wp_color_manager_v1_get_surface(colorManager, mSurface.get()));
++      }
++      LOGWAYLAND(
++          "WaylandSurface::SetDisplayMappedDescriptionLocked() BT.2020/PQ");
++      wp_color_management_surface_v1_set_image_description(
++          mColorSurface.get(), description,
++          WP_COLOR_MANAGER_V1_RENDER_INTENT_PERCEPTUAL);
++      break;
++    }
++    case DMABufDisplayMappedKind::StandardSdrSrgb:
++      LOGWAYLAND("WaylandSurface::SetDisplayMappedDescriptionLocked() sRGB");
++      if (mColorSurface) {
++        wp_color_management_surface_v1_unset_image_description(
++            mColorSurface.get());
++      }
++      break;
++    case DMABufDisplayMappedKind::None:
++      LOGWAYLAND(
++          "WaylandSurface::SetDisplayMappedDescriptionLocked() surface's own");
++      if (mColorSurface) {
++        if (mHDRSet && mImageDescription) {
++          wp_color_management_surface_v1_set_image_description(
++              mColorSurface.get(), mImageDescription.get(),
++              WP_COLOR_MANAGER_V1_RENDER_INTENT_PERCEPTUAL);
++        } else {
++          wp_color_management_surface_v1_unset_image_description(
++              mColorSurface.get());
++        }
++      }
++      break;
++  }
++  mDisplayMappedDescription = static_cast<uint8_t>(aKind);
++  return true;
++}
++
++void WaylandSurface::EnableColorTargetLocked(
++    const WaylandSurfaceLock& aProofOfLock, WaylandColorTarget* aTarget) {
++  mColorTarget = aTarget;
++  if (mIsMapped && mColorTarget) {
++    mColorTarget->Attach(this);
++  }
++}
++
++void WaylandSurface::DisableColorTargetLocked(
++    const WaylandSurfaceLock& aProofOfLock) {
++  if (mColorTarget) {
++    mColorTarget->Detach();
++  }
++  mColorTarget = nullptr;
++}
++
+ void WaylandSurface::SetLuminances(
+     wp_image_description_creator_params_v1* aParams, float minLum, float maxLum,
+     float refLum) {
+--- a/widget/gtk/WaylandSurface.h
++++ b/widget/gtk/WaylandSurface.h
+@@ -21,10 +21,14 @@ struct wl_egl_window;
+ 
+ class MessageLoop;
+ 
++// Defined in DMABufSurface.h.
++enum class DMABufDisplayMappedKind : uint8_t;
++
+ namespace mozilla::widget {
+ 
+ class WaylandBuffer;
+ class BufferTransaction;
++class WaylandColorTarget;
+ 
+ // WaylandSurface is a wrapper for Wayland rendering target
+ // which is wl_surface / wl_subsurface.
+@@ -375,6 +379,27 @@ class WaylandSurface final {
+       wp_color_manager_v1* aColorManager,
+       wp_image_description_creator_params_v1* aParams);
+ 
++  // Describes the buffer about to be attached, in the same commit, from its
++  // display-mapped tag, on the surface's existing colour surface (created
++  // here when SetColorManagementLocked() made none):
++  // - DisplayPQ: nsWaylandDisplay's explicit BT.2020/PQ description. Returns
++  //   false, changing nothing, when that description is not ready.
++  // - StandardSdrSrgb: no description, which is sRGB; never a stale PQ one.
++  // - None (an untagged buffer): the description SetColorManagementLocked()
++  //   gave the surface, or none. Nothing happens on a surface that never had
++  //   a tagged buffer.
++  bool SetDisplayMappedDescriptionLocked(const WaylandSurfaceLock& aProofOfLock,
++                                         DMABufDisplayMappedKind aKind);
++
++  // Follow this surface's preferred image description with aTarget while it
++  // is mapped (the window's display target).
++  void EnableColorTargetLocked(const WaylandSurfaceLock& aProofOfLock,
++                               WaylandColorTarget* aTarget);
++  void DisableColorTargetLocked(const WaylandSurfaceLock& aProofOfLock);
++
++  // The wl_surface, for protocol objects that follow it (colour feedback).
++  wl_surface* GetWlSurface() const { return mSurface.get(); }
++
+  private:
+   ~WaylandSurface();
+ 
+@@ -568,6 +593,11 @@ class WaylandSurface final {
+   WUniquePtr<wp_color_management_surface_v1> mColorSurface;
+   WUniquePtr<wp_color_representation_surface_v1> mColorRepresentationSurface;
+   WUniquePtr<wp_image_description_v1> mImageDescription;
++  // The display-mapped description applied to the colour surface (a
++  // DMABufDisplayMappedKind value); 0 (None) while the surface carries its
++  // own (SetColorManagementLocked) or no description.
++  uint8_t mDisplayMappedDescription = 0;
++  RefPtr<WaylandColorTarget> mColorTarget;
+ 
+   static void SetLuminances(wp_image_description_creator_params_v1* aParams,
+                             float minLum, float maxLum, float refLum);
+--- a/widget/gtk/moz.build
++++ b/widget/gtk/moz.build
+@@ -126,6 +126,7 @@ if CONFIG["MOZ_WAYLAND"]:
+         "RetrievalContextGtk.cpp",
+         "RetrievalContextWayland.cpp",
+         "WaylandBuffer.cpp",
++        "WaylandColorTarget.cpp",
+         "WaylandSurface.cpp",
+         "WindowSurfaceCairo.cpp",
+         "WindowSurfaceWaylandMultiBuffer.cpp",
+@@ -149,6 +150,7 @@ if CONFIG["MOZ_WAYLAND"]:
+         "MozContainerWayland.h",
+         "nsWaylandDisplay.h",
+         "WaylandBuffer.h",
++        "WaylandColorTarget.h",
+         "WaylandSurface.h",
+         "WUniquePtr.h",
+     ]
+--- a/widget/gtk/nsWaylandDisplay.cpp
++++ b/widget/gtk/nsWaylandDisplay.cpp
+@@ -628,7 +628,50 @@ static void supported_primaries_named(void* data,
+ }
+ 
+ static void supported_done(void* data,
+-                           struct wp_color_manager_v1* wp_color_manager_v1) {}
++                           struct wp_color_manager_v1* wp_color_manager_v1) {
++  auto* display = static_cast<nsWaylandDisplay*>(data);
++  display->CreateDisplayMappedPQDescription();
++}
++
++static void display_mapped_pq_failed(void* aData,
++                                     wp_image_description_v1* aDescription,
++                                     uint32_t aCause, const char* aMsg) {
++  LOG("nsWaylandDisplay: display-mapped PQ description failed: %u %s", aCause,
++      aMsg ? aMsg : "");
++  static_cast<nsWaylandDisplay*>(aData)->SetDisplayMappedPQReady(false);
++}
++
++static void display_mapped_pq_ready(void* aData,
++                                    wp_image_description_v1* aDescription,
++                                    uint32_t aIdentity) {
++  LOG("nsWaylandDisplay: display-mapped PQ description ready");
++  static_cast<nsWaylandDisplay*>(aData)->SetDisplayMappedPQReady(true);
++}
++
++static const struct wp_image_description_v1_listener
++    display_mapped_pq_listener = {display_mapped_pq_failed,
++                                  display_mapped_pq_ready};
++
++void nsWaylandDisplay::CreateDisplayMappedPQDescription() {
++  if (mDisplayMappedPQDescription || !mColorManager || !IsHDREnabled() ||
++      !IsSetLuminancesSupported()) {
++    return;
++  }
++  // How GTK describes the project's native PQ plane: BT.2020, PQ, luminances
++  // min 0, max 10000, reference 203 cd/m2 (min is in units of 0.0001 cd/m2),
++  // and no mastering block.
++  auto* params = wp_color_manager_v1_create_parametric_creator(mColorManager);
++  wp_image_description_creator_params_v1_set_primaries_named(
++      params, WP_COLOR_MANAGER_V1_PRIMARIES_BT2020);
++  wp_image_description_creator_params_v1_set_tf_named(
++      params, WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ);
++  wp_image_description_creator_params_v1_set_luminances(params, 0, 10000, 203);
++  // create() consumes the params object.
++  mDisplayMappedPQDescription =
++      wp_image_description_creator_params_v1_create(params);
++  wp_image_description_v1_add_listener(mDisplayMappedPQDescription,
++                                       &display_mapped_pq_listener, this);
++}
+ 
+ static const struct wp_color_manager_v1_listener color_manager_listener = {
+     supported_intent,          supported_feature, supported_tf_named,
+@@ -972,6 +1015,8 @@ static const struct wl_registry_listener registry_listener = {
+ 
+ nsWaylandDisplay::~nsWaylandDisplay() {
+   g_list_free_full(mAsyncRoundtrips, (GDestroyNotify)wl_callback_destroy);
++  mDisplayMappedPQReady = false;
++  MozClearPointer(mDisplayMappedPQDescription, wp_image_description_v1_destroy);
+   MozClearPointer(mColorManager, wp_color_manager_v1_destroy);
+   MozClearPointer(mColorRepresentationManager,
+                   wp_color_representation_manager_v1_destroy);
+--- a/widget/gtk/nsWaylandDisplay.h
++++ b/widget/gtk/nsWaylandDisplay.h
+@@ -14,6 +14,7 @@
+ // clang-format on
+ 
+ #include "DMABufDevice.h"
++#include "mozilla/Atomics.h"
+ #include "mozilla/widget/color-management-v1-client-protocol.h"
+ #include "mozilla/widget/color-representation-v1-client-protocol.h"
+ #include "mozilla/widget/fractional-scale-v1-client-protocol.h"
+@@ -154,6 +155,19 @@ class nsWaylandDisplay {
+                                          uint32_t aRange);
+   bool IsHDREnabled() const;
+   uint32_t GetColorRange(uint32_t aCoefficients, bool aFullRange);
++
++  // The explicit image description of a picture a Dolby Vision mapper
++  // mapped to its DISPLAY_PQ destination: BT.2020 primaries, the PQ transfer
++  // function, luminances min 0, max 10000 and reference 203 cd/m2, no
++  // mastering block. It is created once the colour manager has reported
++  // parametric BT.2020/PQ support with set_luminances, and is null until the
++  // compositor has made it ready (or when it cannot). Any thread.
++  wp_image_description_v1* GetDisplayMappedPQDescription() const {
++    return mDisplayMappedPQReady ? mDisplayMappedPQDescription : nullptr;
++  }
++  // Main thread, from the colour manager's done event.
++  void CreateDisplayMappedPQDescription();
++  void SetDisplayMappedPQReady(bool aReady) { mDisplayMappedPQReady = aReady; }
+   RefPtr<DMABufFormats> GetDMABufFormats() const { return mFormats; }
+   bool HasDMABufFeedback() const { return mDmabufIsFeedback; }
+   void EnsureDMABufFormats();
+@@ -238,6 +252,8 @@ class nsWaylandDisplay {
+   xx_fractional_scale_manager_v2* mFractionalScaleManagerV2 = nullptr;
+   wp_color_manager_v1* mColorManager = nullptr;
+   wp_color_representation_manager_v1* mColorRepresentationManager = nullptr;
++  wp_image_description_v1* mDisplayMappedPQDescription = nullptr;
++  Atomic<bool> mDisplayMappedPQReady{false};
+   xx_pip_shell_v1* mPipShell = nullptr;
+   xdg_wm_base* mWmBase = nullptr;
+   xdg_session_manager_v1* mSessionManager = nullptr;

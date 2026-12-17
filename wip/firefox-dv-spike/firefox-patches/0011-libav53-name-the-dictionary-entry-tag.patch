@@ -1,0 +1,16 @@
+Description: name the legacy libav53 dictionary entry tag
+ The wrapper forward-declares AVDictionaryEntry across decoder generations.
+ Use the same struct tag as the other vendored headers so libav53 can include
+ the declaration in either order. The fields and C function type stay intact.
+
+--- a/dom/media/platforms/ffmpeg/libav53/include/libavutil/dict.h
++++ b/dom/media/platforms/ffmpeg/libav53/include/libavutil/dict.h
+@@ -68,7 +68,7 @@
+ #define AV_DICT_APPEND         32   /**< If the entry already exists, append to it.  Note that no
+                                       delimiter is added, the strings are simply concatenated. */
+ 
+-typedef struct {
++typedef struct AVDictionaryEntry {
+     char *key;
+     char *value;
+ } AVDictionaryEntry;

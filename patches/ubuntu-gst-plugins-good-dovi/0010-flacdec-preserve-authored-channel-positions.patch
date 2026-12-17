@@ -1,0 +1,898 @@
+From e8edea528a5972c7c8d47c9578f6fe1c9abc52b2 Mon Sep 17 00:00:00 2001
+From: ROG HDR contributors <rog-hdr@invalid>
+Date: Fri, 4 Dec 2026 01:56:16 +0000
+Subject: [PATCH] flacdec: preserve authored channel positions
+
+Honor valid WAVEFORMATEXTENSIBLE_CHANNEL_MASK comments before negotiating decoded PCM. Retain the native default for absent or inconsistent masks. Cover labeled side channels and fallback with the same synthetic audio frames.
+---
+ debian/changelog                              |   6 +
+ .../rog-flac-authored-channel-mask.patch      | 425 ++++++++++++++++++
+ debian/patches/series                         |   1 +
+ ext/flac/gstflacdec.c                         | 137 ++++--
+ ext/flac/gstflacdec.h                         |   2 +
+ tests/check/pipelines/flacdec.c               | 168 +++++++
+ 6 files changed, 713 insertions(+), 26 deletions(-)
+ create mode 100644 debian/patches/rog-flac-authored-channel-mask.patch
+
+diff --git a/debian/changelog b/debian/changelog
+index 87590ed..a76ff40 100644
+--- a/debian/changelog
++++ b/debian/changelog
+@@ -1,3 +1,9 @@
++gst-plugins-good1.0 (1.28.7-1ubuntu0.1+rogdv5) stonking; urgency=medium
++
++  * Honor authored FLAC channel masks before negotiating decoded audio.
++
++ -- ROG HDR contributors <rog-hdr@invalid>  Thu, 03 Dec 2026 21:00:00 -0500
++
+ gst-plugins-good1.0 (1.28.7-1ubuntu0.1+rogdv4) stonking; urgency=medium
+ 
+   * Rebase the Dolby transport and precision series onto the current Ubuntu
+diff --git a/debian/patches/rog-flac-authored-channel-mask.patch b/debian/patches/rog-flac-authored-channel-mask.patch
+new file mode 100644
+index 0000000..6744467
+--- /dev/null
++++ b/debian/patches/rog-flac-authored-channel-mask.patch
+@@ -0,0 +1,425 @@
++diff --git a/ext/flac/gstflacdec.c b/ext/flac/gstflacdec.c
++index b206f03..3c2ef6b 100644
++--- a/ext/flac/gstflacdec.c
+++++ b/ext/flac/gstflacdec.c
++@@ -108,6 +108,8 @@ static void gst_flac_dec_error_cb (const FLAC__StreamDecoder *
++ 
++ static void gst_flac_dec_flush (GstAudioDecoder * audio_dec, gboolean hard);
++ static gboolean gst_flac_dec_set_format (GstAudioDecoder * dec, GstCaps * caps);
+++static void gst_flac_dec_set_audio_info (GstFlacDec * flacdec,
+++    GstAudioFormat format, guint rate, guint channels);
++ static gboolean gst_flac_dec_start (GstAudioDecoder * dec);
++ static gboolean gst_flac_dec_stop (GstAudioDecoder * dec);
++ static GstFlowReturn gst_flac_dec_handle_frame (GstAudioDecoder * audio_dec,
++@@ -201,6 +203,10 @@ gst_flac_dec_start (GstAudioDecoder * audio_dec)
++ 
++   /* no point calculating MD5 since it's never checked here */
++   FLAC__stream_decoder_set_md5_checking (dec->decoder, false);
+++  FLAC__stream_decoder_set_metadata_respond (dec->decoder,
+++      FLAC__METADATA_TYPE_VORBIS_COMMENT);
+++  dec->wave_channel_mask = G_MAXUINT32;
+++  dec->have_streaminfo = FALSE;
++ 
++   GST_DEBUG_OBJECT (dec, "initializing decoder");
++   s = FLAC__stream_decoder_init_stream (dec->decoder,
++@@ -278,6 +284,8 @@ gst_flac_dec_set_format (GstAudioDecoder * dec, GstCaps * caps)
++     gst_adapter_clear (flacdec->adapter);
++   }
++ 
+++  flacdec->wave_channel_mask = G_MAXUINT32;
+++  flacdec->have_streaminfo = FALSE;
++   FLAC__stream_decoder_reset (flacdec->decoder);
++   flacdec->got_headers = FALSE;
++ 
++@@ -308,6 +316,13 @@ gst_flac_dec_set_format (GstAudioDecoder * dec, GstCaps * caps)
++       gst_flac_dec_handle_decoder_error (flacdec, TRUE);
++     }
++   }
+++  if (flacdec->have_streaminfo) {
+++    gst_flac_dec_set_audio_info (flacdec,
+++        GST_AUDIO_INFO_FORMAT (&flacdec->info), flacdec->info.rate,
+++        flacdec->info.channels);
+++    gst_audio_decoder_set_output_format (dec, &flacdec->info);
+++    gst_audio_decoder_negotiate (dec);
+++  }
++   GST_INFO_OBJECT (dec, "headers and metadata are now processed");
++ 
++   return TRUE;
++@@ -461,13 +476,100 @@ gst_flac_dec_handle_decoder_error (GstFlacDec * dec, gboolean msg)
++   return ret;
++ }
++ 
+++static guint32
+++gst_flac_dec_wave_mask (const FLAC__StreamMetadata * metadata)
+++{
+++  const gchar *field = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK";
+++  const FLAC__StreamMetadata_VorbisComment_Entry *entry;
+++  gint index;
+++  guint offset;
+++  guint32 mask = 0;
+++  guint i;
+++
+++  index = FLAC__metadata_object_vorbiscomment_find_entry_from (metadata, 0, field);
+++  if (index < 0)
+++    return G_MAXUINT32;
+++
+++  entry = &metadata->data.vorbis_comment.comments[index];
+++  offset = strlen (field) + 1;
+++  if (entry->length <= offset + 2
+++      || g_ascii_strncasecmp ((const gchar *) entry->entry + offset, "0x", 2) != 0)
+++    return G_MAXUINT32;
+++
+++  for (i = offset + 2; i < entry->length; i++) {
+++    gint digit = g_ascii_xdigit_value (entry->entry[i]);
+++
+++    if (digit < 0 || mask > (0x3ffffu - digit) / 16)
+++      return G_MAXUINT32;
+++    mask = mask * 16 + digit;
+++  }
+++  return mask;
+++}
+++
+++static void
+++gst_flac_dec_set_audio_info (GstFlacDec * flacdec, GstAudioFormat format,
+++    guint rate, guint channels)
+++{
+++  /* The comment uses WAVE bit order, which differs from GStreamer order. */
+++  static const GstAudioChannelPosition wave_positions[] = {
+++    GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT,
+++    GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT,
+++    GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER,
+++    GST_AUDIO_CHANNEL_POSITION_LFE1,
+++    GST_AUDIO_CHANNEL_POSITION_REAR_LEFT,
+++    GST_AUDIO_CHANNEL_POSITION_REAR_RIGHT,
+++    GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT_OF_CENTER,
+++    GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT_OF_CENTER,
+++    GST_AUDIO_CHANNEL_POSITION_REAR_CENTER,
+++    GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT,
+++    GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT,
+++    GST_AUDIO_CHANNEL_POSITION_TOP_CENTER,
+++    GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT,
+++    GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_CENTER,
+++    GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_RIGHT,
+++    GST_AUDIO_CHANNEL_POSITION_TOP_REAR_LEFT,
+++    GST_AUDIO_CHANNEL_POSITION_TOP_REAR_CENTER,
+++    GST_AUDIO_CHANNEL_POSITION_TOP_REAR_RIGHT
+++  };
+++  GstAudioChannelPosition authored[8], canonical[8];
+++  guint index, count = 0;
+++
+++  if (flacdec->wave_channel_mask == 0) {
+++    for (index = 0; index < channels; index++)
+++      authored[index] = GST_AUDIO_CHANNEL_POSITION_NONE;
+++  } else {
+++    for (index = 0; index < G_N_ELEMENTS (wave_positions); index++) {
+++      if (flacdec->wave_channel_mask & (1u << index)) {
+++        if (count < channels)
+++          authored[count] = wave_positions[index];
+++        count++;
+++      }
+++    }
+++    /* Mixed positioned/unpositioned channels cannot be represented in raw
+++     * audio caps. Retain the decoder's default for a partial mask. */
+++    if (count != channels)
+++      memcpy (authored, channel_positions[channels - 1],
+++          channels * sizeof (*authored));
+++  }
+++  memcpy (canonical, authored, channels * sizeof (*canonical));
+++  gst_audio_channel_positions_to_valid_order (canonical, channels);
+++  /* The reorder helper does not write a map for mono or unpositioned audio. */
+++  for (index = 0; index < channels; index++)
+++    flacdec->channel_reorder_map[index] = index;
+++  if (authored[0] >= 0) {
+++    /* The decoder copies from planar input to canonical interleaved order. */
+++    gst_audio_get_channel_reorder_map (channels, canonical, authored,
+++        flacdec->channel_reorder_map);
+++  }
+++  gst_audio_info_set_format (&flacdec->info, format, rate, channels, canonical);
+++}
+++
++ static void
++ gst_flac_dec_metadata_cb (const FLAC__StreamDecoder * decoder,
++     const FLAC__StreamMetadata * metadata, void *client_data)
++ {
++   GstFlacDec *flacdec = GST_FLAC_DEC (client_data);
++   GstAudioDecoder *dec = GST_AUDIO_DECODER (client_data);
++-  GstAudioChannelPosition position[8];
++   guint64 curr_latency = 0, old_latency = gst_flac_dec_get_latency (flacdec);
++ 
++   GST_LOG_OBJECT (flacdec, "metadata type: %d", metadata->type);
++@@ -495,22 +597,10 @@ gst_flac_dec_metadata_cb (const FLAC__StreamDecoder * decoder,
++       }
++ 
++       channels = metadata->data.stream_info.channels;
++-      memcpy (position, channel_positions[channels - 1], sizeof (position));
++-      gst_audio_channel_positions_to_valid_order (position, channels);
++-      /* Note: we create the inverse reordering map here */
++-      gst_audio_get_channel_reorder_map (channels,
++-          position, channel_positions[channels - 1],
++-          flacdec->channel_reorder_map);
++-
++-      gst_audio_info_set_format (&flacdec->info,
+++      flacdec->have_streaminfo = TRUE;
+++      gst_flac_dec_set_audio_info (flacdec,
++           gst_audio_format_build_integer (TRUE, G_BYTE_ORDER, width, gdepth),
++-          metadata->data.stream_info.sample_rate,
++-          metadata->data.stream_info.channels, position);
++-
++-      gst_audio_decoder_set_output_format (GST_AUDIO_DECODER (flacdec),
++-          &flacdec->info);
++-
++-      gst_audio_decoder_negotiate (GST_AUDIO_DECODER (flacdec));
+++          metadata->data.stream_info.sample_rate, channels);
++ 
++       GST_DEBUG_OBJECT (flacdec, "blocksize: min=%u, max=%u",
++           flacdec->min_blocksize, flacdec->max_blocksize);
++@@ -522,6 +612,9 @@ gst_flac_dec_metadata_cb (const FLAC__StreamDecoder * decoder,
++       GST_DEBUG_OBJECT (flacdec, "total samples = %" G_GINT64_FORMAT, samples);
++       break;
++     }
+++    case FLAC__METADATA_TYPE_VORBIS_COMMENT:
+++      flacdec->wave_channel_mask = gst_flac_dec_wave_mask (metadata);
+++      break;
++     default:
++       break;
++   }
++@@ -599,7 +692,6 @@ gst_flac_dec_write (GstFlacDec * flacdec, const FLAC__Frame * frame,
++   guint j, i;
++   GstMapInfo map;
++   gboolean caps_changed;
++-  GstAudioChannelPosition chanpos[8];
++ 
++   GST_LOG_OBJECT (flacdec, "samples in frame header: %d", samples);
++ 
++@@ -656,16 +748,9 @@ gst_flac_dec_write (GstFlacDec * flacdec, const FLAC__Frame * frame,
++     GST_DEBUG_OBJECT (flacdec, "Negotiating %d Hz @ %d channels", sample_rate,
++         channels);
++ 
++-    memcpy (chanpos, channel_positions[channels - 1], sizeof (chanpos));
++-    gst_audio_channel_positions_to_valid_order (chanpos, channels);
++-    gst_audio_info_set_format (&flacdec->info,
+++    gst_flac_dec_set_audio_info (flacdec,
++         gst_audio_format_build_integer (TRUE, G_BYTE_ORDER, width, gdepth),
++-        sample_rate, channels, chanpos);
++-
++-    /* Note: we create the inverse reordering map here */
++-    gst_audio_get_channel_reorder_map (flacdec->info.channels,
++-        flacdec->info.position, channel_positions[flacdec->info.channels - 1],
++-        flacdec->channel_reorder_map);
+++        sample_rate, channels);
++ 
++     flacdec->depth = depth;
++ 
++diff --git a/ext/flac/gstflacdec.h b/ext/flac/gstflacdec.h
++index 584e7df..d78db5b 100644
++--- a/ext/flac/gstflacdec.h
+++++ b/ext/flac/gstflacdec.h
++@@ -40,6 +40,7 @@ struct _GstFlacDec {
++   FLAC__StreamDecoder         *decoder;
++   GstAdapter                  *adapter;
++ 
+++  gboolean       have_streaminfo;
++   gboolean       got_headers; /* have we received all the header buffers yet? */
++ 
++   GstFlowReturn  last_flow;   /* to marshal flow return from finis_frame to
++@@ -48,6 +49,7 @@ struct _GstFlacDec {
++   GstAudioInfo   info;
++   gint           channel_reorder_map[8];
++   gint           depth;
+++  guint32        wave_channel_mask;
++ 
++   /* from the stream info, needed for scanning */
++   guint16        min_blocksize;
++diff --git a/tests/check/pipelines/flacdec.c b/tests/check/pipelines/flacdec.c
++index 651d77f..e70fcdd 100644
++--- a/tests/check/pipelines/flacdec.c
+++++ b/tests/check/pipelines/flacdec.c
++@@ -20,6 +20,7 @@
++ #include <gst/check/gstcheck.h>
++ #include <gst/audio/audio.h>
++ #include <glib/gstdio.h>
+++#include <string.h>
++ 
++ static guint16
++ _get_first_sample (GstSample * sample)
++@@ -235,6 +236,169 @@ GST_START_TEST (test_decode_seek_partial)
++ 
++ GST_END_TEST;
++ 
+++/* 64 samples per channel of distinct constant S16 values at 48 kHz. */
+++static const guint8 channel_fixture[] = {
+++  0x66, 0x4c, 0x61, 0x43, 0x00, 0x00, 0x00, 0x22, 0x00, 0x40, 0x00, 0x40,
+++  0x00, 0x00, 0x00, 0x00, 0x03, 0x24, 0x0b, 0xb8, 0x0a, 0xf0, 0x00, 0x00,
+++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x84, 0x00, 0x00, 0x41, 0x09, 0x00,
+++  0x00, 0x00, 0x67, 0x73, 0x74, 0x2d, 0x63, 0x68, 0x65, 0x63, 0x6b, 0x01,
+++  0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45, 0x46,
+++  0x4f, 0x52, 0x4d, 0x41, 0x54, 0x45, 0x58, 0x54, 0x45, 0x4e, 0x53, 0x49,
+++  0x42, 0x4c, 0x45, 0x5f, 0x43, 0x48, 0x41, 0x4e, 0x4e, 0x45, 0x4c, 0x5f,
+++  0x4d, 0x41, 0x53, 0x4b, 0x3d, 0x30, 0x78, 0x30, 0x30, 0x30, 0x30, 0x30,
+++  0x36, 0x30, 0x46, 0xff, 0xf8, 0x6a, 0x58, 0x00, 0x3f, 0xbe, 0x01, 0x20,
+++  0x7d, 0x01, 0x10, 0x7d, 0x01, 0x21, 0x77, 0x01, 0x08, 0x7d, 0x01, 0x22,
+++  0x71, 0x01, 0x11, 0x77, 0x79, 0xde,
+++};
+++static const guint8 height_fixture[] = {
+++  0x66, 0x4c, 0x61, 0x43, 0x00, 0x00, 0x00, 0x22, 0x00, 0x40, 0x00, 0x40,
+++  0x00, 0x00, 0x00, 0x00, 0x01, 0x20, 0x0b, 0xb8, 0x02, 0xf0, 0x00, 0x00,
+++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x84, 0x00, 0x00, 0x41, 0x09, 0x00,
+++  0x00, 0x00, 0x67, 0x73, 0x74, 0x2d, 0x63, 0x68, 0x65, 0x63, 0x6b, 0x01,
+++  0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45, 0x46,
+++  0x4f, 0x52, 0x4d, 0x41, 0x54, 0x45, 0x58, 0x54, 0x45, 0x4e, 0x53, 0x49,
+++  0x42, 0x4c, 0x45, 0x5f, 0x43, 0x48, 0x41, 0x4e, 0x4e, 0x45, 0x4c, 0x5f,
+++  0x4d, 0x41, 0x53, 0x4b, 0x3d, 0x30, 0x78, 0x30, 0x30, 0x30, 0x30, 0x31,
+++  0x38, 0x30, 0x30, 0xff, 0xf8, 0x6a, 0x18, 0x00, 0x3f, 0x38, 0x01, 0x20,
+++  0x7d, 0x01, 0x10, 0x7d, 0x01, 0xc2,
+++};
+++static const guint8 mono_fixture[] = {
+++  0x66, 0x4c, 0x61, 0x43, 0x80, 0x00, 0x00, 0x22, 0x00, 0x40, 0x00, 0x40,
+++  0x00, 0x00, 0x00, 0x00, 0x00, 0x95, 0x0b, 0xb8, 0x00, 0xf0, 0x00, 0x00,
+++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xf8, 0x6a, 0x08, 0x00, 0x3f,
+++  0x9a, 0x01, 0x21, 0x77, 0xb1, 0x1c,
+++};
+++
+++static GstElement *
+++make_mask_pipeline (void)
+++{
+++  GstElement *pipeline = gst_parse_launch ("appsrc name=source caps=audio/x-flac "
+++      "! flacparse ! flacdec ! appsink name=sink", NULL);
+++  fail_unless (pipeline != NULL);
+++  return pipeline;
+++}
+++
+++static void
+++check_mask_buffer (GstElement * pipeline, const guint8 * data, gsize size,
+++    const GstAudioChannelPosition * positions, const gint16 * expected,
+++    guint channels)
+++{
+++  GstElement *source = gst_bin_get_by_name (GST_BIN (pipeline), "source");
+++  GstElement *sink = gst_bin_get_by_name (GST_BIN (pipeline), "sink");
+++  GstBuffer *input = gst_buffer_new_memdup (data, size);
+++  GstAudioInfo info;
+++  GstSample *sample = NULL;
+++  GstFlowReturn flow;
+++  GstMapInfo map;
+++  guint i;
+++
+++  gst_element_set_state (pipeline, GST_STATE_PLAYING);
+++  g_signal_emit_by_name (source, "push-buffer", input, &flow);
+++  fail_unless_equals_int (flow, GST_FLOW_OK);
+++  gst_buffer_unref (input);
+++  g_signal_emit_by_name (source, "end-of-stream", &flow);
+++  fail_unless_equals_int (flow, GST_FLOW_OK);
+++  g_signal_emit_by_name (sink, "try-pull-sample", 5 * GST_SECOND, &sample);
+++  fail_unless (sample != NULL);
+++  fail_unless (gst_audio_info_from_caps (&info, gst_sample_get_caps (sample)));
+++  fail_unless_equals_int (GST_AUDIO_INFO_CHANNELS (&info), channels);
+++  fail_unless (gst_buffer_map (gst_sample_get_buffer (sample), &map, GST_MAP_READ));
+++  fail_unless (map.size >= channels * sizeof (*expected));
+++  for (i = 0; i < channels; i++) {
+++    guint16 value = GST_AUDIO_INFO_IS_LITTLE_ENDIAN (&info) ?
+++        GST_READ_UINT16_LE (map.data + 2 * i) :
+++        GST_READ_UINT16_BE (map.data + 2 * i);
+++    fail_unless_equals_int (GST_AUDIO_INFO_POSITION (&info, i), positions[i]);
+++    fail_unless_equals_int (value, expected[i]);
+++  }
+++  gst_buffer_unmap (gst_sample_get_buffer (sample), &map);
+++  gst_sample_unref (sample);
+++
+++  gst_element_set_state (pipeline, GST_STATE_NULL);
+++  gst_object_unref (source);
+++  gst_object_unref (sink);
+++}
+++
+++GST_START_TEST (test_decode_explicit_side_mask)
+++{
+++  const GstAudioChannelPosition positions[] = {
+++    GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT, GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT,
+++    GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER, GST_AUDIO_CHANNEL_POSITION_LFE1,
+++    GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT, GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT
+++  };
+++  const gint16 expected[] = { 1000, 2000, 3000, 4000, 5000, 6000 };
+++  GstElement *pipeline = make_mask_pipeline ();
+++
+++  check_mask_buffer (pipeline, channel_fixture, sizeof (channel_fixture),
+++      positions, expected, G_N_ELEMENTS (expected));
+++  gst_object_unref (pipeline);
+++}
+++GST_END_TEST;
+++
+++GST_START_TEST (test_decode_default_channel_mask)
+++{
+++  const GstAudioChannelPosition positions[] = {
+++    GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT, GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT,
+++    GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER, GST_AUDIO_CHANNEL_POSITION_LFE1,
+++    GST_AUDIO_CHANNEL_POSITION_REAR_LEFT, GST_AUDIO_CHANNEL_POSITION_REAR_RIGHT
+++  };
+++  const gint16 expected[] = { 1000, 2000, 3000, 4000, 5000, 6000 };
+++  GstElement *pipeline = make_mask_pipeline ();
+++  guint8 data[sizeof (channel_fixture)];
+++
+++  memcpy (data, channel_fixture, sizeof (data));
+++  data[67] = 'X';
+++  check_mask_buffer (pipeline, data, sizeof (data), positions, expected,
+++      G_N_ELEMENTS (expected));
+++  data[67] = 'W';
+++  /* More set bits than source channels is inconsistent metadata. */
+++  memcpy (data + 103, "00000FFF", 8);
+++  check_mask_buffer (pipeline, data, sizeof (data), positions, expected,
+++      G_N_ELEMENTS (expected));
+++  gst_object_unref (pipeline);
+++}
+++GST_END_TEST;
+++
+++GST_START_TEST (test_decode_reuse_with_mono)
+++{
+++  const GstAudioChannelPosition heights[] = {
+++    GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT, GST_AUDIO_CHANNEL_POSITION_TOP_CENTER
+++  };
+++  const GstAudioChannelPosition mono[] = { GST_AUDIO_CHANNEL_POSITION_MONO };
+++  const gint16 reordered[] = { 2000, 1000 };
+++  const gint16 mono_sample[] = { 3000 };
+++  GstElement *pipeline = make_mask_pipeline ();
+++
+++  check_mask_buffer (pipeline, height_fixture, sizeof (height_fixture),
+++      heights, reordered, G_N_ELEMENTS (reordered));
+++  check_mask_buffer (pipeline, mono_fixture, sizeof (mono_fixture),
+++      mono, mono_sample, G_N_ELEMENTS (mono_sample));
+++  gst_object_unref (pipeline);
+++}
+++GST_END_TEST;
+++
+++GST_START_TEST (test_decode_unpositioned_channel_mask)
+++{
+++  const GstAudioChannelPosition positions[] = {
+++    GST_AUDIO_CHANNEL_POSITION_NONE, GST_AUDIO_CHANNEL_POSITION_NONE,
+++    GST_AUDIO_CHANNEL_POSITION_NONE, GST_AUDIO_CHANNEL_POSITION_NONE,
+++    GST_AUDIO_CHANNEL_POSITION_NONE, GST_AUDIO_CHANNEL_POSITION_NONE
+++  };
+++  const gint16 expected[] = { 1000, 2000, 3000, 4000, 5000, 6000 };
+++  GstElement *pipeline = make_mask_pipeline ();
+++  guint8 data[sizeof (channel_fixture)];
+++
+++  memcpy (data, channel_fixture, sizeof (data));
+++  memcpy (data + 103, "00000000", 8);
+++  check_mask_buffer (pipeline, data, sizeof (data), positions, expected,
+++      G_N_ELEMENTS (expected));
+++  gst_object_unref (pipeline);
+++}
+++GST_END_TEST;
+++
++ static Suite *
++ flacdec_suite (void)
++ {
++@@ -249,6 +413,10 @@ flacdec_suite (void)
++   tcase_add_test (tc_chain, test_decode);
++   tcase_add_test (tc_chain, test_decode_seek_full);
++   tcase_add_test (tc_chain, test_decode_seek_partial);
+++  tcase_add_test (tc_chain, test_decode_explicit_side_mask);
+++  tcase_add_test (tc_chain, test_decode_default_channel_mask);
+++  tcase_add_test (tc_chain, test_decode_reuse_with_mono);
+++  tcase_add_test (tc_chain, test_decode_unpositioned_channel_mask);
++ 
++   return s;
++ }
+diff --git a/debian/patches/series b/debian/patches/series
+index bbd1e6d..a9addfe 100644
+--- a/debian/patches/series
++++ b/debian/patches/series
+@@ -4,3 +4,4 @@ rog-dovi-isobmff.patch
+ rog-dovi-matroska-track.patch
+ rog-deinterlace-filter.patch
+ rog-rtp-channel-layout-boundary-test.patch
++rog-flac-authored-channel-mask.patch
+diff --git a/ext/flac/gstflacdec.c b/ext/flac/gstflacdec.c
+index b206f03..3c2ef6b 100644
+--- a/ext/flac/gstflacdec.c
++++ b/ext/flac/gstflacdec.c
+@@ -108,6 +108,8 @@ static void gst_flac_dec_error_cb (const FLAC__StreamDecoder *
+ 
+ static void gst_flac_dec_flush (GstAudioDecoder * audio_dec, gboolean hard);
+ static gboolean gst_flac_dec_set_format (GstAudioDecoder * dec, GstCaps * caps);
++static void gst_flac_dec_set_audio_info (GstFlacDec * flacdec,
++    GstAudioFormat format, guint rate, guint channels);
+ static gboolean gst_flac_dec_start (GstAudioDecoder * dec);
+ static gboolean gst_flac_dec_stop (GstAudioDecoder * dec);
+ static GstFlowReturn gst_flac_dec_handle_frame (GstAudioDecoder * audio_dec,
+@@ -201,6 +203,10 @@ gst_flac_dec_start (GstAudioDecoder * audio_dec)
+ 
+   /* no point calculating MD5 since it's never checked here */
+   FLAC__stream_decoder_set_md5_checking (dec->decoder, false);
++  FLAC__stream_decoder_set_metadata_respond (dec->decoder,
++      FLAC__METADATA_TYPE_VORBIS_COMMENT);
++  dec->wave_channel_mask = G_MAXUINT32;
++  dec->have_streaminfo = FALSE;
+ 
+   GST_DEBUG_OBJECT (dec, "initializing decoder");
+   s = FLAC__stream_decoder_init_stream (dec->decoder,
+@@ -278,6 +284,8 @@ gst_flac_dec_set_format (GstAudioDecoder * dec, GstCaps * caps)
+     gst_adapter_clear (flacdec->adapter);
+   }
+ 
++  flacdec->wave_channel_mask = G_MAXUINT32;
++  flacdec->have_streaminfo = FALSE;
+   FLAC__stream_decoder_reset (flacdec->decoder);
+   flacdec->got_headers = FALSE;
+ 
+@@ -308,6 +316,13 @@ gst_flac_dec_set_format (GstAudioDecoder * dec, GstCaps * caps)
+       gst_flac_dec_handle_decoder_error (flacdec, TRUE);
+     }
+   }
++  if (flacdec->have_streaminfo) {
++    gst_flac_dec_set_audio_info (flacdec,
++        GST_AUDIO_INFO_FORMAT (&flacdec->info), flacdec->info.rate,
++        flacdec->info.channels);
++    gst_audio_decoder_set_output_format (dec, &flacdec->info);
++    gst_audio_decoder_negotiate (dec);
++  }
+   GST_INFO_OBJECT (dec, "headers and metadata are now processed");
+ 
+   return TRUE;
+@@ -461,13 +476,100 @@ gst_flac_dec_handle_decoder_error (GstFlacDec * dec, gboolean msg)
+   return ret;
+ }
+ 
++static guint32
++gst_flac_dec_wave_mask (const FLAC__StreamMetadata * metadata)
++{
++  const gchar *field = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK";
++  const FLAC__StreamMetadata_VorbisComment_Entry *entry;
++  gint index;
++  guint offset;
++  guint32 mask = 0;
++  guint i;
++
++  index = FLAC__metadata_object_vorbiscomment_find_entry_from (metadata, 0, field);
++  if (index < 0)
++    return G_MAXUINT32;
++
++  entry = &metadata->data.vorbis_comment.comments[index];
++  offset = strlen (field) + 1;
++  if (entry->length <= offset + 2
++      || g_ascii_strncasecmp ((const gchar *) entry->entry + offset, "0x", 2) != 0)
++    return G_MAXUINT32;
++
++  for (i = offset + 2; i < entry->length; i++) {
++    gint digit = g_ascii_xdigit_value (entry->entry[i]);
++
++    if (digit < 0 || mask > (0x3ffffu - digit) / 16)
++      return G_MAXUINT32;
++    mask = mask * 16 + digit;
++  }
++  return mask;
++}
++
++static void
++gst_flac_dec_set_audio_info (GstFlacDec * flacdec, GstAudioFormat format,
++    guint rate, guint channels)
++{
++  /* The comment uses WAVE bit order, which differs from GStreamer order. */
++  static const GstAudioChannelPosition wave_positions[] = {
++    GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT,
++    GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT,
++    GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER,
++    GST_AUDIO_CHANNEL_POSITION_LFE1,
++    GST_AUDIO_CHANNEL_POSITION_REAR_LEFT,
++    GST_AUDIO_CHANNEL_POSITION_REAR_RIGHT,
++    GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT_OF_CENTER,
++    GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT_OF_CENTER,
++    GST_AUDIO_CHANNEL_POSITION_REAR_CENTER,
++    GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT,
++    GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT,
++    GST_AUDIO_CHANNEL_POSITION_TOP_CENTER,
++    GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT,
++    GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_CENTER,
++    GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_RIGHT,
++    GST_AUDIO_CHANNEL_POSITION_TOP_REAR_LEFT,
++    GST_AUDIO_CHANNEL_POSITION_TOP_REAR_CENTER,
++    GST_AUDIO_CHANNEL_POSITION_TOP_REAR_RIGHT
++  };
++  GstAudioChannelPosition authored[8], canonical[8];
++  guint index, count = 0;
++
++  if (flacdec->wave_channel_mask == 0) {
++    for (index = 0; index < channels; index++)
++      authored[index] = GST_AUDIO_CHANNEL_POSITION_NONE;
++  } else {
++    for (index = 0; index < G_N_ELEMENTS (wave_positions); index++) {
++      if (flacdec->wave_channel_mask & (1u << index)) {
++        if (count < channels)
++          authored[count] = wave_positions[index];
++        count++;
++      }
++    }
++    /* Mixed positioned/unpositioned channels cannot be represented in raw
++     * audio caps. Retain the decoder's default for a partial mask. */
++    if (count != channels)
++      memcpy (authored, channel_positions[channels - 1],
++          channels * sizeof (*authored));
++  }
++  memcpy (canonical, authored, channels * sizeof (*canonical));
++  gst_audio_channel_positions_to_valid_order (canonical, channels);
++  /* The reorder helper does not write a map for mono or unpositioned audio. */
++  for (index = 0; index < channels; index++)
++    flacdec->channel_reorder_map[index] = index;
++  if (authored[0] >= 0) {
++    /* The decoder copies from planar input to canonical interleaved order. */
++    gst_audio_get_channel_reorder_map (channels, canonical, authored,
++        flacdec->channel_reorder_map);
++  }
++  gst_audio_info_set_format (&flacdec->info, format, rate, channels, canonical);
++}
++
+ static void
+ gst_flac_dec_metadata_cb (const FLAC__StreamDecoder * decoder,
+     const FLAC__StreamMetadata * metadata, void *client_data)
+ {
+   GstFlacDec *flacdec = GST_FLAC_DEC (client_data);
+   GstAudioDecoder *dec = GST_AUDIO_DECODER (client_data);
+-  GstAudioChannelPosition position[8];
+   guint64 curr_latency = 0, old_latency = gst_flac_dec_get_latency (flacdec);
+ 
+   GST_LOG_OBJECT (flacdec, "metadata type: %d", metadata->type);
+@@ -495,22 +597,10 @@ gst_flac_dec_metadata_cb (const FLAC__StreamDecoder * decoder,
+       }
+ 
+       channels = metadata->data.stream_info.channels;
+-      memcpy (position, channel_positions[channels - 1], sizeof (position));
+-      gst_audio_channel_positions_to_valid_order (position, channels);
+-      /* Note: we create the inverse reordering map here */
+-      gst_audio_get_channel_reorder_map (channels,
+-          position, channel_positions[channels - 1],
+-          flacdec->channel_reorder_map);
+-
+-      gst_audio_info_set_format (&flacdec->info,
++      flacdec->have_streaminfo = TRUE;
++      gst_flac_dec_set_audio_info (flacdec,
+           gst_audio_format_build_integer (TRUE, G_BYTE_ORDER, width, gdepth),
+-          metadata->data.stream_info.sample_rate,
+-          metadata->data.stream_info.channels, position);
+-
+-      gst_audio_decoder_set_output_format (GST_AUDIO_DECODER (flacdec),
+-          &flacdec->info);
+-
+-      gst_audio_decoder_negotiate (GST_AUDIO_DECODER (flacdec));
++          metadata->data.stream_info.sample_rate, channels);
+ 
+       GST_DEBUG_OBJECT (flacdec, "blocksize: min=%u, max=%u",
+           flacdec->min_blocksize, flacdec->max_blocksize);
+@@ -522,6 +612,9 @@ gst_flac_dec_metadata_cb (const FLAC__StreamDecoder * decoder,
+       GST_DEBUG_OBJECT (flacdec, "total samples = %" G_GINT64_FORMAT, samples);
+       break;
+     }
++    case FLAC__METADATA_TYPE_VORBIS_COMMENT:
++      flacdec->wave_channel_mask = gst_flac_dec_wave_mask (metadata);
++      break;
+     default:
+       break;
+   }
+@@ -599,7 +692,6 @@ gst_flac_dec_write (GstFlacDec * flacdec, const FLAC__Frame * frame,
+   guint j, i;
+   GstMapInfo map;
+   gboolean caps_changed;
+-  GstAudioChannelPosition chanpos[8];
+ 
+   GST_LOG_OBJECT (flacdec, "samples in frame header: %d", samples);
+ 
+@@ -656,16 +748,9 @@ gst_flac_dec_write (GstFlacDec * flacdec, const FLAC__Frame * frame,
+     GST_DEBUG_OBJECT (flacdec, "Negotiating %d Hz @ %d channels", sample_rate,
+         channels);
+ 
+-    memcpy (chanpos, channel_positions[channels - 1], sizeof (chanpos));
+-    gst_audio_channel_positions_to_valid_order (chanpos, channels);
+-    gst_audio_info_set_format (&flacdec->info,
++    gst_flac_dec_set_audio_info (flacdec,
+         gst_audio_format_build_integer (TRUE, G_BYTE_ORDER, width, gdepth),
+-        sample_rate, channels, chanpos);
+-
+-    /* Note: we create the inverse reordering map here */
+-    gst_audio_get_channel_reorder_map (flacdec->info.channels,
+-        flacdec->info.position, channel_positions[flacdec->info.channels - 1],
+-        flacdec->channel_reorder_map);
++        sample_rate, channels);
+ 
+     flacdec->depth = depth;
+ 
+diff --git a/ext/flac/gstflacdec.h b/ext/flac/gstflacdec.h
+index 584e7df..d78db5b 100644
+--- a/ext/flac/gstflacdec.h
++++ b/ext/flac/gstflacdec.h
+@@ -40,6 +40,7 @@ struct _GstFlacDec {
+   FLAC__StreamDecoder         *decoder;
+   GstAdapter                  *adapter;
+ 
++  gboolean       have_streaminfo;
+   gboolean       got_headers; /* have we received all the header buffers yet? */
+ 
+   GstFlowReturn  last_flow;   /* to marshal flow return from finis_frame to
+@@ -48,6 +49,7 @@ struct _GstFlacDec {
+   GstAudioInfo   info;
+   gint           channel_reorder_map[8];
+   gint           depth;
++  guint32        wave_channel_mask;
+ 
+   /* from the stream info, needed for scanning */
+   guint16        min_blocksize;
+diff --git a/tests/check/pipelines/flacdec.c b/tests/check/pipelines/flacdec.c
+index 651d77f..e70fcdd 100644
+--- a/tests/check/pipelines/flacdec.c
++++ b/tests/check/pipelines/flacdec.c
+@@ -20,6 +20,7 @@
+ #include <gst/check/gstcheck.h>
+ #include <gst/audio/audio.h>
+ #include <glib/gstdio.h>
++#include <string.h>
+ 
+ static guint16
+ _get_first_sample (GstSample * sample)
+@@ -235,6 +236,169 @@ GST_START_TEST (test_decode_seek_partial)
+ 
+ GST_END_TEST;
+ 
++/* 64 samples per channel of distinct constant S16 values at 48 kHz. */
++static const guint8 channel_fixture[] = {
++  0x66, 0x4c, 0x61, 0x43, 0x00, 0x00, 0x00, 0x22, 0x00, 0x40, 0x00, 0x40,
++  0x00, 0x00, 0x00, 0x00, 0x03, 0x24, 0x0b, 0xb8, 0x0a, 0xf0, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x84, 0x00, 0x00, 0x41, 0x09, 0x00,
++  0x00, 0x00, 0x67, 0x73, 0x74, 0x2d, 0x63, 0x68, 0x65, 0x63, 0x6b, 0x01,
++  0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45, 0x46,
++  0x4f, 0x52, 0x4d, 0x41, 0x54, 0x45, 0x58, 0x54, 0x45, 0x4e, 0x53, 0x49,
++  0x42, 0x4c, 0x45, 0x5f, 0x43, 0x48, 0x41, 0x4e, 0x4e, 0x45, 0x4c, 0x5f,
++  0x4d, 0x41, 0x53, 0x4b, 0x3d, 0x30, 0x78, 0x30, 0x30, 0x30, 0x30, 0x30,
++  0x36, 0x30, 0x46, 0xff, 0xf8, 0x6a, 0x58, 0x00, 0x3f, 0xbe, 0x01, 0x20,
++  0x7d, 0x01, 0x10, 0x7d, 0x01, 0x21, 0x77, 0x01, 0x08, 0x7d, 0x01, 0x22,
++  0x71, 0x01, 0x11, 0x77, 0x79, 0xde,
++};
++static const guint8 height_fixture[] = {
++  0x66, 0x4c, 0x61, 0x43, 0x00, 0x00, 0x00, 0x22, 0x00, 0x40, 0x00, 0x40,
++  0x00, 0x00, 0x00, 0x00, 0x01, 0x20, 0x0b, 0xb8, 0x02, 0xf0, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x84, 0x00, 0x00, 0x41, 0x09, 0x00,
++  0x00, 0x00, 0x67, 0x73, 0x74, 0x2d, 0x63, 0x68, 0x65, 0x63, 0x6b, 0x01,
++  0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45, 0x46,
++  0x4f, 0x52, 0x4d, 0x41, 0x54, 0x45, 0x58, 0x54, 0x45, 0x4e, 0x53, 0x49,
++  0x42, 0x4c, 0x45, 0x5f, 0x43, 0x48, 0x41, 0x4e, 0x4e, 0x45, 0x4c, 0x5f,
++  0x4d, 0x41, 0x53, 0x4b, 0x3d, 0x30, 0x78, 0x30, 0x30, 0x30, 0x30, 0x31,
++  0x38, 0x30, 0x30, 0xff, 0xf8, 0x6a, 0x18, 0x00, 0x3f, 0x38, 0x01, 0x20,
++  0x7d, 0x01, 0x10, 0x7d, 0x01, 0xc2,
++};
++static const guint8 mono_fixture[] = {
++  0x66, 0x4c, 0x61, 0x43, 0x80, 0x00, 0x00, 0x22, 0x00, 0x40, 0x00, 0x40,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x95, 0x0b, 0xb8, 0x00, 0xf0, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xf8, 0x6a, 0x08, 0x00, 0x3f,
++  0x9a, 0x01, 0x21, 0x77, 0xb1, 0x1c,
++};
++
++static GstElement *
++make_mask_pipeline (void)
++{
++  GstElement *pipeline = gst_parse_launch ("appsrc name=source caps=audio/x-flac "
++      "! flacparse ! flacdec ! appsink name=sink", NULL);
++  fail_unless (pipeline != NULL);
++  return pipeline;
++}
++
++static void
++check_mask_buffer (GstElement * pipeline, const guint8 * data, gsize size,
++    const GstAudioChannelPosition * positions, const gint16 * expected,
++    guint channels)
++{
++  GstElement *source = gst_bin_get_by_name (GST_BIN (pipeline), "source");
++  GstElement *sink = gst_bin_get_by_name (GST_BIN (pipeline), "sink");
++  GstBuffer *input = gst_buffer_new_memdup (data, size);
++  GstAudioInfo info;
++  GstSample *sample = NULL;
++  GstFlowReturn flow;
++  GstMapInfo map;
++  guint i;
++
++  gst_element_set_state (pipeline, GST_STATE_PLAYING);
++  g_signal_emit_by_name (source, "push-buffer", input, &flow);
++  fail_unless_equals_int (flow, GST_FLOW_OK);
++  gst_buffer_unref (input);
++  g_signal_emit_by_name (source, "end-of-stream", &flow);
++  fail_unless_equals_int (flow, GST_FLOW_OK);
++  g_signal_emit_by_name (sink, "try-pull-sample", 5 * GST_SECOND, &sample);
++  fail_unless (sample != NULL);
++  fail_unless (gst_audio_info_from_caps (&info, gst_sample_get_caps (sample)));
++  fail_unless_equals_int (GST_AUDIO_INFO_CHANNELS (&info), channels);
++  fail_unless (gst_buffer_map (gst_sample_get_buffer (sample), &map, GST_MAP_READ));
++  fail_unless (map.size >= channels * sizeof (*expected));
++  for (i = 0; i < channels; i++) {
++    guint16 value = GST_AUDIO_INFO_IS_LITTLE_ENDIAN (&info) ?
++        GST_READ_UINT16_LE (map.data + 2 * i) :
++        GST_READ_UINT16_BE (map.data + 2 * i);
++    fail_unless_equals_int (GST_AUDIO_INFO_POSITION (&info, i), positions[i]);
++    fail_unless_equals_int (value, expected[i]);
++  }
++  gst_buffer_unmap (gst_sample_get_buffer (sample), &map);
++  gst_sample_unref (sample);
++
++  gst_element_set_state (pipeline, GST_STATE_NULL);
++  gst_object_unref (source);
++  gst_object_unref (sink);
++}
++
++GST_START_TEST (test_decode_explicit_side_mask)
++{
++  const GstAudioChannelPosition positions[] = {
++    GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT, GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT,
++    GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER, GST_AUDIO_CHANNEL_POSITION_LFE1,
++    GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT, GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT
++  };
++  const gint16 expected[] = { 1000, 2000, 3000, 4000, 5000, 6000 };
++  GstElement *pipeline = make_mask_pipeline ();
++
++  check_mask_buffer (pipeline, channel_fixture, sizeof (channel_fixture),
++      positions, expected, G_N_ELEMENTS (expected));
++  gst_object_unref (pipeline);
++}
++GST_END_TEST;
++
++GST_START_TEST (test_decode_default_channel_mask)
++{
++  const GstAudioChannelPosition positions[] = {
++    GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT, GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT,
++    GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER, GST_AUDIO_CHANNEL_POSITION_LFE1,
++    GST_AUDIO_CHANNEL_POSITION_REAR_LEFT, GST_AUDIO_CHANNEL_POSITION_REAR_RIGHT
++  };
++  const gint16 expected[] = { 1000, 2000, 3000, 4000, 5000, 6000 };
++  GstElement *pipeline = make_mask_pipeline ();
++  guint8 data[sizeof (channel_fixture)];
++
++  memcpy (data, channel_fixture, sizeof (data));
++  data[67] = 'X';
++  check_mask_buffer (pipeline, data, sizeof (data), positions, expected,
++      G_N_ELEMENTS (expected));
++  data[67] = 'W';
++  /* More set bits than source channels is inconsistent metadata. */
++  memcpy (data + 103, "00000FFF", 8);
++  check_mask_buffer (pipeline, data, sizeof (data), positions, expected,
++      G_N_ELEMENTS (expected));
++  gst_object_unref (pipeline);
++}
++GST_END_TEST;
++
++GST_START_TEST (test_decode_reuse_with_mono)
++{
++  const GstAudioChannelPosition heights[] = {
++    GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT, GST_AUDIO_CHANNEL_POSITION_TOP_CENTER
++  };
++  const GstAudioChannelPosition mono[] = { GST_AUDIO_CHANNEL_POSITION_MONO };
++  const gint16 reordered[] = { 2000, 1000 };
++  const gint16 mono_sample[] = { 3000 };
++  GstElement *pipeline = make_mask_pipeline ();
++
++  check_mask_buffer (pipeline, height_fixture, sizeof (height_fixture),
++      heights, reordered, G_N_ELEMENTS (reordered));
++  check_mask_buffer (pipeline, mono_fixture, sizeof (mono_fixture),
++      mono, mono_sample, G_N_ELEMENTS (mono_sample));
++  gst_object_unref (pipeline);
++}
++GST_END_TEST;
++
++GST_START_TEST (test_decode_unpositioned_channel_mask)
++{
++  const GstAudioChannelPosition positions[] = {
++    GST_AUDIO_CHANNEL_POSITION_NONE, GST_AUDIO_CHANNEL_POSITION_NONE,
++    GST_AUDIO_CHANNEL_POSITION_NONE, GST_AUDIO_CHANNEL_POSITION_NONE,
++    GST_AUDIO_CHANNEL_POSITION_NONE, GST_AUDIO_CHANNEL_POSITION_NONE
++  };
++  const gint16 expected[] = { 1000, 2000, 3000, 4000, 5000, 6000 };
++  GstElement *pipeline = make_mask_pipeline ();
++  guint8 data[sizeof (channel_fixture)];
++
++  memcpy (data, channel_fixture, sizeof (data));
++  memcpy (data + 103, "00000000", 8);
++  check_mask_buffer (pipeline, data, sizeof (data), positions, expected,
++      G_N_ELEMENTS (expected));
++  gst_object_unref (pipeline);
++}
++GST_END_TEST;
++
+ static Suite *
+ flacdec_suite (void)
+ {
+@@ -249,6 +413,10 @@ flacdec_suite (void)
+   tcase_add_test (tc_chain, test_decode);
+   tcase_add_test (tc_chain, test_decode_seek_full);
+   tcase_add_test (tc_chain, test_decode_seek_partial);
++  tcase_add_test (tc_chain, test_decode_explicit_side_mask);
++  tcase_add_test (tc_chain, test_decode_default_channel_mask);
++  tcase_add_test (tc_chain, test_decode_reuse_with_mono);
++  tcase_add_test (tc_chain, test_decode_unpositioned_channel_mask);
+ 
+   return s;
+ }
+-- 
+2.55.0
+

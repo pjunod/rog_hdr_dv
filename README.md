@@ -104,6 +104,8 @@ now agrees within one PQ10 code. Appearance alone is not optical acceptance.
 [Status](docs/STATUS.md) is the authoritative, dated version of this table.
 The [i915 VRR diagnosis](docs/I915_VRR_FASTSET.md) explains the retained
 page-flip fix and the outstanding hardware checks.
+[Frame-rate matching](docs/FRAME_RATE_MATCHING.md) is the design of record for even
+video cadence, with the measurement tooling, model and dated results.
 
 The system mpv source candidate falls back to PCM when PipeWire cannot
 link encoded startup or loses the active encoded link during playback.
@@ -212,6 +214,7 @@ has the remote and branch rules.
 | [GNOME image colour](docs/GNOME_IMAGE_COLOUR.md) | Ordinary Image Viewer ICC gamut, precision, sandboxed TIFF metadata, package source and recovery |
 | [GTK colour-owner fixture](docs/GTK_COLOUR_OWNER_FIXTURE.md) | Testing default Vulkan rejection and renderer fallback without invented capabilities |
 | [GStreamer per-picture RPU transport](docs/GSTREAMER_DOLBY_TRANSPORT.md) | Picture-owned RPU contract, Software/VA/NVIDIA transport and phase boundaries |
+| [Authored FLAC speaker layouts](docs/STATUS.md) | Decoder channel-mask validation and package status |
 | [GStreamer resolved Dolby pictures](docs/GSTREAMER_DOLBY_RECONSTRUCTION.md) | Decoder-owned frame state, native software and Intel controls, and the ABI for renderers |
 | [Status](docs/STATUS.md) · [status page](docs/STATUS.html) | What is proven, what is installed, what remains |
 | [Hardware](docs/HARDWARE.md) | Exactly which panel this is and what its firmware declares |
@@ -242,6 +245,7 @@ has the remote and branch rules.
 | [Measurement-driven development](docs/MEASUREMENT_DRIVEN_DEVELOPMENT.md) | How the mapping is derived from reference measurements, and the rules |
 | [Historical mapping](docs/SQRTSUM_PQ_Y_POST.md) · [ABI368 delivery](docs/MAPPING_ABI368_DELIVERY.md) | Earlier frozen candidate and its source-bound evidence; not the current plurx Player product |
 | [Headless harness](docs/DOLBY_HARNESS.md) | How references are rendered and scored, and the private boundary |
+| [Stock libplacebo and jellyfin-ffmpeg baseline](docs/LIBPLACEBO_DV_BASELINE.md) | How far stock libplacebo and jellyfin-ffmpeg land from Dolby's reference grade, next to the closed form |
 | [HDR reference corpus](docs/HDR_REFERENCE_CORPUS.md) | Reproducible test images, and what may leave the private area |
 | [Image-quality source stimuli](docs/IMAGE_QUALITY_STIMULI.md) | Y4M chroma-siting, scaling, dither and cadence sources; not a measurement |
 | [DV fallback reproduction](docs/DV_FALLBACK_REPRODUCTION.md) | Bounded playback checks separating metadata, target eligibility and successful mapping |
@@ -263,6 +267,7 @@ has the remote and branch rules.
 | [Ubuntu delivery](docs/NATIVEHDR10_UBUNTU_DELIVERY.md) · [validation receipts](docs/NATIVEHDR10_VALIDATION.md) | The nativehdr10 delivery and its scoped validation |
 | [GTK frames compatibility](docs/GTK_FRAMES_COMPATIBILITY.md) | A packaging compatibility correction and its source pins |
 | [WebKitGTK native HDR video](docs/WEBKIT_NATIVE_HDR.md) · [Ubuntu packaging](packaging/webkitgtk-native-hdr/README.md) | Browser clear-video SDR destination, native HDR plane lease and GTK4-only Ubuntu packages |
+| [Firefox Dolby Vision renderer](docs/FIREFOX_DOLBY_VISION.md) · [Ubuntu packaging](packaging/firefox-dolby-vision/README.md) | Design of record for clear Profile 5 and 8 in Firefox: mapping in the decoder process with the shared mapping core; in progress. The packaging rebuilds Debian `firefox` as `1:161.0-1+rogdv1` with bundled NSS and a read-only update monitor. Presented-playback receipts from lab5: [window 1](evidence/firefox-presentation-lab5-20261204.json), [window 2](evidence/firefox-presentation-lab5-window2-20261204.json) (drops, per-picture buffers), [window 3](evidence/firefox-presentation-lab5-window3-20261205.json) (SDR destination) |
 | [GTK display target](docs/GDK_DISPLAY_TARGET.md) | Proposed native preferred-target snapshot API, source pins and remaining GTK/GStreamer checks |
 | [HDR foundations](docs/QUALIFIED_HDR_FOUNDATIONS.md) | The reviewed main-targeting source batch and its provenance |
 | [Display diagnostics](docs/DISPLAY_DIAGNOSTICS.md) | The read-only inspector and Wayland colour probe |
