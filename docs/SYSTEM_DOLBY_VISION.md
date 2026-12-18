@@ -52,6 +52,21 @@ When PipeWire reports that its active link has been removed, mpv reopens
 the output and negotiates against the selected route.
 [Patch 0014](../patches/mpv-fel-system-dv/0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch).
 
+Patch 0017 gives that encoded wait its own deadline. Patch 0013 kept
+mpv's 50 ms initialization deadline, which suits PCM's first latency
+notification but not a session-manager link. On the ROG speaker route
+under a CI build (load average about 17), a TrueHD stream's link arrived
+after 50 ms. mpv destroyed the stream mid-link, WirePlumber logged
+"some node was destroyed before the link was created", and mpv opened
+the same `spdif-truehd` stream on PulseAudio instead of reaching the PCM
+fallback. An idle laptop linked in about 7 ms. Encoded initialization
+now waits up to three seconds. A rejected route still ends the wait at
+once with a stream error, and PCM keeps 50 ms. The cause is inferred
+from code and journal timing; mpv's log for the failing start was not
+captured. plurx Player separately requests PipeWire when PipeWire
+reports its route.
+[Patch 0017](../patches/mpv-fel-system-dv/0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch).
+
 In the private Linux bench, forced AC-3 and TrueHD each reopened once as
 PCM and delivered their 5.1 layout. With the selected-sink policy loaded,
 a PCM-only default still received decoded AC-3 when a capable alternate

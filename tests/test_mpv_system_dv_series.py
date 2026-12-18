@@ -17,6 +17,7 @@ PIPEWIRE_PATCH = "0013-fall-back-to-pcm-when-an-encoded-stream-cannot-link.patch
 PIPEWIRE_LINK_LOSS_PATCH = "0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch"
 TRUEHD_EOF_PATCH = "0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch"
 PCM_FALLBACK_POLICY_PATCH = "0016-keep-pcm-when-passthrough-is-unavailable.patch"
+ENCODED_LINK_DEADLINE_PATCH = "0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch"
 
 DOLBY_ALIGN_PATCH = "0020-align-Dolby-seeks-to-pull-boundaries.patch"
 DOLBY_RT_PATCH = "0019-keep-Dolby-pulls-on-the-realtime-thread.patch"
@@ -34,9 +35,10 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-12:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-13:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
-                                     PCM_FALLBACK_POLICY_PATCH, DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
+                                     PCM_FALLBACK_POLICY_PATCH, ENCODED_LINK_DEADLINE_PATCH,
+                                     DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
                                      DOLBY_ALIGN_PATCH, IMPORT_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
@@ -88,6 +90,15 @@ class MpvSystemSeriesTests(unittest.TestCase):
         self.assertEqual(entry()["patch_order"][entry()["built_patch_count"] - 1],
                          PIPEWIRE_LINK_LOSS_PATCH)
         self.assertTrue(version.endswith("+rogdv5.9"))
+
+    def test_an_encoded_stream_waits_for_its_link_beyond_the_pcm_deadline(self):
+        text = (SERIES / ENCODED_LINK_DEADLINE_PATCH).read_text()
+        self.assertIn("+++ b/audio/out/ao_pipewire.c", text)
+        # PCM keeps upstream's 50 ms; only an encoded stream waits for its link.
+        self.assertIn("+#define PCM_INIT_TIMEOUT_MS 50", text)
+        self.assertIn("+#define ENCODED_LINK_TIMEOUT_MS 3000", text)
+        self.assertIn("+    int64_t timeout_ms = af_fmt_is_spdif(ao->format) ? ENCODED_LINK_TIMEOUT_MS", text)
+        self.assertIn("-    r = pw_thread_loop_get_time(p->loop, &abstime, 50 * SPA_NSEC_PER_MSEC);", text)
 
     def test_a_dead_wayland_display_stops_dispatching_and_keeps_sleeping(self):
         text = (SERIES / WAYLAND_PATCH).read_text()

@@ -14,6 +14,7 @@
 0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch
 0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch
 0016-keep-pcm-when-passthrough-is-unavailable.patch
+0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch
 0018-finish-active-Dolby-carrier-periods-on-seek.patch
 0019-keep-Dolby-pulls-on-the-realtime-thread.patch
 0020-align-Dolby-seeks-to-pull-boundaries.patch

@@ -401,3 +401,4 @@ f36eaeae1b95e3f959f56439be8348dcbd496175264d80d9cd302f7887ef2c8e  patches/ubuntu
 0c3b0763ba3cfc6458e3578c6b2f7af588d0b49219c0170f3134ff60ae20b31d  patches/ubuntu-gst-plugins-base-rpu/0007-debian-target-Ubuntu-1.28.7-1ubuntu0.3.patch
 d55b7b9be924d7cfc2fd71f940f4f079f99a2b2a50bddd82e14365f6b6a5a3ad  patches/ubuntu-gst-plugins-good-dovi/0011-debian-target-Ubuntu-1.28.7-1ubuntu0.2.patch
 243f09bddc6055498e67bb021521cf6eb3779e6deadc45594962b107eba6ca82  patches/mpv-fel-system-dv/0021-report-how-each-Dolby-layer-reaches-the-renderer.patch
+5a8c63f28ed7d9f34a5140e44c996517e17d00b6153f381bb1b9ccf50e23aeb3  patches/mpv-fel-system-dv/0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch
