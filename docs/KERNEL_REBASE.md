@@ -24,10 +24,18 @@ the local version and version signature. Use `LOCALVERSION=`,
 The build keeps the prior custom configuration's Binder, AppArmor, lockdown,
 module signing and BTF settings.
 
-The December port has its own build and boot qualification. The October
-results below describe nativehdr3 and its original Ubuntu source pin, which
-is retained as the previous source in the manifest. The installed stock
-`7.3.0-15-generic` and the deployed nativehdr3 are available for recovery.
+The native image and headers built successfully. All five NVIDIA `620.73.04`
+modules built against the packaged headers. The ROG signed the boot image
+and all 6,941 kernel modules, and DKMS signed the NVIDIA modules for its
+initramfs. The one-time boot matched the built kernel's GNU build ID
+`84e31bc18bbf6e789ad4dd1cad5a295b900818c3` with Secure Boot and integrity
+lockdown enabled. NVIDIA, the internal panel with its original EDID,
+networking, the desktop and the ROG audio services passed live checks. The
+new kernel is the GRUB default. Physical HDR playback was outside these checks.
+
+The October results below cover nativehdr3 and its original Ubuntu source
+pin, which is retained as the previous source in the manifest. The installed
+stock `7.3.0-15-generic` and nativehdr3 are available for recovery.
 
 ## October 29, 2026 qualification
 

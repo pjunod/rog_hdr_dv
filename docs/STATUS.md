@@ -9,8 +9,10 @@ GStreamer packages through minimum dependencies. The kernel's five display objec
 DisplayID parser cases pass. Both GStreamer packages passed native builds, their focused runtime tests and
 the live ROG upgrade. The Base package keeps the same generated ABI table as
 its predecessor. The signed release installed exactly nine packages. A live
-FLAC encode and decode pipeline ran to completion. The full kernel package
-build is in progress. The running kernel is `7.3.0-nativehdr3`.
+FLAC encode and decode pipeline ran to completion. The ROG booted the signed
+`7.3.5-15-nativehdr4` kernel with Secure Boot enabled, NVIDIA `620.73.04`,
+and its original internal-panel EDID. The new kernel is the GRUB default.
+The previous custom and stock kernels remain available for recovery.
 [Kernel rebase](KERNEL_REBASE.md) · [GStreamer port](UBUNTU_UPDATE_RECOVERY.md#december-17-2026-package-refresh).
 
 **December 4, 2026 — stock libplacebo and jellyfin-ffmpeg measured against Dolby's reference grade.**
