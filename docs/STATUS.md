@@ -1,5 +1,12 @@
 # Status — what is working and what remains
 
+**December 18, 2026 — Dolby seek source candidate.**
+The [PipeWire seek change](SYSTEM_DOLBY_VISION.md#dolby-carrier-boundaries-on-seek)
+kept the active encoded stream running and preserved period alignment across
+four native Linux seek boundaries in the virtual receiver. One complete
+silent period occurred in the TrueHD run. The package pins are unchanged.
+Audible recovery on a physical receiver remains to be verified.
+
 **December 17, 2026 — Ubuntu package refresh.**
 The five HDR and VRR kernel patches replay cleanly on Ubuntu `7.3.0-15.15`
 (Linux `7.3.5`). The ported GStreamer Base and Good source packages retain

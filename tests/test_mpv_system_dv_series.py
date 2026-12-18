@@ -18,6 +18,8 @@ PIPEWIRE_LINK_LOSS_PATCH = "0014-reopen-PipeWire-output-after-loss-of-an-encoded
 TRUEHD_EOF_PATCH = "0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch"
 PCM_FALLBACK_POLICY_PATCH = "0016-keep-pcm-when-passthrough-is-unavailable.patch"
 
+DOLBY_SEEK_PATCH = "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
+
 
 def entry():
     sources = json.loads((ROOT / "sources.json").read_text())
@@ -29,14 +31,31 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-8:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-9:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
-                                     PCM_FALLBACK_POLICY_PATCH])
+                                     PCM_FALLBACK_POLICY_PATCH, DOLBY_SEEK_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
             digest = hashlib.sha256((SERIES / name).read_bytes()).hexdigest()
             self.assertEqual(sums[f"patches/mpv-fel-system-dv/{name}"], digest, name)
+
+    def test_active_dolby_seek_preserves_the_current_period_only(self):
+        patch = (SERIES / DOLBY_SEEK_PATCH).read_text()
+        added = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
+        self.assertIn("!(seek.flags & MPSEEK_FLAG_NOFLUSH) && mpctx->ao", added)
+        self.assertIn("ao_reset_on_seek(mpctx->ao)", added)
+        self.assertIn("reset_buffer(ao, false)", added)
+        self.assertIn("seeking && ao->keep_dolby_carrier", added)
+        self.assertIn("!p->paused && p->streaming", added)
+        self.assertIn("mp_aframe_get_size(p->pending) % p->seek_period", added)
+        self.assertIn("mp_aframe_set_size(p->pending, tail)", added)
+        self.assertIn("p->seek_padding -= pad", added)
+        self.assertIn("if (!keep && !ao->stream_silence && ao->driver->reset)", added)
+        self.assertRegex(added, r"keep_dolby_carrier = ao->format == AF_FORMAT_S_EAC3 \|\|"
+                                r"\s+ao->format == AF_FORMAT_S_TRUEHD;")
+        self.assertRegex(added, r"if \(!ao->keep_dolby_carrier\)\s+flags \|= PW_STREAM_FLAG_RT_PROCESS;")
+        self.assertIn("MP_TIME_S_TO_NS(time.queued) / ao->samplerate", added)
 
     def test_built_package_version_is_the_changelog_overlay(self):
         overlay = (ROOT / "packaging/system-dv/mpv-042-ubuntu-pipewire-pcm-fallback.diff").read_text()
