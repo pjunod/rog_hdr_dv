@@ -18,6 +18,7 @@ PIPEWIRE_LINK_LOSS_PATCH = "0014-reopen-PipeWire-output-after-loss-of-an-encoded
 TRUEHD_EOF_PATCH = "0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch"
 PCM_FALLBACK_POLICY_PATCH = "0016-keep-pcm-when-passthrough-is-unavailable.patch"
 
+DOLBY_RT_PATCH = "0019-keep-Dolby-pulls-on-the-realtime-thread.patch"
 DOLBY_SEEK_PATCH = "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
 
 
@@ -31,14 +32,25 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-9:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-10:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
-                                     PCM_FALLBACK_POLICY_PATCH, DOLBY_SEEK_PATCH])
+                                     PCM_FALLBACK_POLICY_PATCH, DOLBY_SEEK_PATCH, DOLBY_RT_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
             digest = hashlib.sha256((SERIES / name).read_bytes()).hexdigest()
             self.assertEqual(sums[f"patches/mpv-fel-system-dv/{name}"], digest, name)
+
+    def test_realtime_dolby_pull_reserves_and_revokes_whole_periods(self):
+        patch = (SERIES / DOLBY_RT_PATCH).read_text()
+        added = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
+        self.assertIn("PW_STREAM_FLAG_RT_PROCESS", added)
+        self.assertIn("ao_read_data(ao, data, nframes, end_time, NULL, false, false)", added)
+        self.assertIn("atomic_compare_exchange_strong(&c->ready", added)
+        self.assertIn("atomic_store(&p->carrier->ready, 0)", added)
+        self.assertIn("atomic_store(&p->carrier->discard, true)", added)
+        self.assertIn("if (available < period)", added)
+        self.assertIn("if (seq == atomic_load(&c->sequence))", added)
 
     def test_active_dolby_seek_preserves_the_current_period_only(self):
         patch = (SERIES / DOLBY_SEEK_PATCH).read_text()

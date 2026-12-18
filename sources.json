@@ -980,9 +980,9 @@
       "upstream": "https://github.com/mpv-player/mpv.git",
       "base_commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
       "base_tree": "6ac447c92aaaab6bb72b1cf91f1e401a14c9e1df",
-      "candidate_commit": "44ae77530bbcb6f918463748f7cd1266439c75ad",
-      "candidate_tree": "59c1daea6d747845f9ab04fb13f88c8c1b0ad8f8",
-      "patch_count": 17,
+      "candidate_commit": "b576d09758cc3535e5056e1adb10910d338936a8",
+      "candidate_tree": "932a6ae2579a48040c6485bd69eb9d5bc4444c15",
+      "patch_count": 18,
       "patch_order": [
         "0001-match-enhancement-pictures-and-validate-Wayland-signals.patch",
         "0002-target-the-physical-display-and-retain-cached-PQ-signals.patch",
@@ -1000,7 +1000,8 @@
         "0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch",
         "0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch",
         "0016-keep-pcm-when-passthrough-is-unavailable.patch",
-        "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
+        "0018-finish-active-Dolby-carrier-periods-on-seek.patch",
+        "0019-keep-Dolby-pulls-on-the-realtime-thread.patch"
       ],
       "installed_package_version": "0.42.0-0ubuntu0+rogdv5.8",
       "installed_candidate_commit": "1c71fe3a68bbf7c402ace2661d2ba249b75527ff",

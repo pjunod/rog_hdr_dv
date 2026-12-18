@@ -109,11 +109,24 @@ A pull request for samples can end partway through an IEC 61937 burst.
 Reset previously discarded its remainder and deactivated the stream.
 The new path finishes that one period, drops queued old audio and keeps
 the link active. A slow refill adds zero-filled whole periods. Paused
-seeks, device changes and teardown retain the hard reset. The two Dolby
-formats read on the PipeWire thread loop so a contended queue lock need
-not send an empty buffer from the real-time callback. PipeWire reports
-the sum of the frame counts submitted in buffer sizes. The delay calculation
-now uses those frames directly.
+seeks, device changes and teardown retain the hard reset. Patch 0018 moved Dolby reads to
+the control loop to avoid submitting empty buffers on lock contention.
+That also made delivery wait for a busy loop.
+
+[Patch 0019](../patches/mpv-fel-system-dv/0019-keep-Dolby-pulls-on-the-realtime-thread.patch)
+returns delivery to the real-time callback. It reserves one pull rounded
+to whole bursts, capped at 8192 frames rounded up. A seek revokes unstarted
+bursts. The callback completes the exposed tail and fills a slow seek in
+whole silent periods. The delay reader retries if a concurrent pull moved
+reserved data into playback. Only the reader retries.
+
+The [timing comparison](../evidence/mpv-dolby-realtime-20261218.json)
+used the same two absolute seeks with and without a test-only timer that
+blocked the control loop for 85 ms every three seconds. Record the time
+between successive PipeWire queue trace messages and inspect receiver
+preamble spacing separately. A prompt callback can still carry padding.
+The standalone audio builds used a virtual receiver and a separate HDMI
+check. Neither establishes uninterrupted decoded sound at a TV.
 
 The [bench record](../evidence/mpv-dolby-seek-20261218.json) separates
 the simulated pull output from an ALSA file receiver. For a gated pull

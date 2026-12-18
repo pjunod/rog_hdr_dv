@@ -1,5 +1,13 @@
 # Status — what is working and what remains
 
+**December 18, 2026 — Real-time Dolby delivery.**
+The [follow-up](SYSTEM_DOLBY_VISION.md#dolby-carrier-boundaries-on-seek)
+kept callback intervals under 22 ms during a controlled 85 ms event-loop
+stall. A stressed TrueHD seek still needed 40 ms of padding. Both versions
+delivered full callbacks across the physical HDMI seeks. The acoustic
+control did not distinguish playback from the planned pause, so audible
+recovery remains open. No installation or package pin change.
+
 **December 18, 2026 — Dolby seek source candidate.**
 The [PipeWire seek change](SYSTEM_DOLBY_VISION.md#dolby-carrier-boundaries-on-seek)
 kept the active encoded stream running and preserved period alignment across

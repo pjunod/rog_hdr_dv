@@ -347,6 +347,7 @@ e4422389d58cfbf5afd676ab38b208f27b23e9613c3cfa12c66c57b00f45b336  patches/mpv-fe
 9bf02939c38ef7a32e097e04401ff3d0e2063a39959ca3d9705fdd6e062513f4  patches/mpv-fel-system-dv/0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch
 b31d0881fd437b8a423c41203a45d08286335f450e77b0d931e9bbdbfd036526  patches/mpv-fel-system-dv/0016-keep-pcm-when-passthrough-is-unavailable.patch
 ed3153308c4ad0098fe4d597f431be7fe0f2848b6859cc11d51d944f15a80f3e  patches/mpv-fel-system-dv/0018-finish-active-Dolby-carrier-periods-on-seek.patch
+a479db625e942a3796fbe106b395ba3984e619f39467e5fc853ce77a11873b3b  patches/mpv-fel-system-dv/0019-keep-Dolby-pulls-on-the-realtime-thread.patch
 3256294f1685083681ebf7992e5fa283fabf0675a5589a3ad1a9367bd4461c78  patches/ubuntu-gst-plugins-bad-rpu/0012-va-nvcodec-declare-the-decoder-device-and-dolby-enhancement-layer-composition.patch
 6d391afa45cd95ea03afa9725a444f741add22b21b811888bf175f7d3084ac7d  patches/ubuntu-gst-plugins-bad-rpu/0013-debian-version-the-self-describing-decoders.patch
 e86c00832f10ee981b5c45f08542a41a1201182e640fb3ea4dd2566215af5a37  patches/ubuntu-gst-plugins-good-dovi/0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch
