@@ -1,0 +1,24 @@
+{
+ "kind": "source compile and package-equivalence receipt",
+ "date_utc": "2026-12-18",
+ "change": "mpv-fel-system-dv patch 0017: wait up to 3000 ms for an encoded PipeWire link, keep 50 ms for PCM (rog_hdr_dv#116)",
+ "patch_sha256": "5a8c63f28ed7d9f34a5140e44c996517e17d00b6153f381bb1b9ccf50e23aeb3",
+ "field_observation": "On 2026-12-18 a Cinema prepared-HLS TrueHD start on lab5 with plurx Player 0.5.16 (ao pinned to pipewire, route rog_audio_spatial) fell back to PCM on PipeWire (audio-out-params format s32, not spdif-truehd); WirePlumber logged 'link failed: some node was destroyed before the link was created' with load average about 5. The player and route were correct; mpv's 50 ms encoded initialization deadline expired.",
+ "compile_proof": {
+  "platform": "native x86_64, fleet host under claim, throwaway ubuntu:26.10 container; nothing installed on the host; container, image and host directory removed afterwards",
+  "source": "upstream mpv 0.42 archive (sha256 25709d945552dbb7498a855c942eddbe32636ce5a003afefbd0a5aae0ae0a5b0) with patches 0013-0016 (base) and 0013-0017 (new); meson libplacebo dependency pointed at libplacebo-rog387 as patch 0001 does",
+  "result": "both configured with the pipewire feature and linked with 0 compiler warnings"
+ },
+ "package_equivalence": {
+  "procedure": "Ubuntu 26.10 container, gcc 15.3.0-4ubuntu1 (the shipped 5.10 compiler). Source: mpv_0.42.0-0ubuntu0+rogdv5.10+apt1.dsc (debian.tar.xz sha256 ea6d355f7ec5e3c88405028135ed6d38341a543f8d6bb701432fda9badd2dda8); variant 5.11 adds patch 0017 as a quilt patch and a changelog entry. DEB_BUILD_OPTIONS=parallel=4, DEB_BUILD_PROFILES=\"derivative.ubuntu noudeb\", dpkg-buildpackage -b -uc -us.",
+  "inputs": "The exact private package versions recorded in the shipped 5.10+apt1 buildinfo (FFmpeg +rogdv3 runtime and dev, libdovi +rogdv1, libplacebo-rog1-360 -4, librog-dv-provider1 -5), libplacebo-rog387 -4+ccm001, librog-dv-provider387-1 -5+depfix2+ccm001 and libdisplay-info nativehdr17 from the project APT channel, and libcaca-dev and libcurl4-gnutls-dev, which the shipped 5.10 linked although debian/control does not declare them.",
+  "sdk_input": "The provider387 SDK API 2 development package used for 5.10 was not available. A container-only header was made from the librog-dv-provider387-dev -2 header plus the target v2 struct, dv_provider387_map_v2 (ten parameters, including enhancement_layer_composed) and dv_provider387_last_target_strategy, with types, member offsets and signatures read from the shipped libmpv2 5.10+apt1 DWARF; a static layout check passed. An equivs stub provided rog-dv-provider387-sdk-api (= 2). Nothing was published.",
+  "rebuild_of_shipped_5_10": "Identical to the shipped libmpv2 0.42.0-0ubuntu0+rogdv5.10+apt1: NEEDED (56 libraries), mpv and libmpv2 Depends, provider387 DWARF declarations, and disassembly of all 5885 functions of the stripped library recombined with its dbgsym (addresses normalized; includes every function that calls dv_provider387).",
+  "patch_0017_package": "0.42.0-0ubuntu0+rogdv5.10+apt1 plus 0017 (built locally as 0.42.0-0ubuntu0+rogdv5.11, unpublished): of 5885 functions, the only code change is in the PipeWire output's init (an af_fmt_is_spdif table lookup choosing the 3000 or 50 ms deadline); the other differences are string-constant address shifts and alignment padding.",
+  "not_included": "Patches 0018-0021, which landed after this build; the package to publish must be built from the full series."
+ },
+ "pending": [
+  "Loaded-start A/B on lab5: installed 5.10+apt1 against a 0017 build, about 50 encoded starts each under CPU load, counting 'Could not wait for initialization'. lab5 had no fleet room on 2026-12-18 (CI promises exceed capacity; controller vacant).",
+  "Build, publish and install a package of the full series"
+ ]
+}

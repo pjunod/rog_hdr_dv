@@ -61,10 +61,22 @@ after 50 ms. mpv destroyed the stream mid-link, WirePlumber logged
 the same `spdif-truehd` stream on PulseAudio instead of reaching the PCM
 fallback. An idle laptop linked in about 7 ms. Encoded initialization
 now waits up to three seconds. A rejected route still ends the wait at
-once with a stream error, and PCM keeps 50 ms. The cause is inferred
+once with a stream error (WirePlumber 0.5.17 reports "no target", an
+incompatible passthrough target and link failures this way), and PCM
+keeps 50 ms. The wait runs on mpv's core thread, so a session manager
+that neither links nor errors, such as one that is restarting, now
+holds playback and IPC for up to three seconds instead of 50 ms. The cause is inferred
 from code and journal timing; mpv's log for the failing start was not
 captured. plurx Player separately requests PipeWire when PipeWire
-reports its route.
+reports its route. With that pin (Player 0.5.16), a loaded TrueHD start
+on the ROG on 2026-12-18 (load average about 5) logged the same
+WirePlumber message and fell back to PCM on PipeWire instead, losing
+passthrough the same way. The patch compiles warning-free. An
+unpublished package of the 5.10+apt1 source plus 0017 changes code only
+in the PipeWire output's init deadline: a rebuild of the unchanged
+source in the same environment matched the shipped 5.10 function for
+function ([receipt](../evidence/mpv-encoded-link-deadline-20261218.json)).
+A loaded-start A/B on the ROG has not run yet.
 [Patch 0017](../patches/mpv-fel-system-dv/0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch).
 
 In the private Linux bench, forced AC-3 and TrueHD each reopened once as
