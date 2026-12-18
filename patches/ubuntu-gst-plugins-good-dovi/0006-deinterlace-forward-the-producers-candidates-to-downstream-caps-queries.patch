@@ -1,7 +1,7 @@
-From 000b901156abd0711e3be6bd605d46e4115ffb54 Mon Sep 17 00:00:00 2001
+From 0cc2dc54d26fbfc5c144ff6c2dac355e2459342a Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Thu, 12 Nov 2026 03:30:00 +0000
-Subject: [PATCH]
+Subject: [PATCH 06/11] 
  0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries
 
 ---

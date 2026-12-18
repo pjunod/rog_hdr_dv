@@ -191,10 +191,14 @@ class ManagedPolicyTests(unittest.TestCase):
         source = 'gst-plugins-base1.0'
         spec = managed.families()[source]
         candidate = managed.expected_version(source, spec)
-        self.assertEqual(candidate, '1.28.7-1+rogdv4.ubuntu0.2')
-        ubuntu_source = '1.28.7-1ubuntu0.2'
+        self.assertEqual(candidate, '1.28.7-1+rogdv4.ubuntu0.3')
+        ubuntu_source = '1.28.7-1ubuntu0.3'
         self.assertEqual(managed.reviewed_version(source, spec), ubuntu_source)
-        for relation, previous in (('gt', '1.28.7-1+rogdv3'), ('ge', '1.28.7-1+rogdv1')):
+        for relation, previous in (
+            ('gt', '1.28.7-1+rogdv4.ubuntu0.2'),
+            ('gt', '1.28.7-1+rogdv3'),
+            ('ge', '1.28.7-1+rogdv1'),
+        ):
             with self.subTest(relation=relation, previous=previous):
                 self.assertEqual(subprocess.run(
                     ['dpkg', '--compare-versions', candidate, relation, previous]).returncode, 0)
@@ -204,12 +208,18 @@ class ManagedPolicyTests(unittest.TestCase):
         with patch.object(managed, 'run', return_value=f'Package: {source}\nVersion: {ubuntu_source}\n\n'):
             current = managed.freshness(data)
         managed.publication_freshness(data, rows, current)
-        newer = '1.28.7-1ubuntu0.3'
+        newer = '1.28.7-1ubuntu0.4'
         with patch.object(managed, 'run', return_value=f'Package: {source}\nVersion: {newer}\n\n'):
             with self.assertRaisesRegex(ValueError, 'Ubuntu fixes are waiting'):
                 managed.freshness(data)
         with self.assertRaisesRegex(ValueError, 'no complete published'):
             managed.publication_freshness(data, rows, {source: newer})
+
+    def test_good_security_revision_uses_the_current_release_pin(self):
+        source = 'gst-plugins-good1.0'
+        spec = managed.families()[source]
+        self.assertEqual(managed.expected_version(source, spec), '1.28.7-1ubuntu0.2+rogdv5')
+        self.assertEqual(managed.reviewed_version(source, spec), '1.28.7-1ubuntu0.2')
 
     def test_webkit_publication_requires_exact_reviewed_package_version(self):
         spec = managed.families()['webkit2gtk']

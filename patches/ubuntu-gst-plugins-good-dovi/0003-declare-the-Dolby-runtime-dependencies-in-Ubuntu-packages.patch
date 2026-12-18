@@ -1,30 +1,14 @@
-From a2d4553a8acd5d6917f0602f3e71367e937d63ff Mon Sep 17 00:00:00 2001
+From 9b5ff20b91e79a2031f528cfd07ad9df446597fc Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Thu, 12 Nov 2026 03:30:00 +0000
-Subject: [PATCH]
+Subject: [PATCH 03/11] 
  0003-declare-the-Dolby-runtime-dependencies-in-Ubuntu-packages
 
 ---
- debian/changelog | 7 +++++++
- debian/control   | 4 ++--
- debian/rules     | 7 +++++++
- 3 files changed, 16 insertions(+), 2 deletions(-)
+ debian/control | 4 ++--
+ debian/rules   | 7 +++++++
+ 2 files changed, 9 insertions(+), 2 deletions(-)
 
-diff --git a/debian/changelog b/debian/changelog
-index 0c33aab..980cc34 100644
---- a/debian/changelog
-+++ b/debian/changelog
-@@ -1,3 +1,10 @@
-+gst-plugins-good1.0 (1.28.7-1build1+rogdv1) stonking; urgency=medium
-+
-+  * Carry validated Dolby configuration through the normal qtdemux plugin.
-+  * Require the explicit private base/strict runtime ABI where consumed.
-+
-+ -- ROG HDR contributors <rog-hdr@invalid>  Sun, 08 Nov 2026 04:35:15 +0000
-+
- gst-plugins-good1.0 (1.28.7-1ubuntu0.1) stonking-security; urgency=medium
- 
-   * SECURITY UPDATE: Remote code execution in RTP Processing
 diff --git a/debian/control b/debian/control
 index 6dd645a..3302914 100644
 --- a/debian/control

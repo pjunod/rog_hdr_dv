@@ -1,0 +1,23 @@
+From 96b08ea64e6cf8908f90ae70308583619afc2755 Mon Sep 17 00:00:00 2001
+From: ROG HDR contributors <rog-hdr@invalid>
+Date: Thu, 17 Dec 2026 13:13:31 -0500
+Subject: [PATCH 11/11] debian: target Ubuntu 1.28.7-1ubuntu0.2
+
+---
+ debian/changelog | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/debian/changelog b/debian/changelog
+index 1d655a1..2a0b886 100644
+--- a/debian/changelog
++++ b/debian/changelog
+@@ -1,3 +1,9 @@
++gst-plugins-good1.0 (1.28.7-1ubuntu0.2+rogdv5) stonking; urgency=medium
++
++  * Carry the existing ROG media changes forward onto Ubuntu 1.28.7-1ubuntu0.2.
++
++ -- ROG HDR contributors <rog-hdr@invalid>  Thu, 17 Dec 2026 18:30:00 +0000
++
+ gst-plugins-good1.0 (1.28.7-1ubuntu0.2) stonking; urgency=medium
+ 
+   * Backport the upstream fix for integer overflow in V4L2 encoded-buffer

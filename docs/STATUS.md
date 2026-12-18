@@ -1,5 +1,28 @@
 # Status — what is working and what remains
 
+**December 17, 2026 — Ubuntu package refresh.**
+The five HDR and VRR kernel patches replay cleanly on Ubuntu `7.3.0-15.15`
+(Linux `7.3.5`). The ported GStreamer Base and Good source packages retain
+Ubuntu's new stream-discovery and V4L2 fixes alongside the custom media
+patches. The current GTK4 sink and Showtime accept newer compatible
+GStreamer packages through minimum dependencies. The kernel's five display objects compile with warnings enabled and all four
+DisplayID parser cases pass. Both GStreamer packages passed native builds, their focused runtime tests and
+the live ROG upgrade. The Base package keeps the same generated ABI table as
+its predecessor. The signed release installed exactly nine packages. A live
+FLAC encode and decode pipeline ran to completion. The ROG booted the signed
+`7.3.5-15-nativehdr4` kernel with Secure Boot enabled, NVIDIA `620.73.04`,
+and its original internal-panel EDID. The new kernel is the GRUB default.
+The previous custom and stock kernels remain available for recovery.
+[Kernel rebase](KERNEL_REBASE.md) · [GStreamer port](UBUNTU_UPDATE_RECOVERY.md#december-17-2026-package-refresh).
+
+**December 17, 2026 — NetworkManager security rebase installed.**
+The signed `1.58.1-1ubuntu3.1+rogsleep2` release retains Ubuntu's Whoopsie
+policy removal and the existing suspend fix. The daemon, TUI and both
+library architectures were installed together on the ROG. Wi-Fi and SSH
+recovered, and the running daemon matched the installed package. A new
+physical suspend run remains pending.
+[Package delivery](PACKAGE_DELIVERY.md).
+
 **December 4, 2026 — stock libplacebo and jellyfin-ffmpeg measured against Dolby's reference grade.**
 On 14 retained reconstructed frames from 8 titles, unmodified libplacebo v7.387.0
 lands at a mean ΔE ITP of 17.0 at 100-nit SDR with its default (spline) curve
@@ -20,14 +43,6 @@ pins the deployed adaptive HLS libgcrypt backend. The Ubuntu source, existing
 RTP security patches and installed recovery package are retained. The
 corrected Debian build and package qualification are in progress.
 [Decoder source and regression](../patches/ubuntu-gst-plugins-good-dovi/0010-flacdec-preserve-authored-channel-positions.patch).
-
-**December 3, 2026 — NetworkManager security rebase staged.**
-Ubuntu's signed `1.58.1-1ubuntu3.1` source keeps the Whoopsie policy
-removal. The existing suspend patch replays onto that source as
-`1.58.1-1ubuntu3.1+rogsleep2`. Package qualification covers the daemon,
-TUI and both library architectures. Installation requires a coordinated
-window for the NetworkManager restart.
-[Package delivery](PACKAGE_DELIVERY.md).
 
 **November 29, 2026 — packaged WebKitGTK DTS channel labels verified.**
 GStreamer bad12 maps the DTS core three-front, two-surround layout to

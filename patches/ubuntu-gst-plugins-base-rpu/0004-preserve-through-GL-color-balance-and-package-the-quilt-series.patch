@@ -1,32 +1,16 @@
-From c9d53e4cd1c974ec0b765937ee10d95d2265f333 Mon Sep 17 00:00:00 2001
+From 700e3252f012e90d4690c972aae94b97d8fa65b1 Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Sun, 8 Nov 2026 06:22:00 +0000
-Subject: [PATCH] glcolorbalance: preserve high precision and invalidate
+Subject: [PATCH 4/7] glcolorbalance: preserve high precision and invalidate
  transformed color metadata
 
 ---
- debian/changelog                              |   7 +
  .../rog-dovi-base-api-and-gl-precision.patch  | 403 ++++++++++++++++++
  debian/patches/series                         |   1 +
  ext/gl/gstglcolorbalance.c                    |  11 +-
- 4 files changed, 420 insertions(+), 2 deletions(-)
+ 3 files changed, 413 insertions(+), 2 deletions(-)
  create mode 100644 debian/patches/rog-dovi-base-api-and-gl-precision.patch
 
-diff --git a/debian/changelog b/debian/changelog
-index e047e18..bd1cde3 100644
---- a/debian/changelog
-+++ b/debian/changelog
-@@ -1,3 +1,10 @@
-+gst-plugins-base1.0 (1.28.7-1+rogdv2) unstable; urgency=medium
-+
-+  * Preserve RGBA64 precision in normal GL color-balance processing.
-+  * Drop color-sensitive provenance when pixels are transformed.
-+
-+ -- ROG HDR contributors <rog-hdr@invalid>  Sun, 08 Nov 2026 00:00:00 +0000
-+
- gst-plugins-base1.0 (1.28.7-1+rogdv1) stonking; urgency=medium
- 
-   * Ship frame-owned Dolby RPU metadata and bounded HEVC configuration parsing.
 diff --git a/debian/patches/rog-dovi-base-api-and-gl-precision.patch b/debian/patches/rog-dovi-base-api-and-gl-precision.patch
 new file mode 100644
 index 0000000..85abe6f
@@ -437,13 +421,13 @@ index 0000000..85abe6f
 +   'gstvideoencoder.h',
 +   'gstvideofilter.h',
 diff --git a/debian/patches/series b/debian/patches/series
-index c182ab6..e8dbe81 100644
+index c2429f9..a340501 100644
 --- a/debian/patches/series
 +++ b/debian/patches/series
-@@ -7,3 +7,4 @@
- CVE-2026-111183.patch
- CVE-2026-86476.patch
+@@ -9,3 +9,4 @@ CVE-2026-86476.patch
  CVE-2026-86476-post1.patch
+ LP2171339-parsebin-wait-for-stream-id.patch
+ LP2171339-decodebin3-fail-gracefully-no-collection.patch
 +rog-dovi-base-api-and-gl-precision.patch
 diff --git a/ext/gl/gstglcolorbalance.c b/ext/gl/gstglcolorbalance.c
 index e160afa..01714b4 100644

@@ -407,8 +407,8 @@
     },
     {
       "component": "linux",
-      "base_commit": "0edb54d9220da4f863845a1d1cfdfcf652db51e1",
-      "candidate_commit": "bcb66b157687e8f6d60e6e08b66adf2412eda762",
+      "base_commit": "a53f950dcd007b6c685c09ce1a08f9f4fa50066b",
+      "candidate_commit": "02384612116af6e17c2142c3a830f6da4e1afb99",
       "candidate_identity_scope": "full local Git import of the authenticated Ubuntu source-package payload, then five display patches; import commit IDs are not official Ubuntu Git revisions",
       "patch_count": 5,
       "patch_order": [
@@ -420,6 +420,47 @@
       ],
       "upstream": "https://git.launchpad.net/~ubuntu-kernel/ubuntu/+source/linux/+git/stonking",
       "source_origin": {
+        "kind": "ubuntu-linux-source-deb",
+        "package": "linux-source-7.3.0",
+        "version": "7.3.0-15.15",
+        "source_package": "linux",
+        "underlying_release": "7.3.5",
+        "artifacts": [
+          {
+            "file": "linux-source-7.3.0_7.3.0-15.15_all.deb",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/l/linux/linux-source-7.3.0_7.3.0-15.15_all.deb",
+            "bytes": 199169582,
+            "sha256": "d684cce14481d05dfe8ed90dd14dd040da079eeb32bc64c1a26f7a7c76b5d07c",
+            "apt_metadata_sha512": "a7beec320f1b7daa207692fb9218064459eaa350aaf93a0a6b28d7aa41c874aece0c9b3023cad2ead63376acf817435743a4aaedbbf397c496deaa951e6eafa8"
+          }
+        ],
+        "source_tar": "usr/src/linux-source-7.3.0/linux-source-7.3.0.tar.bz2",
+        "source_tar_sha256": "4d91e7642401bf610ed559d0abafe0dcb0e8690452bdef435c28d8b28e196e8a",
+        "strip_components": 1,
+        "authentication": "Downloaded using the configured Ubuntu signed APT index and verified against its SHA-512. SHA-256 binds the outer package and inner archive.",
+        "import": "Extract the pinned .deb and inner tar into empty directories, then force-add the complete source tree to Git and replay the ordered series. Local commit IDs differ with committer metadata. The exact base and candidate trees must match."
+      },
+      "previous_base_commit": "0edb54d9220da4f863845a1d1cfdfcf652db51e1",
+      "previous_base_tag": "Ubuntu-7.3.0-8.8",
+      "previous_candidate_commit": "bcb66b157687e8f6d60e6e08b66adf2412eda762",
+      "previous_candidate_identity_scope": "local source-subset preparation repository",
+      "base_tree": "0b9c06711cffad2d0cd19f97d9bfcd2ba9b6cdfd",
+      "candidate_tree": "9de28037d40c7882f2fc57a9766f01e7259a7065",
+      "included_upstream_fixes": [
+        {
+          "cve": "CVE-2026-98432",
+          "commit": "e3f33b0a1d89d738e2b913dab519226eaf76e15b",
+          "url": "https://github.com/torvalds/linux/commit/e3f33b0a1d89d738e2b913dab519226eaf76e15b",
+          "verification": "Both inet_sock_destruct() and tcp_v4_reqsk_destructor() use kfree_rcu() in the authenticated Ubuntu 7.3.0-10.10 base. The display series changes neither IPv4 file. This is source verification, not a running-kernel claim."
+        }
+      ],
+      "base_package": "linux-source-7.3.0",
+      "base_version": "7.3.0-15.15",
+      "candidate_status": "All five HDR and VRR patches replay cleanly on authenticated Ubuntu 7.3.0-15.15 (Linux 7.3.5). Replay changes only the DRM display code and its parser tests.",
+      "previous_base_tree": "656fd3abd8a685548a736e87278390f63ff8c7e3",
+      "previous_candidate_tree": "b76fb4d9e81f5b44a840810ffbb341929b765c8d",
+      "previous_base_version": "7.3.0-10.10",
+      "previous_source_origin": {
         "kind": "ubuntu-linux-source-deb",
         "package": "linux-source-7.3.0",
         "version": "7.3.0-10.10",
@@ -441,13 +482,8 @@
         "import": "Extract the pinned .deb and inner tar into fresh owned directories; git add -f -- . captures the complete archive payload. Require base_tree before applying the ordered series. Local import commit IDs differ with committer metadata; exact trees must match.",
         "qualification": "Makefile is released Linux 7.3, not an rc. Ubuntu perf level-4, AppArmor user-namespace restrictions and automatic Secure Boot lockdown are retained. Both IPv4 CVE fixes exist in the unmodified base. Five reviewed display patches apply without conflicts; full source application is separate from build and boot qualification."
       },
-      "previous_base_commit": "d03cf7a92919b0e6ab4e4a756dec41542eb2040f",
-      "previous_base_tag": "Ubuntu-7.3.0-8.8",
-      "previous_candidate_commit": "cd001a94d0689c828653aa2544d19283addb3caa",
-      "previous_candidate_identity_scope": "local source-subset preparation repository",
-      "base_tree": "656fd3abd8a685548a736e87278390f63ff8c7e3",
-      "candidate_tree": "b76fb4d9e81f5b44a840810ffbb341929b765c8d",
-      "rebase": {
+      "candidate_package_version": "7.3.0-15.15+nativehdr4",
+      "previous_rebase": {
         "date": "2026-10-29",
         "previous_displayid_series_count": 4,
         "vrr_patch_import": {
@@ -473,17 +509,11 @@
           "disposition": "Preserved privately; superseded before deployment because the Ubuntu base retains existing downstream security behavior. Its earlier compiler/KUnit results do not qualify the selected Ubuntu source."
         }
       },
-      "included_upstream_fixes": [
-        {
-          "cve": "CVE-2026-98432",
-          "commit": "e3f33b0a1d89d738e2b913dab519226eaf76e15b",
-          "url": "https://github.com/torvalds/linux/commit/e3f33b0a1d89d738e2b913dab519226eaf76e15b",
-          "verification": "Both inet_sock_destruct() and tcp_v4_reqsk_destructor() use kfree_rcu() in the authenticated Ubuntu 7.3.0-10.10 base. The display series changes neither IPv4 file. This is source verification, not a running-kernel claim."
-        }
-      ],
-      "base_package": "linux-source-7.3.0",
-      "base_version": "7.3.0-10.10",
-      "candidate_status": "Ubuntu 7.3.0-10.10 plus five reviewed display patches. Fresh full-source replay, affected W=1 compilation (zero warnings), four parser KUnit tests, complete packages, packaged binary-CVE verification and five NVIDIA615.71.09 modules built against delivered headers all PASS. Urgent target config retains Intel/proprietary-NVIDIA and omits unused AMD/Radeon/Nouveau. Signing, installation and boot remain pending."
+      "rebase": {
+        "date": "2026-12-17",
+        "conflicts": [],
+        "selected_base_reason": "Match the installed Ubuntu generic ABI 15 source and preserve the five-patch custom display series."
+      }
     },
     {
       "component": "wine",
@@ -683,11 +713,11 @@
     },
     {
       "component": "ubuntu-gst-plugins-base-rpu",
-      "base_commit": "11a8782e2732b5a08dd4cfc18c678b4512e27ee4",
-      "base_tree": "0a4ffe526e3ed0e5b110ea90c04cb6040a494872",
-      "candidate_commit": "f5ba2fc4ceafab3ec7be4c5d9fc27e20f3efa649",
-      "candidate_tree": "2c9509099844166b4098296ff1d6578438a532b3",
-      "patch_count": 8,
+      "base_commit": "d5c5ae09bba2b92f38ee1fab430412d315b61289",
+      "base_tree": "962822f87fcc7ebd089b093f255ea021d0469423",
+      "candidate_commit": "dbff99518327f26762f9bbba24ab0e800574f494",
+      "candidate_tree": "086b66deecdcacb2eaca5621039396eef3aa2a5b",
+      "patch_count": 7,
       "patch_order": [
         "0001-video-carry-owned-Dolby-RPU-with-matched-codec-frames.patch",
         "0002-parse-HEVC-Dolby-decoder-configuration-in-pbutils.patch",
@@ -695,25 +725,24 @@
         "0004-preserve-through-GL-color-balance-and-package-the-quilt-series.patch",
         "0005-playsink-keep-caps-features-when-filtering-by-the-converters.patch",
         "0006-debian-version-the-feature-preserving-playsink-converter-bin.patch",
-        "0007-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch",
-        "0008-debian-preserve-private-ABI-version-ordering-on-Ubuntu-security.patch"
+        "0007-debian-target-Ubuntu-1.28.7-1ubuntu0.3.patch"
       ],
       "source_origin": {
         "kind": "ubuntu-source-package",
         "package": "gst-plugins-base1.0",
-        "version": "1.28.7-1ubuntu0.2",
-        "authentication": "Acquired by apt-get source against authenticated Ubuntu signed APT source indexes on 2026-11-20; archive hashes below bind the acquired bytes. The dsc OpenPGP signature was not independently checked.",
-        "import_recipe": "dpkg-source extraction with distribution patches; git add -f of every extracted file except .pc; neutral identity and fixed 2026-11-20T14:00:00+0000 author/committer date.",
+        "version": "1.28.7-1ubuntu0.3",
+        "authentication": "Acquired using Ubuntu's signed APT source indexes on 2026-12-17. The dsc OpenPGP signature was not independently verified.",
+        "import_recipe": "Run dpkg-source extraction with the distribution patches applied. Force-add all extracted paths except .pc to Git, then apply the ordered series. Local commit identities can vary, but the base and candidate trees must match.",
         "artifacts": [
           {
-            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.2.debian.tar.xz",
-            "sha256": "f6d5870d7a968a4e450babf7add03253e0364345982382a31451462e98f4adbd",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.2.debian.tar.xz"
+            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.3.debian.tar.xz",
+            "sha256": "ffe2930dcff09bd69d9afd97cb39e03cb7c1ec7f35ea2503c430f49c0fef914b",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.3.debian.tar.xz"
           },
           {
-            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.2.dsc",
-            "sha256": "73815b574f69e76a91acaae3f9ce92a2ac959b42fb2a6221d43096c173257f36",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.2.dsc"
+            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.3.dsc",
+            "sha256": "06f94179eaacee6b97a27768b8fe8bcd3ac4a80848d8bc60cb7612f9cb8926b0",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.3.dsc"
           },
           {
             "file": "gst-plugins-base1.0_1.28.7.orig.tar.xz",
@@ -727,10 +756,10 @@
           }
         ]
       },
-      "candidate_status": "Metadata-only ordering correction to 1.28.7-1+rogdv4.ubuntu0.2 on authenticated Ubuntu source 1.28.7-1ubuntu0.2. Source-declared minima unchanged; four generated symbols restored. All 49 packaged ELFs retain every non-NOTE allocated section from the tested unpublished cohort; 300 runtime/non-ELF paths are identical. Normal no-clean base and exact-dependency consumer packages completed; consumer payload and non-control metadata are byte-identical. Strict eight-patch replay and fresh normal source-package replay match all 1442 candidate paths/modes. Original 17-case/24-assertion receipts remain retained; no extra native test, installation or publication is claimed.",
-      "previous_candidate_commit": "cba36fc4a933e550806b7be684be4b6a2ba78d79",
-      "previous_candidate_tree": "cec3a85a7a133be9ba69ff9eac587e817ec7d67e",
-      "candidate_package_version": "1.28.7-1+rogdv4.ubuntu0.2",
+      "candidate_status": "All existing custom code is retained on the newer Ubuntu source. Ubuntu's new fixes are unchanged. A fresh extraction of the rebuilt source package matches the replayed Git tree, including modes.",
+      "previous_candidate_commit": "f5ba2fc4ceafab3ec7be4c5d9fc27e20f3efa649",
+      "previous_candidate_tree": "2c9509099844166b4098296ff1d6578438a532b3",
+      "candidate_package_version": "1.28.7-1+rogdv4.ubuntu0.3",
       "previous_source_origin": {
         "kind": "ubuntu-source-package",
         "package": "gst-plugins-base1.0",
@@ -760,8 +789,17 @@
           }
         ]
       },
-      "previous_candidate_package_version": "1.28.7-1ubuntu0.2+rogdv4",
+      "previous_candidate_package_version": "1.28.7-1+rogdv4.ubuntu0.2",
       "candidate_source_package": {
+        "kind": "unsigned-private-source-package",
+        "file": "gst-plugins-base1.0_1.28.7-1+rogdv4.ubuntu0.3.dsc",
+        "sha256": "fa22cfbd44cf8ca4c6a24241d7a34ba784b61ad5d441946101a9d37ea968358b",
+        "debian_archive": {
+          "file": "gst-plugins-base1.0_1.28.7-1+rogdv4.ubuntu0.3.debian.tar.xz",
+          "sha256": "9fb9732b09620c64dc5ec217dc74eae7c8e8a61320c15ff02964a0b19cbc14d0"
+        }
+      },
+      "previous_candidate_source_package": {
         "kind": "unsigned-private-source-package",
         "file": "gst-plugins-base1.0_1.28.7-1+rogdv4.ubuntu0.2.dsc",
         "sha256": "8f2d7a3118764b6a34263106c98590e024b16b605cf8968362b124de2f71bfd9",
@@ -979,11 +1017,58 @@
     },
     {
       "component": "ubuntu-gst-plugins-good-dovi",
-      "base_commit": "3b885453eb48ba92afb374e6445ce2853dfe32af",
-      "base_tree": "c82eb36cbfd3367a4c350956c86322c1be29bd98",
-      "candidate_commit": "0e8344b3f7a5cb4bddb4e818f80d6ed03a9fd71a",
-      "candidate_tree": "aafd8cf3479522a9bddf2a124cdddcdf6d8ed121",
+      "base_commit": "f9e1d0abbbfe5e7233f5863464acdb2a83fc025b",
+      "base_tree": "48577be291798d5d6d82cb345c3cb4229d4a7e64",
+      "candidate_commit": "96b08ea64e6cf8908f90ae70308583619afc2755",
+      "candidate_tree": "3a38d512c0f378ee21a98d2c3718dd2c4b2f3bdc",
       "source_origin": {
+        "kind": "ubuntu-source-package",
+        "package": "gst-plugins-good1.0",
+        "version": "1.28.7-1ubuntu0.2",
+        "authentication": "Acquired using Ubuntu's signed APT source indexes on 2026-12-17. The dsc OpenPGP signature was not independently verified.",
+        "import_recipe": "Run dpkg-source extraction with the distribution patches applied. Force-add all extracted paths except .pc to Git, then apply the ordered series. Local commit identities can vary, but the base and candidate trees must match.",
+        "artifacts": [
+          {
+            "file": "gst-plugins-good1.0_1.28.7-1ubuntu0.2.debian.tar.xz",
+            "sha256": "1bbf90a8f60b2a23a7baf25fb3017a10514c621eff2defaec953850f962e0b11",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7-1ubuntu0.2.debian.tar.xz"
+          },
+          {
+            "file": "gst-plugins-good1.0_1.28.7-1ubuntu0.2.dsc",
+            "sha256": "c7afab0031659e0f03a70a64cf86c0fd82b96ec4dbcf9c997786639b3fbc5d6a",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7-1ubuntu0.2.dsc"
+          },
+          {
+            "file": "gst-plugins-good1.0_1.28.7.orig.tar.xz",
+            "sha256": "87256969c82cf3bc8574301f3e7044a90de0ac500a5a27d8ba38c4dde894dd8b",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7.orig.tar.xz"
+          },
+          {
+            "file": "gst-plugins-good1.0_1.28.7.orig.tar.xz.asc",
+            "sha256": "93ba387fd360430a21463ad416649d5feff3d8a129e235bfe074b48f5f52b147",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7.orig.tar.xz.asc"
+          }
+        ]
+      },
+      "patch_order": [
+        "0001-carry-Dolby-configuration-per-sample-entry.patch",
+        "0002-use-the-shared-HEVC-configuration-parser.patch",
+        "0003-declare-the-Dolby-runtime-dependencies-in-Ubuntu-packages.patch",
+        "0004-matroska-preserve-bounded-track-Dolby-configuration.patch",
+        "0005-package-the-reviewed-Matroska-configuration-series.patch",
+        "0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch",
+        "0007-debian-version-the-filter-forwarding-deinterlacer.patch",
+        "0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch",
+        "0010-flacdec-preserve-authored-channel-positions.patch",
+        "0011-debian-retain-the-adaptive-HLS-crypto-backend.patch",
+        "0011-debian-target-Ubuntu-1.28.7-1ubuntu0.2.patch"
+      ],
+      "patch_count": 11,
+      "candidate_status": "All existing custom code is retained on the newer Ubuntu source. Ubuntu's new fixes are unchanged. A fresh extraction of the rebuilt source package matches the replayed Git tree, including modes.",
+      "previous_candidate_commit": "0e8344b3f7a5cb4bddb4e818f80d6ed03a9fd71a",
+      "previous_candidate_tree": "aafd8cf3479522a9bddf2a124cdddcdf6d8ed121",
+      "candidate_package_version": "1.28.7-1ubuntu0.2+rogdv5",
+      "previous_source_origin": {
         "kind": "ubuntu-source-package",
         "package": "gst-plugins-good1.0",
         "version": "1.28.7-1ubuntu0.1",
@@ -1012,52 +1097,6 @@
           }
         ]
       },
-      "patch_order": [
-        "0001-carry-Dolby-configuration-per-sample-entry.patch",
-        "0002-use-the-shared-HEVC-configuration-parser.patch",
-        "0003-declare-the-Dolby-runtime-dependencies-in-Ubuntu-packages.patch",
-        "0004-matroska-preserve-bounded-track-Dolby-configuration.patch",
-        "0005-package-the-reviewed-Matroska-configuration-series.patch",
-        "0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch",
-        "0007-debian-version-the-filter-forwarding-deinterlacer.patch",
-        "0008-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch",
-        "0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch",
-        "0010-flacdec-preserve-authored-channel-positions.patch",
-        "0011-debian-retain-the-adaptive-HLS-crypto-backend.patch"
-      ],
-      "patch_count": 11,
-      "candidate_status": "The next GStreamer Good build interprets authored FLAC channel masks before PCM negotiation, retaining default order for missing or inconsistent masks. The in-tree regression uses a synthetic six-channel fixture to verify tags, fallback and unchanged samples. Debian packaging explicitly retains the installed adaptive HLS libgcrypt backend. The prior installed rogdv4 source remains the rollback pin, including Ubuntu RTP channel-count security fixes. Normal Debian build and signed package qualification are pending.",
-      "previous_candidate_commit": "a77b312a829f9896d2fb0b246cb0017e085aea6b",
-      "previous_candidate_tree": "ae1db6c29a9e547172bc7693ec698b9b5ade03dd",
-      "candidate_package_version": "1.28.7-1ubuntu0.1+rogdv5",
-      "previous_source_origin": {
-        "kind": "ubuntu-source-package",
-        "artifacts": [
-          {
-            "file": "gst-plugins-good1.0_1.28.7-1build1.debian.tar.xz",
-            "sha256": "2ab86c0bd75f42a0092759590eba79cf22795834cad84dc6c4257605d264f0ef",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7-1build1.debian.tar.xz"
-          },
-          {
-            "file": "gst-plugins-good1.0_1.28.7-1build1.dsc",
-            "sha256": "2056c0fa9ad443f28d16d61ac82563ab5c6f73b97ef36610ba3dafa340b32e50",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7-1build1.dsc"
-          },
-          {
-            "file": "gst-plugins-good1.0_1.28.7.orig.tar.xz",
-            "sha256": "87256969c82cf3bc8574301f3e7044a90de0ac500a5a27d8ba38c4dde894dd8b",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7.orig.tar.xz"
-          },
-          {
-            "file": "gst-plugins-good1.0_1.28.7.orig.tar.xz.asc",
-            "sha256": "93ba387fd360430a21463ad416649d5feff3d8a129e235bfe074b48f5f52b147",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7.orig.tar.xz.asc"
-          }
-        ],
-        "package": "gst-plugins-good1.0",
-        "version": "1.28.7-1build1",
-        "authentication": "Downloaded through configured Ubuntu APT source indexes and SHA256 pinned."
-      },
       "previous_candidate_source_package": {
         "kind": "unsigned-private-source-package",
         "file": "gst-plugins-good1.0_1.28.7-1build1+rogdv3.dsc",
@@ -1067,6 +1106,16 @@
           "sha256": "cc5a2783f3796fc36662e57d156c677a40ecf79cf92b29b297161b29685054ec"
         },
         "rogdv2_replay_receipt": "evidence/gstreamer-matroska-distribution-replay-20261108.json"
+      },
+      "previous_candidate_package_version": "1.28.7-1ubuntu0.1+rogdv5",
+      "candidate_source_package": {
+        "kind": "unsigned-private-source-package",
+        "file": "gst-plugins-good1.0_1.28.7-1ubuntu0.2+rogdv5.dsc",
+        "sha256": "a31fc69afa5b9ee044b9577fdc96f5adbbbeff3b3116ed7604d4b98616e333dc",
+        "debian_archive": {
+          "file": "gst-plugins-good1.0_1.28.7-1ubuntu0.2+rogdv5.debian.tar.xz",
+          "sha256": "cba68530f1e021d292833fc66db9c2fdd2a5e79a2a3af7dea7b408f6182d654b"
+        }
       }
     },
     {
@@ -1339,7 +1388,7 @@
         }
       },
       "candidate_package_version": "1.58.1-1ubuntu3.1+rogsleep2",
-      "candidate_status": "The existing network-filesystem suspend patch replays on Ubuntu 1.58.1-1ubuntu3.1. The source retains Ubuntu's removal of the Whoopsie D-Bus policy patch for CVE-2026-127930 and the unchanged upstream archive. amd64 and i386 package qualification and a new ROG suspend test are pending.",
+      "candidate_status": "The existing network-filesystem suspend patch replays on Ubuntu 1.58.1-1ubuntu3.1. The source retains Ubuntu's removal of the Whoopsie D-Bus policy patch for CVE-2026-127930 and the unchanged upstream archive. The signed NetworkManager cohort with amd64 and i386 libraries was installed on the ROG. The running daemon, Wi-Fi and SSH were verified. A new physical suspend test remains pending.",
       "previous_base_commit": "752d39234cec23c836e865775639da91b290f480",
       "previous_base_tree": "e551e1ad4d39d19acad8a19e82e0a80c9b729eb1",
       "previous_candidate_commit": "8c9269bf355763d4ec8eea31ba114ce88cb852ff",
