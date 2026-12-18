@@ -15,12 +15,14 @@ and its original internal-panel EDID. The new kernel is the GRUB default.
 The previous custom and stock kernels remain available for recovery.
 [Kernel rebase](KERNEL_REBASE.md) · [GStreamer port](UBUNTU_UPDATE_RECOVERY.md#december-17-2026-package-refresh).
 
-**December 17, 2026 — NetworkManager security rebase installed.**
+**December 17, 2026 — NetworkManager security rebase and suspend verified.**
 The signed `1.58.1-1ubuntu3.1+rogsleep2` release retains Ubuntu's Whoopsie
 policy removal and the existing suspend fix. The daemon, TUI and both
 library architectures were installed together on the ROG. Wi-Fi and SSH
-recovered, and the running daemon matched the installed package. A new
-physical suspend run remains pending.
+recovered, and the running daemon matched the installed package. One physical
+`s2idle` cycle on `7.3.5-15-nativehdr4` passed. Wi-Fi reconnected, and the same
+in-progress hard-NFS reader resumed network reads.
+[Suspend test](SUSPEND_NFS_READER.md#nativehdr4-suspend-verification--december-17) ·
 [Package delivery](PACKAGE_DELIVERY.md).
 
 **December 4, 2026 — stock libplacebo and jellyfin-ffmpeg measured against Dolby's reference grade.**
