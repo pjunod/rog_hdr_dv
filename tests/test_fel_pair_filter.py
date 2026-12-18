@@ -38,19 +38,24 @@ UPSTREAM_SHA256 = {
 CANDIDATE_SHA256 = "1a6f2214132119d1c6f0a506588a5722ea556c7d327372c0b4acdf7e79cda780"
 FILTER_PATCH = "0001-match-enhancement-pictures-and-validate-Wayland-signals.patch"
 
-# exact, wrong, base-only, enhancement frames dropped as older than the base.
+# exact, wrong, base-only, enhancement frames dropped as older than the base;
+# then why each base picture went out alone: enhancement EOF, a newer
+# enhancement picture, a full queue. The untimed rows depend on the frame rate
+# mpv guesses timestamps from (25 fps fallback, or the stream's rate).
 EXPECTED = {
-    "aligned": (6, 0, 0, 0),
-    "enhancement_late_within_queue": (8, 0, 0, 0),
-    "enhancement_late_beyond_queue": (8, 0, 3, 3),
-    "equal_timestamps_on_different_pictures": (3, 2, 0, 0),
-    "enhancement_without_timestamps": (4, 0, 2, 1),
-    "enhancement_without_timestamps_one_lost": (1, 3, 2, 1),
-    "enhancement_picture_lost": (4, 0, 1, 0),
-    "enhancement_starts_later": (3, 0, 2, 0),
-    "seek": (5, 0, 0, 0),
-    "base_ends_first": (3, 0, 1, 0),
-    "base_and_enhancement_interleave_in_bursts": (8, 0, 0, 0),
+    "aligned": (6, 0, 0, 0, (0, 0, 0)),
+    "enhancement_late_within_queue": (8, 0, 0, 0, (0, 0, 0)),
+    "enhancement_late_beyond_queue": (8, 0, 3, 3, (0, 0, 3)),
+    "equal_timestamps_on_different_pictures": (3, 2, 0, 0, (0, 0, 0)),
+    "enhancement_without_timestamps": (4, 0, 2, 1, (0, 2, 0)),
+    "enhancement_without_timestamps_one_lost": (1, 3, 2, 1, (1, 1, 0)),
+    "enhancement_without_timestamps_23976": (1, 0, 5, 4, (0, 5, 0)),
+    "enhancement_without_timestamps_one_lost_23976": (1, 0, 5, 4, (1, 4, 0)),
+    "enhancement_picture_lost": (4, 0, 1, 0, (0, 1, 0)),
+    "enhancement_starts_later": (3, 0, 2, 0, (0, 2, 0)),
+    "seek": (5, 0, 0, 0, (0, 0, 0)),
+    "base_ends_first": (3, 0, 1, 0, (1, 0, 0)),
+    "base_and_enhancement_interleave_in_bursts": (8, 0, 0, 0, (0, 0, 0)),
 }
 
 
@@ -92,6 +97,7 @@ class PairFilterTests(unittest.TestCase):
         if not compiler:
             raise AssertionError("a C11 compiler (cc or gcc) is required")
         cls.work = Path(tempfile.mkdtemp(prefix="fel-pair-filter."))
+        cls.addClassCleanup(shutil.rmtree, cls.work, True)
         tree = cls.work / "tree"
         (tree / "filters").mkdir(parents=True)
         for name, digest in UPSTREAM_SHA256.items():
@@ -111,18 +117,22 @@ class PairFilterTests(unittest.TestCase):
         for stub in (HERE / "filters").glob("*.h"):
             shutil.copy(stub, build)
         runner = cls.work / "run_pair_filter"
-        subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
-                        "-Wno-unused-function", "-g", "-fsanitize=address,undefined",
-                        "-fno-sanitize-recover=all", f"-I{build}", f"-I{HERE / 'include'}",
-                        str(HERE / "run_pair_filter.c"), "-o", str(runner)], check=True)
-        out = subprocess.run([str(runner)], check=True, text=True, stdout=subprocess.PIPE).stdout
+        built = subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                                "-Wno-unused-function", "-g", "-fsanitize=address,undefined",
+                                "-fno-sanitize-recover=all", f"-I{build}",
+                                f"-I{HERE / 'include'}", str(HERE / "run_pair_filter.c"),
+                                "-o", str(runner)], text=True, capture_output=True)
+        if built.returncode:
+            raise AssertionError(f"{compiler} could not build the filter runner with "
+                                 f"AddressSanitizer and UBSan:\n{built.stderr}")
+        # The runner counts its own images; LeakSanitizer needs ptrace, which
+        # some runners deny.
+        env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0")
+        out = subprocess.run([str(runner)], check=True, text=True, env=env,
+                             stdout=subprocess.PIPE).stdout
         lines = [json.loads(line) for line in out.splitlines()]
         cls.leaked = lines.pop()["leaked_images"]
         cls.results = {r["scenario"]: r for r in lines}
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.work, ignore_errors=True)
 
     def test_source_is_the_series_candidate(self):
         self.assertEqual(sha256(self.source), CANDIDATE_SHA256)
@@ -136,20 +146,22 @@ class PairFilterTests(unittest.TestCase):
                 self.assertFalse(r["failed"])
                 # Paired metadata always comes from the enhancement picture used.
                 self.assertEqual(r["rpu_errors"], 0)
-                self.assertLessEqual(r["peak_held"], 8)
+                # Each base picture leaves once, in order, unless a seek drops it.
+                self.assertEqual(r["out_of_order"], 0)
+                self.assertEqual(r["exact_pairs"] + r["wrong_pairs"] + r["base_only"],
+                                 r["base_in"] - r["base_reset"])
+                self.assertLessEqual(r["peak_base_queue"], 8)
+                self.assertLessEqual(r["peak_enhancement_queue"], 8)
 
     def test_pairing_outcomes_match_the_record(self):
-        for name, (exact, wrong, base_only, dropped) in EXPECTED.items():
+        for name, (exact, wrong, base_only, dropped, alone) in EXPECTED.items():
             r = self.results[name]
             with self.subTest(name):
                 self.assertEqual((r["exact_pairs"], r["wrong_pairs"], r["base_only"],
                                   r["dropped_enhancement"]), (exact, wrong, base_only, dropped))
-
-    def test_wrong_pairs_come_only_from_equal_or_guessed_timestamps(self):
-        for name, r in self.results.items():
-            if r["wrong_pairs"]:
-                with self.subTest(name):
-                    self.assertTrue(name.startswith(("equal_timestamps", "enhancement_without")))
+                self.assertEqual((r["alone_after_enhancement_eof"],
+                                  r["alone_before_newer_enhancement"],
+                                  r["alone_on_full_queue"]), alone)
 
 
 if __name__ == "__main__":

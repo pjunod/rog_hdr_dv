@@ -10,7 +10,7 @@ A decoded frame without a timestamp rarely reaches the filter. With the default 
 
 ## Regression test
 
-`tests/test_fel_pair_filter.py` compiles the filter exactly as the series builds it. It takes upstream mpv's file at the series base commit, applies the series' own hunk and requires the candidate digest. The filter is built against minimal mpv declarations (`tests/fel_pair_filter/`). The test then runs it over eleven frame sequences whose picture identity is known. It counts exact pairs, wrong pairs (a BL composed with a different EL picture), BL pictures output alone and EL pictures dropped. It also checks that every paired BL picture carries the RPU of its own EL picture.
+`tests/test_fel_pair_filter.py` compiles the filter exactly as the series builds it. It takes upstream mpv's file at the series base commit, applies the series' own hunk and requires the candidate digest. The filter is built against minimal mpv declarations (`tests/fel_pair_filter/`). The test then runs it over thirteen frame sequences whose picture identity is known. It counts exact pairs, wrong pairs (a BL composed with a different EL picture), BL pictures output alone and why, and EL pictures dropped. It also checks four things: every paired BL picture carries the RPU of its own EL picture, every BL picture leaves once and in order, each queue stays within 8 frames, and nothing leaks.
 
 The fast lane fetches the two upstream files and sets `MPV_ENHANCEMENT_PAIR_UPSTREAM`. To run it locally:
 
@@ -28,11 +28,12 @@ MPV_ENHANCEMENT_PAIR_UPSTREAM=$dir PYTHONPATH=tests python3 -m unittest -v test_
 | Sequence | Exact | Wrong | BL alone |
 |---|---|---|---|
 | Two EL pictures carry each other's access-unit timestamps | 3 | **2** | 0 |
-| No EL timestamps, one EL picture lost | 1 | **3** | 2 |
-| No EL timestamps | 4 | 0 | 2 |
+| No EL timestamps, one EL picture lost, guessed at mpv's 25 fps fallback | 1 | **3** | 2 |
+| No EL timestamps, guessed at 25 fps | 4 | 0 | 2 |
+| The same two, guessed at a 24000/1001 fps stream rate | 1 | 0 | 5 |
 | EL ten pictures behind | 8 | 0 | 3 |
-| Seven other sequences (aligned, late within the queue, lost picture, later EL start, seek, BL ends first, bursts) | — | 0 | 0 to 2 |
+| Seven other sequences (aligned, late within the queue, lost picture, later EL start, seek, BL ends first, bursts) | 3 to 8 | 0 | 0 to 2 |
 
-Every wrong pair comes from two different pictures carrying equal timestamps, either recorded or guessed. Ignoring an absent timestamp would remove none of them. The fix that the evidence points to is pairing by picture identity carried from the splitter and decoder.
+Every wrong pair comes from two different pictures carrying equal timestamps. Recorded equal timestamps give wrong pairs at any frame rate. Guessed timestamps give wrong pairs only when a guess lands on another picture's time; otherwise they give BL pictures alone. These synthetic slot times are 40, 30 and 50 ms in turn, so the guessed rows depend on that choice and on the frame rate. With mpv's default `correct-pts`, the filter's own absent-timestamp branch never fires in these runs. The fix that the evidence points to is pairing by picture identity carried from the splitter and decoder.
 
 That fix waits on a reproduction with real Profile 7 FEL media in a real mpv-fel-system-dv build on the ROG. Until then these are synthetic results. The tracking effort is E-9B11A1F45D in the agent effort registry. The same behaviour was first measured against the Cinema helper's pairing matrix (Cinema §5.5).

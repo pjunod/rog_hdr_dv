@@ -40,6 +40,7 @@ struct step {
 struct scenario {
   const char *name, *what;
   struct step steps[64];  // Ends at the first kind of 0.
+  double fps;             // The stream's frame rate; 0 leaves mpv's 25 fps fallback.
 };
 
 #define B(n) {'B', n, OWN}
@@ -50,43 +51,66 @@ struct scenario {
 
 static const struct scenario scenarios[] = {
     {"aligned", "both layers decode in step with their own timestamps",
-     {B(0), E(0), B(1), E(1), B(2), E(2), B(3), E(3), B(4), E(4), B(5), E(5)}},
+     {B(0), E(0), B(1), E(1), B(2), E(2), B(3), E(3), B(4), E(4), B(5), E(5)},
+     0},
     {"enhancement_late_within_queue",
      "the enhancement decoder is five pictures behind, inside the 8-frame queue",
      {B(0), B(1), B(2), B(3), B(4), E(0), B(5), E(1), B(6), E(2), B(7), E(3), E(4),
-      E(5), E(6), E(7)}},
+      E(5), E(6), E(7)},
+     0},
     {"enhancement_late_beyond_queue",
      "the enhancement decoder is ten pictures behind, past the queue",
      {E(0), B(0), B(1), B(2), B(3), B(4), B(5), B(6), B(7), B(8), B(9), B(10), E(1),
-      E(2), E(3), E(4), E(5), E(6), E(7), E(8), E(9), E(10)}},
+      E(2), E(3), E(4), E(5), E(6), E(7), E(8), E(9), E(10)},
+     0},
     {"equal_timestamps_on_different_pictures",
      "the enhancement layer's coded order differs, so its pictures 2 and 1 carry "
      "the access-unit timestamps of base pictures 1 and 2",
-     {B(0), E(0), B(1), E_AT(2, 1), B(2), E_AT(1, 2), B(3), E(3), B(4), E(4)}},
+     {B(0), E(0), B(1), E_AT(2, 1), B(2), E_AT(1, 2), B(3), E(3), B(4), E(4)},
+     0},
     {"enhancement_without_timestamps",
      "no enhancement frame has a timestamp; mpv guesses them at 25 fps",
      {B(0), E_UNTIMED(0), B(1), E_UNTIMED(1), B(2), E_UNTIMED(2), B(3), E_UNTIMED(3),
-      B(4), E_UNTIMED(4), B(5), E_UNTIMED(5)}},
+      B(4), E_UNTIMED(4), B(5), E_UNTIMED(5)},
+     0},
     {"enhancement_without_timestamps_one_lost",
      "as above, and the enhancement decoder never outputs picture 1",
      {B(0), E_UNTIMED(0), B(1), B(2), E_UNTIMED(2), B(3), E_UNTIMED(3), B(4),
-      E_UNTIMED(4), B(5), E_UNTIMED(5)}},
+      E_UNTIMED(4), B(5), E_UNTIMED(5)},
+     0},
+    // The guessed timestamps follow the stream's frame rate, so the two
+    // sequences above also run at a common film rate.
+    {"enhancement_without_timestamps_23976",
+     "no enhancement frame has a timestamp; mpv guesses them at 24000/1001 fps",
+     {B(0), E_UNTIMED(0), B(1), E_UNTIMED(1), B(2), E_UNTIMED(2), B(3), E_UNTIMED(3),
+      B(4), E_UNTIMED(4), B(5), E_UNTIMED(5)},
+     24000.0 / 1001},
+    {"enhancement_without_timestamps_one_lost_23976",
+     "as above at 24000/1001 fps, and picture 1 is lost",
+     {B(0), E_UNTIMED(0), B(1), B(2), E_UNTIMED(2), B(3), E_UNTIMED(3), B(4),
+      E_UNTIMED(4), B(5), E_UNTIMED(5)},
+     24000.0 / 1001},
     {"enhancement_picture_lost",
      "the enhancement decoder never outputs picture 2; timestamps are intact",
-     {B(0), E(0), B(1), E(1), B(2), B(3), E(3), B(4), E(4)}},
+     {B(0), E(0), B(1), E(1), B(2), B(3), E(3), B(4), E(4)},
+     0},
     {"enhancement_starts_later",
      "the stream starts on a base-only random access picture; the enhancement "
      "layer begins at picture 2",
-     {B(0), B(1), B(2), E(2), B(3), E(3), B(4), E(4)}},
+     {B(0), B(1), B(2), E(2), B(3), E(3), B(4), E(4)},
+     0},
     {"seek", "a seek resets both decoders and the filter mid-stream",
      {B(0), E(0), B(1), E(1), B(2), SEEK, B(20), E(20), B(21), E(21), B(22),
-      E(22)}},
+      E(22)},
+     0},
     {"base_ends_first", "the final base picture has no enhancement picture",
-     {B(0), E(0), B(1), E(1), B(2), E(2), B(3)}},
+     {B(0), E(0), B(1), E(1), B(2), E(2), B(3)},
+     0},
     {"base_and_enhancement_interleave_in_bursts",
      "frame-threaded decoders return several pictures at once per layer",
      {B(0), B(1), B(2), B(3), E(0), E(1), E(2), E(3), B(4), B(5), B(6), B(7), E(4),
-      E(5), E(6), E(7)}},
+      E(5), E(6), E(7)},
+     0},
 };
 enum { SCENARIOS = sizeof(scenarios) / sizeof(scenarios[0]) };
 
@@ -100,8 +124,10 @@ static struct {
   struct mp_filter f;
   struct mp_pin pin[PINS];
   struct mp_pin *ppins[2];
-  double last_pts[LAYERS], first_pts[LAYERS];
+  double last_pts[LAYERS], first_pts[LAYERS], fps;
   unsigned epoch;
+  int last_out;             // Picture of the last base frame output, or -1.
+  unsigned base_in, base_reset, out_of_order, peak_layer[LAYERS];
   bool eof, failed;
   unsigned exact, wrong, base_only, dropped_enhancement, peak_held, guessed;
   unsigned alone_eof, alone_newer, alone_queue_full, rpu_errors;
@@ -198,6 +224,10 @@ void mp_pin_in_write(struct mp_pin *p, struct mp_frame frame) {
   }
   struct mp_image *bl = frame.data;
   struct mp_image *el = bl->enhancement_layer;
+  // Base pictures leave once each, in presentation order within a seek epoch.
+  if (bl->epoch != run.epoch || bl->picture <= run.last_out)
+    run.out_of_order++;
+  run.last_out = bl->picture;
   if (!el) {
     run.base_only++;
   } else {
@@ -273,6 +303,10 @@ static void pump(void) {
     unsigned held = (unsigned)(p->num_bl_pending + p->num_el_pending);
     if (held > run.peak_held)
       run.peak_held = held;
+    if ((unsigned)p->num_bl_pending > run.peak_layer[0])
+      run.peak_layer[0] = (unsigned)p->num_bl_pending;
+    if ((unsigned)p->num_el_pending > run.peak_layer[1])
+      run.peak_layer[1] = (unsigned)p->num_el_pending;
     if (run.pin[PIN_OUT].wants)
       return;
   }
@@ -295,7 +329,7 @@ static void deliver(const struct step *s) {
     run.guessed++;
     double base = run.first_pts[layer];
     pts = run.last_pts[layer] == MP_NOPTS_VALUE ? (base == MP_NOPTS_VALUE ? 0 : base)
-                                                : run.last_pts[layer] + 1.0 / 25;
+                                                : run.last_pts[layer] + 1.0 / run.fps;
   }
   run.last_pts[layer] = pts;
   struct mp_image *img = calloc(1, sizeof(*img));
@@ -305,6 +339,8 @@ static void deliver(const struct step *s) {
   img->pts = pts;
   img->picture = s->picture;
   img->epoch = run.epoch;
+  if (!layer)
+    run.base_in++;
   if (layer) {
     AVBufferRef rpu = {(uint8_t *)&rpu_payload[s->picture & 63], sizeof(int)};
     img->dovi = av_buffer_ref(&rpu);
@@ -337,9 +373,15 @@ static void play(const struct scenario *sc) {
   run.f.ppins = run.ppins;
   ((struct priv *)run.f.priv)->el_in = &run.pin[PIN_EL];
   reset_timestamps();
+  run.fps = sc->fps > 0 ? sc->fps : 25;
+  run.last_out = -1;
   for (const struct step *s = sc->steps; s->kind && !run.failed; s++) {
     if (s->kind == 'S') {
       // A seek resets every filter and decoder wrapper; frames in transit go.
+      run.base_reset += (unsigned)((struct priv *)run.f.priv)->num_bl_pending;
+      for (size_t i = 0; i < run.pin[PIN_BL].count; i++)
+        run.base_reset++;
+      run.last_out = -1;
       clear_pins();
       pair_reset(&run.f);
       reset_timestamps();
@@ -362,11 +404,13 @@ int main(void) {
     printf("{\"scenario\":\"%s\",\"exact_pairs\":%u,\"wrong_pairs\":%u,"
            "\"base_only\":%u,\"dropped_enhancement\":%u,\"guessed_timestamps\":%u,"
            "\"alone_after_enhancement_eof\":%u,\"alone_before_newer_enhancement\":%u,"
-           "\"alone_on_full_queue\":%u,\"peak_held\":%u,\"eof\":%s,\"failed\":%s,"
-           "\"rpu_errors\":%u}\n",
+           "\"alone_on_full_queue\":%u,\"peak_held\":%u,\"peak_base_queue\":%u,"
+           "\"peak_enhancement_queue\":%u,\"base_in\":%u,\"base_reset\":%u,"
+           "\"out_of_order\":%u,\"eof\":%s,\"failed\":%s,\"rpu_errors\":%u}\n",
            scenarios[i].name, run.exact, run.wrong, run.base_only,
            run.dropped_enhancement, run.guessed, run.alone_eof, run.alone_newer,
-           run.alone_queue_full, run.peak_held, run.eof ? "true" : "false",
+           run.alone_queue_full, run.peak_held, run.peak_layer[0], run.peak_layer[1],
+           run.base_in, run.base_reset, run.out_of_order, run.eof ? "true" : "false",
            run.failed ? "true" : "false", run.rpu_errors);
     finish();
   }
