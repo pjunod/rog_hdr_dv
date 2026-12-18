@@ -1,5 +1,13 @@
 # Status — what is working and what remains
 
+**December 18, 2026 — Dolby seek alignment.**
+The [offline receiver](SYSTEM_DOLBY_VISION.md#verify-dolby-seeks-offline)
+found no silent periods or decoded tone drops during the updated normal
+and stressed TrueHD runs or the stressed DD+ run. A 4096-frame pull
+immediately after reset previously inserted 40 ms of silence in the
+controlled TrueHD test. The source fix allows up to one pull interval
+before flushing. Production packages and speaker acceptance are unchanged.
+
 **December 18, 2026 — Real-time Dolby delivery.**
 The [follow-up](SYSTEM_DOLBY_VISION.md#dolby-carrier-boundaries-on-seek)
 kept callback intervals under 22 ms during a controlled 85 ms event-loop

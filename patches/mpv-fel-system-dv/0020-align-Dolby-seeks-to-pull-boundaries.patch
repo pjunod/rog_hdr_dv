@@ -1,0 +1,150 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex Agent <codex-agent@invalid>
+Date: Fri, 18 Dec 2026 12:30:57 -0500
+Subject: [PATCH] player: align active Dolby seeks with audio pulls
+
+Delay a queued flushing seek by at most one observed pull interval. Wake the core when the pull finishes, leaving time to refill before the next request. Keep automatic stepping immediate.
+---
+ audio/out/ao.h     |  1 +
+ audio/out/buffer.c | 39 ++++++++++++++++++++++++++++++++++++++-
+ player/core.h      |  1 +
+ player/playloop.c  | 16 ++++++++++++++++
+ 4 files changed, 56 insertions(+), 1 deletion(-)
+
+diff --git a/audio/out/ao.h b/audio/out/ao.h
+index 57f7f8e..68fd637 100644
+--- a/audio/out/ao.h
++++ b/audio/out/ao.h
+@@ -98,6 +98,7 @@ void ao_set_gain(struct ao *ao, float gain);
+ double ao_get_delay(struct ao *ao);
+ void ao_reset(struct ao *ao);
+ void ao_reset_on_seek(struct ao *ao);
++double ao_seek_wait(struct ao *ao, int64_t *deadline_ns);
+ void ao_start(struct ao *ao);
+ void ao_set_paused(struct ao *ao, bool paused, bool eof);
+ void ao_drain(struct ao *ao);
+diff --git a/audio/out/buffer.c b/audio/out/buffer.c
+index 9631d18..35c492c 100644
+--- a/audio/out/buffer.c
++++ b/audio/out/buffer.c
+@@ -42,6 +42,8 @@ struct carrier {
+     // One serialized callback writes without the queue lock on a miss.
+     // Keep deadline, tail and reserve coherent for the delay reader.
+     atomic_uint sequence;
++    atomic_int quantum;
++    atomic_bool wake_seek;
+     atomic_bool active;
+     atomic_bool discard;
+     // Publish a deadline including the tail even on trylock failure. The
+@@ -300,6 +302,36 @@ static int read_carrier(struct ao *ao, void *dst, int samples, int64_t end,
+     return pos;
+ }
+ 
++// Keep the current timeline valid until a callback has taken its last
++// buffer. Start the flush then, leaving one callback interval for refill.
++// A paused, replaced or stalled AO must never hold a seek indefinitely.
++double ao_seek_wait(struct ao *ao, int64_t *deadline_ns)
++{
++    struct carrier *c = ao->buffer_state->carrier;
++    if (!c || !atomic_load(&c->active))
++        return 0;
++
++    int64_t now = mp_time_ns();
++    if (!*deadline_ns) {
++        int frames = atomic_load(&c->quantum);
++        if (!frames)
++            return 0;
++        *deadline_ns = now + MP_TIME_S_TO_NS(frames) / ao->samplerate;
++        atomic_store(&c->wake_seek, true);
++    }
++    if (!atomic_load(&c->wake_seek) || now >= *deadline_ns)
++        return 0;
++    return MP_TIME_NS_TO_S(*deadline_ns - now);
++}
++
++static void carrier_pulled(struct ao *ao, int samples)
++{
++    struct carrier *c = ao->buffer_state->carrier;
++    atomic_store(&c->quantum, samples);
++    if (atomic_exchange(&c->wake_seek, false))
++        ao->wakeup_cb(ao->wakeup_ctx);
++}
++
+ // Read the given amount of samples in the user-provided data buffer. Returns
+ // the number of samples copied. If there is not enough data (buffer underrun
+ // or EOF), return the number of samples that could be copied, and fill the
+@@ -323,6 +355,7 @@ int ao_read_data(struct ao *ao, void **data, int samples, int64_t out_time_ns, b
+             atomic_fetch_add(&p->carrier->sequence, 1);
+             int n = read_carrier(ao, data[0], samples, out_time_ns, eof, false);
+             atomic_fetch_add(&p->carrier->sequence, 1);
++            carrier_pulled(ao, samples);
+             return n;
+         }
+         return 0;
+@@ -334,6 +367,8 @@ int ao_read_data(struct ao *ao, void **data, int samples, int64_t out_time_ns, b
+ 
+     mp_mutex_unlock(&p->lock);
+ 
++    if (p->carrier)
++        carrier_pulled(ao, samples);
+     return pos;
+ }
+ 
+@@ -455,8 +490,10 @@ static void reset_buffer(struct ao *ao, bool seeking)
+ 
+     // Revoke all unstarted periods before touching the queue. Only
+     // the in-flight tail can survive a live seek.
+-    if (p->carrier)
++    if (p->carrier) {
++        atomic_store(&p->carrier->wake_seek, false);
+         atomic_store(&p->carrier->ready, 0);
++    }
+     bool keep = seeking && p->carrier && !p->paused && p->streaming &&
+                 (p->playing || p->seeking);
+     p->seeking = keep;
+diff --git a/player/core.h b/player/core.h
+index f0124c7..edc431f 100644
+--- a/player/core.h
++++ b/player/core.h
+@@ -91,6 +91,7 @@ struct seek_params {
+     enum seek_precision exact;
+     double amount;
+     unsigned flags; // MPSEEK_FLAG_*
++    int64_t carrier_deadline_ns; // queued seek only, zero until armed
+ };
+ 
+ // Information about past video frames that have been sent to the VO.
+diff --git a/player/playloop.c b/player/playloop.c
+index abe6417..6b72fb6 100644
+--- a/player/playloop.c
++++ b/player/playloop.c
+@@ -488,6 +488,7 @@ void queue_seek(struct MPContext *mpctx, enum seek_type type, double amount,
+             .amount = amount,
+             .exact = exact,
+             .flags = flags,
++            .carrier_deadline_ns = seek->carrier_deadline_ns,
+         };
+         return;
+     case MPSEEK_NONE:
+@@ -520,6 +521,21 @@ void execute_queued_seek(struct MPContext *mpctx)
+                 mpctx->ao_chain && !mpctx->restart_complete)
+                 return;
+         }
++        // A 4096-frame pull can start two 3840-frame MAT periods. Avoid
++        // crossing that boundary with an empty queue during a quick seek.
++        if (mpctx->ao && mpctx->audio_status == STATUS_PLAYING &&
++            mpctx->opts->step_sec <= 0 &&
++            mpctx->restart_complete && !mpctx->stop_play &&
++            !get_internal_paused(mpctx) && !(mpctx->seek.flags & MPSEEK_FLAG_NOFLUSH) &&
++            (mpctx->seek.type == MPSEEK_ABSOLUTE || mpctx->seek.type == MPSEEK_RELATIVE ||
++             mpctx->seek.type == MPSEEK_FACTOR))
++        {
++            double wait = ao_seek_wait(mpctx->ao, &mpctx->seek.carrier_deadline_ns);
++            if (wait > 0) {
++                mp_set_timeout(mpctx, wait);
++                return;
++            }
++        }
+         mp_seek(mpctx, mpctx->seek);
+         mpctx->seek = (struct seek_params){0};
+     }
