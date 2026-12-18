@@ -1388,7 +1388,7 @@
         }
       },
       "candidate_package_version": "1.58.1-1ubuntu3.1+rogsleep2",
-      "candidate_status": "The existing network-filesystem suspend patch replays on Ubuntu 1.58.1-1ubuntu3.1. The source retains Ubuntu's removal of the Whoopsie D-Bus policy patch for CVE-2026-127930 and the unchanged upstream archive. The signed NetworkManager cohort with amd64 and i386 libraries was installed on the ROG. The running daemon, Wi-Fi and SSH were verified. A new physical suspend test remains pending.",
+      "candidate_status": "The existing network-filesystem suspend patch replays on Ubuntu 1.58.1-1ubuntu3.1. The source retains Ubuntu's removal of the Whoopsie D-Bus policy patch for CVE-2026-127930 and the unchanged upstream archive. The signed NetworkManager cohort with amd64 and i386 libraries was installed on the ROG. The running daemon, Wi-Fi and SSH were verified. One physical s2idle cycle on 7.3.5-15-nativehdr4 passed on December 17, 2026. Wi-Fi reconnected and the same buffered hard-NFS reader resumed network reads.",
       "previous_base_commit": "752d39234cec23c836e865775639da91b290f480",
       "previous_base_tree": "e551e1ad4d39d19acad8a19e82e0a80c9b729eb1",
       "previous_candidate_commit": "8c9269bf355763d4ec8eea31ba114ce88cb852ff",
