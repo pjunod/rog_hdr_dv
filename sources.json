@@ -1299,15 +1299,54 @@
     },
     {
       "component": "ubuntu-network-manager-suspend",
-      "base_commit": "752d39234cec23c836e865775639da91b290f480",
-      "base_tree": "e551e1ad4d39d19acad8a19e82e0a80c9b729eb1",
-      "candidate_commit": "8c9269bf355763d4ec8eea31ba114ce88cb852ff",
-      "candidate_tree": "92ffc992b3ea08e1e8d04a4de5d911f170668323",
+      "base_commit": "708003a669021d138a1910e19b8b7a4bb9d25c49",
+      "base_tree": "c3aff3323a32a98f6f56ca1e9fcdea4f97f68191",
+      "candidate_commit": "aa11d1021d75692365c514377b4b9a4ea00e2aff",
+      "candidate_tree": "05921dc927f96d5df7e35b49a49b9fa65227da74",
       "patch_count": 1,
       "patch_order": [
         "0001-keep-network-filesystem-devices-up-through-suspend.patch"
       ],
       "source_origin": {
+        "kind": "ubuntu-source-package",
+        "package": "network-manager",
+        "version": "1.58.1-1ubuntu3.1",
+        "authentication": "Retrieved through signed Ubuntu APT source indexes. The archive hashes bind the retrieved bytes. The inline dsc signature could not be verified with the available Ubuntu archive keyring.",
+        "import_recipe": "dpkg-source extraction with distribution patches. Import all extracted files except .pc, including ignored files, with the identity and timestamp below.",
+        "artifacts": [
+          {
+            "file": "network-manager_1.58.1-1ubuntu3.1.dsc",
+            "sha256": "8efa726c1a9c7a9b224e49c7c8883cef21a0b114814da1d7233fb141bb0884ae",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/n/network-manager/network-manager_1.58.1-1ubuntu3.1.dsc"
+          },
+          {
+            "file": "network-manager_1.58.1.orig.tar.bz2",
+            "sha256": "50f0beefa02ff16159177e88379d7819edf6527b2cc25639ab4e62d8a15ca127",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/n/network-manager/network-manager_1.58.1.orig.tar.bz2"
+          },
+          {
+            "file": "network-manager_1.58.1-1ubuntu3.1.debian.tar.xz",
+            "sha256": "066555c5445c1a2db6511721f01c91726532ac8e708107d8c335d523a187a5d3",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/n/network-manager/network-manager_1.58.1-1ubuntu3.1.debian.tar.xz"
+          }
+        ],
+        "source_import": {
+          "git_identity": "ROG HDR contributors <rog-hdr@invalid>",
+          "author_and_committer_date": "2026-12-03T20:35:00-05:00",
+          "commit_subject": "Import Ubuntu network-manager 1.58.1-1ubuntu3.1 after distribution patches, excluding .pc",
+          "include": "git add -f -- . ':(exclude).pc'",
+          "include_ignored": true
+        }
+      },
+      "candidate_package_version": "1.58.1-1ubuntu3.1+rogsleep2",
+      "candidate_status": "The existing network-filesystem suspend patch replays on Ubuntu 1.58.1-1ubuntu3.1. The source retains Ubuntu's removal of the Whoopsie D-Bus policy patch for CVE-2026-127930 and the unchanged upstream archive. amd64 and i386 package qualification and a new ROG suspend test are pending.",
+      "previous_base_commit": "752d39234cec23c836e865775639da91b290f480",
+      "previous_base_tree": "e551e1ad4d39d19acad8a19e82e0a80c9b729eb1",
+      "previous_candidate_commit": "8c9269bf355763d4ec8eea31ba114ce88cb852ff",
+      "previous_candidate_tree": "92ffc992b3ea08e1e8d04a4de5d911f170668323",
+      "previous_candidate_package_version": "1.58.1-1ubuntu3+rogsleep1",
+      "previous_candidate_status": "Built cleanly with the package test suite (85 OK, 0 fail; no test of the new function). In a KVM guest with NetworkManager running, a hard-NFS buffered reader, Sleep(true) and pm_test=freezer: stock 1.58.1-1ubuntu3 takes the NIC (or the bridge port) down and the freeze fails (-EBUSY); the candidate keeps it up and the freeze completes; without an NFS mount the candidate takes the device down as before. Installed on the ROG (amd64 plus a native i386 libnm0 build, nocheck); one real suspend/resume with a hard-NFS reader blocked mid-read passed: freeze 0.025 s, Wi-Fi re-checked and reconnected in about 5 s, reader continued.",
+      "previous_source_origin": {
         "kind": "ubuntu-source-package",
         "package": "network-manager",
         "version": "1.58.1-1ubuntu3",
@@ -1338,8 +1377,7 @@
           "include_ignored": true
         }
       },
-      "candidate_package_version": "1.58.1-1ubuntu3+rogsleep1",
-      "candidate_status": "Built cleanly with the package test suite (85 OK, 0 fail; no test of the new function). In a KVM guest with NetworkManager running, a hard-NFS buffered reader, Sleep(true) and pm_test=freezer: stock 1.58.1-1ubuntu3 takes the NIC (or the bridge port) down and the freeze fails (-EBUSY); the candidate keeps it up and the freeze completes; without an NFS mount the candidate takes the device down as before. Installed on the ROG (amd64 plus a native i386 libnm0 build, nocheck); one real suspend/resume with a hard-NFS reader blocked mid-read passed: freeze 0.025 s, Wi-Fi re-checked and reconnected in about 5 s, reader continued."
+      "previous_patch_sha256": "8156af903e351c3d0c9341c1960aab858590f16d936e2a2ba2b4a9da91785617"
     }
   ]
 }

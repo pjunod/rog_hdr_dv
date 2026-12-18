@@ -384,7 +384,7 @@ b91d3320722f45d7cf4547e7766f0f02c65bf35e1ba31416b989d11664c0002a  patches/ubuntu
 6a95e9a4a5f153d5738ff3594815402c90bb55676639356f3cfbfd70cc7768bf  patches/ubuntu-webkitgtk-native-hdr/0018-webkit-preserve-YUV-range-and-independent-colorimetry.patch
 3ab923795f3025e6333490a7443cc31142c2efe5910accc5ba1be3d13b95d4bd  patches/ubuntu-webkitgtk-native-hdr/0019-cmake-register-YUV-private-headers.patch
 f3c18bb5dcd9a49bbd2985399e18368662f3a0bb266696f4ff4473b387d78b09  patches/ubuntu-webkitgtk-native-hdr/0020-texmap-preserve-YUV-shader-sampling-precision.patch
-8156af903e351c3d0c9341c1960aab858590f16d936e2a2ba2b4a9da91785617  patches/ubuntu-network-manager-suspend/0001-keep-network-filesystem-devices-up-through-suspend.patch
+a06b4b8cc5387af2936d409a04687d53817a9e3320d64c34086ada3355f716cf  patches/ubuntu-network-manager-suspend/0001-keep-network-filesystem-devices-up-through-suspend.patch
 35ba57175443883f0e5dd3ad80a548dccbff004f6ef7ef9ca201be89ed0dbdc6  patches/ubuntu-gst-plugins-base-rpu/0007-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch
 7c6314f74709f2adc39d77b712e14a9dc6d232ef054011add14ce8b5b700eb14  patches/ubuntu-gst-plugins-good-dovi/0008-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch
 b04b7111238ced245521c7f72a8edc134c416bdd145e1e95c919f5103ae306b0  patches/ubuntu-gst-plugins-good-dovi/0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch
