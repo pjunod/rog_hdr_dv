@@ -215,6 +215,12 @@ class ManagedPolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no complete published'):
             managed.publication_freshness(data, rows, {source: newer})
 
+    def test_good_security_revision_uses_the_current_release_pin(self):
+        source = 'gst-plugins-good1.0'
+        spec = managed.families()[source]
+        self.assertEqual(managed.expected_version(source, spec), '1.28.7-1ubuntu0.2+rogdv5')
+        self.assertEqual(managed.reviewed_version(source, spec), '1.28.7-1ubuntu0.2')
+
     def test_webkit_publication_requires_exact_reviewed_package_version(self):
         spec = managed.families()['webkit2gtk']
         pin = json.loads((ROOT / spec['pin']).read_text())
