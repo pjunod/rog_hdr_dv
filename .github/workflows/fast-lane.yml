@@ -49,6 +49,22 @@ jobs:
             showtime-50.0/showtime/play.py showtime-50.0/showtime/mpris.py \
             showtime-50.0/showtime/widgets/window.py showtime-50.0/showtime/widgets/options.py
           printf 'SHOWTIME_PINNED_PLAY=%s\n' "$fixture/showtime-50.0/showtime/play.py" >> "$GITHUB_ENV"
+      - name: Fetch pinned mpv pairing filter source
+        if: ${{ inputs.test_target == 'all' || contains(inputs.test_target, 'test_fel_pair_filter') }}
+        shell: bash
+        run: |
+          commit=b0841e8c4d156b8403dc1876c4cbd9011eb583f3
+          fixture=$(mktemp -d "$RUNNER_TEMP/mpv-pair-filter.XXXXXXXX")
+          for f in c h; do
+            curl --fail --silent --show-error --location --proto '=https' --max-time 30 \
+              --output "$fixture/f_enhancement_pair.$f" \
+              "https://raw.githubusercontent.com/mpv-player/mpv/$commit/filters/f_enhancement_pair.$f"
+          done
+          printf '%s  %s\n' \
+            57bad7aeb9805a386f1dca2bb050d965b279fbab7877a423c872af29d5061959 "$fixture/f_enhancement_pair.c" \
+            a8babd423c326498a6942347dd92897705f88928084cc9afd43ccd0a020e6447 "$fixture/f_enhancement_pair.h" \
+            | sha256sum --check
+          printf 'MPV_ENHANCEMENT_PAIR_UPSTREAM=%s\n' "$fixture" >> "$GITHUB_ENV"
       - name: Selected Python checks
         if: ${{ always() && inputs.test_target != 'none' }}
         env:

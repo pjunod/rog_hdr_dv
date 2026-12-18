@@ -1,5 +1,8 @@
 # Status — what is working and what remains
 
+**December 18, 2026 — FEL layer pairing test.**
+A new [regression test](FEL_LAYER_PAIRING.md) builds mpv's enhancement-layer pairing filter exactly as the series does. It runs the filter over eleven dual-layer sequences with known picture identity. The filter composes wrong pairs in two of them: 2 when two pictures carry each other's timestamps, and 3 when EL timestamps are missing and one EL picture is lost. Real-media reproduction on the ROG comes before any fix. No package or pin changed.
+
 **December 18, 2026 — Dolby seek alignment.**
 The [offline receiver](SYSTEM_DOLBY_VISION.md#verify-dolby-seeks-offline)
 found no silent periods or decoded tone drops during the updated normal
