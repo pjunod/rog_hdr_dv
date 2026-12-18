@@ -980,9 +980,9 @@
       "upstream": "https://github.com/mpv-player/mpv.git",
       "base_commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
       "base_tree": "6ac447c92aaaab6bb72b1cf91f1e401a14c9e1df",
-      "candidate_commit": "0beefd172cfecc422bdfab89b35f17fbda5f3699",
-      "candidate_tree": "e3db6f3598754b3edb92cc11ad89d4df539a3ae2",
-      "patch_count": 16,
+      "candidate_commit": "44ae77530bbcb6f918463748f7cd1266439c75ad",
+      "candidate_tree": "59c1daea6d747845f9ab04fb13f88c8c1b0ad8f8",
+      "patch_count": 17,
       "patch_order": [
         "0001-match-enhancement-pictures-and-validate-Wayland-signals.patch",
         "0002-target-the-physical-display-and-retain-cached-PQ-signals.patch",
@@ -999,7 +999,8 @@
         "0013-fall-back-to-pcm-when-an-encoded-stream-cannot-link.patch",
         "0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch",
         "0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch",
-        "0016-keep-pcm-when-passthrough-is-unavailable.patch"
+        "0016-keep-pcm-when-passthrough-is-unavailable.patch",
+        "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
       ],
       "installed_package_version": "0.42.0-0ubuntu0+rogdv5.8",
       "installed_candidate_commit": "1c71fe3a68bbf7c402ace2661d2ba249b75527ff",

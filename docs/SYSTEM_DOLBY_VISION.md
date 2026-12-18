@@ -101,6 +101,38 @@ process. These checks cover the software policy update after PCM began.
 Attended HDMI receiver testing is deferred.
 [Patch 0016](../patches/mpv-fel-system-dv/0016-keep-pcm-when-passthrough-is-unavailable.patch).
 
+### Dolby carrier boundaries on seek
+
+[Patch 0018](../patches/mpv-fel-system-dv/0018-finish-active-Dolby-carrier-periods-on-seek.patch)
+covers a flushing seek on a running PipeWire E-AC-3 or TrueHD stream.
+A pull request for samples can end partway through an IEC 61937 burst.
+Reset previously discarded its remainder and deactivated the stream.
+The new path finishes that one period, drops queued old audio and keeps
+the link active. A slow refill adds zero-filled whole periods. Paused
+seeks, device changes and teardown retain the hard reset. The two Dolby
+formats read on the PipeWire thread loop so a contended queue lock need
+not send an empty buffer from the real-time callback. PipeWire reports
+the sum of the frame counts submitted in buffer sizes. The delay calculation
+now uses those frames directly.
+
+The [bench record](../evidence/mpv-dolby-seek-20261218.json) separates
+the simulated pull output from an ALSA file receiver. For a gated pull
+test, capture the returned interleaved carrier from its first preamble.
+Record the frame count at each seek, and save independent file-output
+references for continuous playback and each restart. Check the bytes with
+[the capture verifier](../tools/check_dolby_seek.py).
+
+```sh
+python3 tools/check_dolby_seek.py eac3 capture.bin continuous.bin \
+    --seek 1347584 from-4s.bin --seek 1736704 from-9s.bin
+```
+
+The verifier accepts complete zero periods between matching payloads.
+It cannot establish receiver lock. A physical ALSA capture includes startup
+padding and has a different origin from the gated test. Do not substitute
+its wall clock for a pull frame count. These source tests used local files
+and do not establish HLS segment continuity.
+
 ### TrueHD MAT at end of stream
 
 The FFmpeg 8.1.2 IEC 61937 muxer accumulates TrueHD access units in a
