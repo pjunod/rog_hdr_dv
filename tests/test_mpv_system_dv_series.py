@@ -21,6 +21,7 @@ PCM_FALLBACK_POLICY_PATCH = "0016-keep-pcm-when-passthrough-is-unavailable.patch
 DOLBY_ALIGN_PATCH = "0020-align-Dolby-seeks-to-pull-boundaries.patch"
 DOLBY_RT_PATCH = "0019-keep-Dolby-pulls-on-the-realtime-thread.patch"
 DOLBY_SEEK_PATCH = "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
+IMPORT_PATCH = "0021-report-how-each-Dolby-layer-reaches-the-renderer.patch"
 
 
 def entry():
@@ -33,10 +34,10 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-11:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-12:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
                                      PCM_FALLBACK_POLICY_PATCH, DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
-                                     DOLBY_ALIGN_PATCH])
+                                     DOLBY_ALIGN_PATCH, IMPORT_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
@@ -115,6 +116,34 @@ class MpvSystemSeriesTests(unittest.TestCase):
         self.assertEqual(text.count("+            p->dovi_physical_logged = false;"), 1)
         self.assertNotIn("+    p->dovi_physical_logged = true;", text)
         self.assertIn("+++ b/DOCS/man/input.rst", text)
+
+    def test_import_state_is_a_separate_record_with_monotonic_counters(self):
+        text = (SERIES / IMPORT_PATCH).read_text()
+        added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+"))
+        # A sibling property: target-state generation semantics stay untouched.
+        self.assertIn('{"native-dovi-import-state", mp_property_native_dovi_import_state}', added)
+        self.assertNotIn("struct voctrl_native_dovi_target_state", added)
+        # Layer records change the generation and notify only on change.
+        self.assertRegex(added, r"if \(layer_import_equal\(layer, &now\)\)\s+return;\s+\*layer = now;"
+                                r"\s+p->import.generation\+\+;\s+vo_event\(vo, VO_EVENT_WIN_STATE\);")
+        self.assertIn('.path = hwdec ? "hwdec" : "upload"', added)
+        self.assertIn("set_layer_import(p, vo, &p->import.base, layer_import(fp->hwdec, mpi->imgfmt, &par));",
+                      added)
+        self.assertEqual(added.count("(struct voctrl_native_dovi_layer_import){0}"), 2)
+        # Counters follow successful renders only, classify the covering frame by
+        # the render that attested it, and never notify.
+        after = "\n".join(line[1:] for line in text.splitlines() if line[:1] in (" ", "+"))
+        self.assertRegex(after, r'goto done;\s+}\s+// A frame dovi_map attested in this render was composed now;'
+                                r'[^\n]*\n[^\n]*\n\s+p->import.renders\+\+;')
+        self.assertIn("covering_fp->dovi_el_serial == p->dovi_render_serial", added)
+        self.assertIn("p->import.composed_fresh++;", added)
+        self.assertIn("p->import.composed_reused++;", added)
+        counters = added[added.index("p->import.renders++;"):added.index("p->import.composed_reused++;")]
+        self.assertNotIn("vo_event", counters)
+        # Missing layers are unavailable, not zero, and the docs disclaim zero-copy proof.
+        self.assertIn('.unavailable = !e->path', added)
+        self.assertIn("does not prove", added)
+        self.assertIn("does not report DRM format", added)
 
     def test_enhancement_layer_composition_is_a_level(self):
         text = (SERIES / LEVEL_PATCH).read_text()

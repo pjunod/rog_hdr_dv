@@ -1,0 +1,288 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude Agent <claude-agent@invalid>
+Date: Fri, 18 Dec 2026 18:11:36 -0500
+Subject: [PATCH] feat(mpv): report how each Dolby layer reaches the renderer
+
+Linux presentation qualification needs to know whether the base and
+enhancement layers are mapped from decoder surfaces or copied from system
+memory, and whether a presented enhancement-layer composition was made in
+that render or reused from the renderer's cache. native-dovi-target-state
+reports neither, and its generation has target semantics of its own.
+
+Add the read-only native-dovi-import-state for gpu-next. map_frame records,
+per layer of the latest frame it maps, the path (hwdec interop with its
+driver name, upload, or none), the decoder and mapped image formats and the
+size; only a change bumps its generation and notifies. Each successful
+render counts itself, and the presented frame's composition as fresh when
+dovi_map attested it in this render or reused when an earlier render did.
+The counters are monotonic and never notify, so clients read them on demand
+and difference them. Nothing is added to the per-frame path beyond a field
+compare and three increments. The record does not claim zero-copy past the
+mapping, and does not report DRM format modifiers.
+---
+ DOCS/man/input.rst      | 24 +++++++++++++++++
+ player/command.c        | 44 ++++++++++++++++++++++++++++--
+ video/out/vo.h          | 19 +++++++++++++
+ video/out/vo_gpu_next.c | 60 +++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 145 insertions(+), 2 deletions(-)
+
+diff --git a/DOCS/man/input.rst b/DOCS/man/input.rst
+index a3328e4..663e13e 100644
+--- a/DOCS/man/input.rst
++++ b/DOCS/man/input.rst
+@@ -3941,6 +3941,30 @@ Property list
+     mapping, even when the generation is unchanged. ``video-target-params`` continues to describe the encoded
+     video signal and can differ from the physical display target.
+ 
++``native-dovi-import-state``
++    Read-only record of how the ``gpu-next`` renderer receives the base and
++    enhancement layers of the latest frame it mapped into its render queue,
++    with render counters. Other outputs report this property unavailable.
++
++    ``base-path`` and ``enhancement-path`` are ``hwdec`` (the decoder surface
++    is mapped through the interop named by ``base-hwdec`` or
++    ``enhancement-hwdec``), ``upload`` (the planes are copied from system
++    memory) or ``none`` (no such layer). For a mapped layer,
++    ``...-source-format`` is the decoder image format, ``...-mapped-format``
++    the format of the planes the renderer samples, and ``...-width`` and
++    ``...-height`` its size. A layer without a picture leaves these
++    unavailable. ``hwdec`` is the mapping at that layer only; it does not prove
++    that no later pass copies the picture, and it does not report DRM format
++    modifiers. ``generation`` changes, with a notification, whenever either
++    layer record changes.
++
++    ``renders`` counts successful renders. ``composed-fresh`` counts those whose
++    presented frame (the latest at or before the presented instant) had its
++    enhancement layer composed in that render, and ``composed-reused`` those
++    that presented an earlier render's composition from the renderer's cache.
++    The counters only increase while this output exists and send no
++    notification; read them on demand and compare differences.
++
+ ``vo-passes``
+     Contains introspection about the VO's active render passes and their
+     execution times. Not implemented by all VOs.
+diff --git a/player/command.c b/player/command.c
+index 22c8c51..0e5414b 100644
+--- a/player/command.c
++++ b/player/command.c
+@@ -3057,6 +3057,44 @@ static int mp_property_native_dovi_target_state(void *ctx, struct m_property *pr
+     return m_property_read_sub(props, action, arg);
+ }
+ 
++static int mp_property_native_dovi_import_state(void *ctx, struct m_property *prop,
++                                                 int action, void *arg)
++{
++    MPContext *mpctx = ctx;
++    struct voctrl_native_dovi_import_state s = {0};
++    if (!mpctx->video_out || !mpctx->video_out->config_ok ||
++        vo_control(mpctx->video_out, VOCTRL_NATIVE_DOVI_IMPORT_STATE, &s) <= 0)
++        return M_PROPERTY_UNAVAILABLE;
++
++    const struct voctrl_native_dovi_layer_import *b = &s.base, *e = &s.enhancement;
++    char bsrc[16], bmap[16], esrc[16], emap[16];
++    // Absent fields are unavailable, never zero or empty.
++    struct m_sub_property props[] = {
++        {"generation", SUB_PROP_INT64(s.generation)},
++        {"renders", SUB_PROP_INT64(s.renders)},
++        {"composed-fresh", SUB_PROP_INT64(s.composed_fresh)},
++        {"composed-reused", SUB_PROP_INT64(s.composed_reused)},
++        {"base-path", SUB_PROP_STR(b->path ? b->path : "none")},
++        {"base-hwdec", SUB_PROP_STR(b->hwdec ? b->hwdec : ""), .unavailable = !b->hwdec},
++        {"base-source-format", SUB_PROP_STR(mp_imgfmt_to_name_buf(bsrc, 16, b->source_format)),
++         .unavailable = !b->path},
++        {"base-mapped-format", SUB_PROP_STR(mp_imgfmt_to_name_buf(bmap, 16, b->mapped_format)),
++         .unavailable = !b->path},
++        {"base-width", SUB_PROP_INT(b->w), .unavailable = !b->path},
++        {"base-height", SUB_PROP_INT(b->h), .unavailable = !b->path},
++        {"enhancement-path", SUB_PROP_STR(e->path ? e->path : "none")},
++        {"enhancement-hwdec", SUB_PROP_STR(e->hwdec ? e->hwdec : ""), .unavailable = !e->hwdec},
++        {"enhancement-source-format", SUB_PROP_STR(mp_imgfmt_to_name_buf(esrc, 16, e->source_format)),
++         .unavailable = !e->path},
++        {"enhancement-mapped-format", SUB_PROP_STR(mp_imgfmt_to_name_buf(emap, 16, e->mapped_format)),
++         .unavailable = !e->path},
++        {"enhancement-width", SUB_PROP_INT(e->w), .unavailable = !e->path},
++        {"enhancement-height", SUB_PROP_INT(e->h), .unavailable = !e->path},
++        {0}
++    };
++    return m_property_read_sub(props, action, arg);
++}
++
+ static void get_frame_perf(struct mpv_node *node, struct mp_frame_perf *perf)
+ {
+     for (int i = 0; i < perf->count; i++) {
+@@ -4809,6 +4847,7 @@ static const struct m_property mp_properties_base[] = {
+     // Video
+     {"video-target-params", mp_property_tgt_imgparams},
+     {"native-dovi-target-state", mp_property_native_dovi_target_state},
++    {"native-dovi-import-state", mp_property_native_dovi_import_state},
+     {"video-out-params", mp_property_vo_imgparams},
+     {"video-dec-params", mp_property_dec_imgparams},
+     {"video-params", mp_property_vd_imgparams},
+@@ -4970,7 +5009,8 @@ static const char *const *const mp_event_property_change[] = {
+       "video-format", "video-codec", "video-bitrate", "dwidth", "dheight",
+       "width", "height", "container-fps", "aspect", "aspect-name", "vo-configured", "current-vo",
+       "video-dec-params", "osd-dimensions", "hwdec", "hwdec-current", "hwdec-interop",
+-      "window-id", "track-list", "current-tracks", "native-dovi-target-state"),
++      "window-id", "track-list", "current-tracks", "native-dovi-target-state",
++      "native-dovi-import-state"),
+     E(MPV_EVENT_AUDIO_RECONFIG, "audio-format", "audio-codec", "audio-bitrate",
+       "samplerate", "channels", "audio", "volume", "volume-gain", "mute",
+       "current-ao", "audio-codec-name", "audio-params", "track-list", "current-tracks",
+@@ -4986,7 +5026,7 @@ static const char *const *const mp_event_property_change[] = {
+     E(MP_EVENT_WIN_RESIZE, "current-window-scale", "osd-width", "osd-height",
+       "osd-par", "osd-dimensions"),
+     E(MP_EVENT_WIN_STATE, "display-names", "display-fps", "display-width",
+-      "display-height", "native-dovi-target-state"),
++      "display-height", "native-dovi-target-state", "native-dovi-import-state"),
+     E(MP_EVENT_WIN_STATE2, "display-hidpi-scale"),
+     E(MP_EVENT_FOCUS, "focused"),
+     E(MP_EVENT_AMBIENT_LIGHTING_CHANGED, "ambient-light"),
+diff --git a/video/out/vo.h b/video/out/vo.h
+index 073de29..3458ac8 100644
+--- a/video/out/vo.h
++++ b/video/out/vo.h
+@@ -85,6 +85,7 @@ enum mp_voctrl {
+ 
+     VOCTRL_PERFORMANCE_DATA,            // struct voctrl_performance_data*
+     VOCTRL_NATIVE_DOVI_TARGET_STATE,    // struct voctrl_native_dovi_target_state*
++    VOCTRL_NATIVE_DOVI_IMPORT_STATE,    // struct voctrl_native_dovi_import_state*
+ 
+     VOCTRL_SET_CURSOR_VISIBILITY,       // bool*
+ 
+@@ -165,6 +166,24 @@ struct voctrl_native_dovi_target_state {
+     bool enhancement_layer_nlq_active;
+ };
+ 
++// How the renderer receives one layer of the latest frame it mapped.
++struct voctrl_native_dovi_layer_import {
++    const char *path;   // "hwdec" (interop mapping), "upload" (copied), or NULL
++    const char *hwdec;  // interop driver for "hwdec"
++    int source_format;  // decoder image format (IMGFMT_*)
++    int mapped_format;  // format of the planes the renderer samples (IMGFMT_*)
++    int w, h;
++};
++
++// VOCTRL_NATIVE_DOVI_IMPORT_STATE
++struct voctrl_native_dovi_import_state {
++    uint64_t generation; // changes with either layer record
++    struct voctrl_native_dovi_layer_import base, enhancement;
++    // Monotonic: successful renders, and those whose presented frame had its
++    // enhancement layer composed in that render or reused from an earlier one.
++    uint64_t renders, composed_fresh, composed_reused;
++};
++
+ // VOCTRL_PERFORMANCE_DATA
+ #define VO_PERF_SAMPLE_COUNT 256
+ 
+diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
+index 4f907e3..304d16a 100644
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -166,6 +166,8 @@ struct priv {
+     // The frames of the render in progress, so dovi_map can find its frame,
+     // and that render's serial.
+     const struct pl_frame_mix *dovi_mix;
++    // native-dovi-import-state: layer records and render counters.
++    struct voctrl_native_dovi_import_state import;
+     uint64_t dovi_render_serial;
+     pl_renderer rr;
+     pl_queue queue;
+@@ -1037,6 +1039,41 @@ static bool upload_planes_sw(struct vo *vo, pl_gpu gpu, struct mp_image *mpi,
+     return true;
+ }
+ 
++static bool layer_import_equal(const struct voctrl_native_dovi_layer_import *a,
++                               const struct voctrl_native_dovi_layer_import *b)
++{
++    return a->path == b->path && a->hwdec == b->hwdec &&
++           a->source_format == b->source_format &&
++           a->mapped_format == b->mapped_format && a->w == b->w && a->h == b->h;
++}
++
++// Record how a layer of the latest mapped frame reaches the renderer. Only a
++// change bumps the generation and notifies; a steady stream costs a compare.
++static void set_layer_import(struct priv *p, struct vo *vo,
++                             struct voctrl_native_dovi_layer_import *layer,
++                             struct voctrl_native_dovi_layer_import now)
++{
++    if (layer_import_equal(layer, &now))
++        return;
++    *layer = now;
++    p->import.generation++;
++    vo_event(vo, VO_EVENT_WIN_STATE);
++}
++
++static struct voctrl_native_dovi_layer_import layer_import(struct ra_hwdec *hwdec,
++                                                           int source_format,
++                                                           const struct mp_image_params *par)
++{
++    return (struct voctrl_native_dovi_layer_import) {
++        .path = hwdec ? "hwdec" : "upload",
++        .hwdec = hwdec ? hwdec->driver->name : NULL,
++        .source_format = source_format,
++        .mapped_format = par->imgfmt,
++        .w = par->w,
++        .h = par->h,
++    };
++}
++
+ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src,
+                       struct pl_frame *frame)
+ {
+@@ -1123,6 +1160,7 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
+         }
+         p->sw_upload_perf = timer_pool_measure(p->sw_upload_timer);
+     }
++    set_layer_import(p, vo, &p->import.base, layer_import(fp->hwdec, mpi->imgfmt, &par));
+ 
+     // Update chroma location, must be done after initializing planes
+     pl_frame_set_chroma_location(frame, par.chroma_location);
+@@ -1161,12 +1199,21 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
+         if (el_ok) {
+             pl_frame_set_chroma_location(&fp->el_frame, el_par.chroma_location);
+             frame->enhancement_layer = &fp->el_frame;
++            set_layer_import(p, vo, &p->import.enhancement,
++                             layer_import(fp->el_hwdec, el->imgfmt, &el_par));
+         } else {
++            set_layer_import(p, vo, &p->import.enhancement,
++                             (struct voctrl_native_dovi_layer_import){0});
+             MP_WARN(vo, "Failed setting up enhancement layer; "
+                     "rendering base layer only.\n");
+         }
+     }
+ 
++    if (!mpi->enhancement_layer) {
++        set_layer_import(p, vo, &p->import.enhancement,
++                         (struct voctrl_native_dovi_layer_import){0});
++    }
++
+     if (mpi->film_grain)
+         pl_film_grain_from_av(&frame->film_grain, (AVFilmGrainParams *) mpi->film_grain->data);
+ 
+@@ -2094,6 +2141,15 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+         MP_ERR(vo, "Failed rendering frame!\n");
+         goto done;
+     }
++    // A frame dovi_map attested in this render was composed now; one attested
++    // by an earlier render was reused from the mixer cache.
++    p->import.renders++;
++    if (covering_fp && covering_fp->dovi_el_composed) {
++        if (covering_fp->dovi_el_serial == p->dovi_render_serial)
++            p->import.composed_fresh++;
++        else
++            p->import.composed_reused++;
++    }
+     // A mixer cache hit presents the same signal without calling dovi_map.
+     // Preserve the actual successful display envelope, including fallback.
+     p->dovi_last_signal = target.color;
+@@ -2589,6 +2645,10 @@ static int control(struct vo *vo, uint32_t request, void *data)
+         return VO_TRUE;
+     }
+ 
++    case VOCTRL_NATIVE_DOVI_IMPORT_STATE:
++        *(struct voctrl_native_dovi_import_state *)data = p->import;
++        return VO_TRUE;
++
+     case VOCTRL_PERFORMANCE_DATA: {
+         struct voctrl_performance_data *perf = data;
+         copy_frame_info_to_mp(&p->perf_fresh, &perf->fresh, &p->hwdec.perf, &p->sw_upload_perf);

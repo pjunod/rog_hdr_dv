@@ -17,3 +17,4 @@
 0018-finish-active-Dolby-carrier-periods-on-seek.patch
 0019-keep-Dolby-pulls-on-the-realtime-thread.patch
 0020-align-Dolby-seeks-to-pull-boundaries.patch
+0021-report-how-each-Dolby-layer-reaches-the-renderer.patch

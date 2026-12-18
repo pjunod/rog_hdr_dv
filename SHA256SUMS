@@ -400,3 +400,4 @@ f36eaeae1b95e3f959f56439be8348dcbd496175264d80d9cd302f7887ef2c8e  patches/ubuntu
 9d1d233f7dd59562526dd96af0d85d418e0e23b01d186704cceceebb243ff047  patches/ubuntu-ffmpeg-system-dv/0019-publish-no-strict-metadata-for-a-picture-without-its-RPU.patch
 0c3b0763ba3cfc6458e3578c6b2f7af588d0b49219c0170f3134ff60ae20b31d  patches/ubuntu-gst-plugins-base-rpu/0007-debian-target-Ubuntu-1.28.7-1ubuntu0.3.patch
 d55b7b9be924d7cfc2fd71f940f4f079f99a2b2a50bddd82e14365f6b6a5a3ad  patches/ubuntu-gst-plugins-good-dovi/0011-debian-target-Ubuntu-1.28.7-1ubuntu0.2.patch
+02aae78f183b7b06fdcc894ba280a173c46e2197454f3c1c831adb1b38460982  patches/mpv-fel-system-dv/0021-report-how-each-Dolby-layer-reaches-the-renderer.patch
