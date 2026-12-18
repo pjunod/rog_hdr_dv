@@ -18,6 +18,7 @@ PIPEWIRE_LINK_LOSS_PATCH = "0014-reopen-PipeWire-output-after-loss-of-an-encoded
 TRUEHD_EOF_PATCH = "0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch"
 PCM_FALLBACK_POLICY_PATCH = "0016-keep-pcm-when-passthrough-is-unavailable.patch"
 
+DOLBY_ALIGN_PATCH = "0020-align-Dolby-seeks-to-pull-boundaries.patch"
 DOLBY_RT_PATCH = "0019-keep-Dolby-pulls-on-the-realtime-thread.patch"
 DOLBY_SEEK_PATCH = "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
 
@@ -32,14 +33,24 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-10:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-11:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
-                                     PCM_FALLBACK_POLICY_PATCH, DOLBY_SEEK_PATCH, DOLBY_RT_PATCH])
+                                     PCM_FALLBACK_POLICY_PATCH, DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
+                                     DOLBY_ALIGN_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
             digest = hashlib.sha256((SERIES / name).read_bytes()).hexdigest()
             self.assertEqual(sums[f"patches/mpv-fel-system-dv/{name}"], digest, name)
+
+    def test_seek_alignment_is_bounded_and_excludes_automatic_steps(self):
+        patch = (SERIES / DOLBY_ALIGN_PATCH).read_text()
+        added = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
+        for fragment in ("mpctx->opts->step_sec <= 0", "!(mpctx->seek.flags & MPSEEK_FLAG_NOFLUSH)",
+                         "!get_internal_paused(mpctx)", "now >= *deadline_ns",
+                         "atomic_exchange(&c->wake_seek, false)", "mp_set_timeout(mpctx, wait)",
+                         ".carrier_deadline_ns = seek->carrier_deadline_ns"):
+            self.assertIn(fragment, added)
 
     def test_realtime_dolby_pull_reserves_and_revokes_whole_periods(self):
         patch = (SERIES / DOLBY_RT_PATCH).read_text()

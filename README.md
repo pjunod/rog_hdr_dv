@@ -113,7 +113,7 @@ It also retains the PCM decoder after a native fallback while the selected
 route cannot carry the playing track’s encoded format.
 [Private bench results and package status](docs/SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
 
-The [Dolby seek candidate](docs/SYSTEM_DOLBY_VISION.md#dolby-carrier-boundaries-on-seek) finishes a partial DD+ or TrueHD burst before playing the new position. Its real-time callback now reserves whole periods to cover brief queue contention. The package is unchanged.
+The [Dolby seek candidate](docs/SYSTEM_DOLBY_VISION.md#dolby-carrier-boundaries-on-seek) finishes a partial DD+ or TrueHD burst before playing the new position. Its real-time callback now reserves whole periods to cover brief queue contention. The package is unchanged. A [digital receiver check](docs/SYSTEM_DOLBY_VISION.md#verify-dolby-seeks-offline) detects silent periods and decoded tone loss without laptop access.
 
 The paired FFmpeg and mpv TrueHD EOF source changes restored the final MAT
 burst in private Cinema playback. [Source replay and qualification](docs/SYSTEM_DOLBY_VISION.md#truehd-mat-at-end-of-stream).

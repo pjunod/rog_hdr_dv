@@ -146,6 +146,46 @@ padding and has a different origin from the gated test. Do not substitute
 its wall clock for a pull frame count. These source tests used local files
 and do not establish HLS segment continuity.
 
+### Verify Dolby seeks offline
+
+[Patch 0020](../patches/mpv-fel-system-dv/0020-align-Dolby-seeks-to-pull-boundaries.patch)
+aligns queued flushing seeks during active Dolby playback with the end of
+an audio pull. One 4096-frame request can start two 3840-frame TrueHD
+periods. If the queue was just reset, even a 2 ms refill can therefore
+produce 40 ms of silence. The player waits up to the last pull duration
+(21.33 ms at 4096 frames and 192 kHz) before starting the seek. Later
+queued requests keep the deadline. The audio callback never waits for
+the player. Pause, automatic stepping and non-flushing seeks bypass this
+wait. A refill slower than the available interval can still require padding.
+
+Use a virtual PipeWire receiver with an ALSA file sink at 192 kHz and
+16-bit little-endian samples. Capture eight channels for TrueHD or two
+for DD+. Use a 12.5-second stereo 48 kHz fixture with identical 500 Hz
+sines, peak 960 in signed 16-bit samples. Fade in from 0.25 to 0.40 s
+and out from 12.10 to 12.25 s. Encode with FFmpeg TrueHD or E-AC-3
+at 256 kbit/s for DD+. Confirm passthrough. Send absolute exact seeks
+from 7 to 4 seconds and then from 6 to 9 seconds. Save the player events
+separately to confirm both jumps. For stress, the bench build blocks its
+control loop for 85 ms every three seconds. No delay is in the patch.
+
+Run [the fixture verifier](../tools/check_dolby_tone.py) with FFmpeg
+on the path. No TV, microphone, login session or physical sound output
+is needed.
+
+```sh
+python3 tools/check_dolby_tone.py truehd truehd.raw
+python3 tools/check_dolby_tone.py eac3 eac3.raw
+```
+
+The verifier checks whole periods starting at the first sync word.
+It extracts the small 40-sample units of this TrueHD fixture or DD+
+bursts and decodes them. It fails on a silent carrier period or any
+10 ms window below −45 dBFS at 500 Hz outside the first and last half
+second. Use only these short test signals. It cannot detect every
+repeat of an identical tone, establish seek accuracy on its own, or
+measure a receiver's lock and speaker output. The separate byte comparison
+above checks destination identity. See [digital results](../evidence/mpv-dolby-alignment-20261218.json).
+
 ### TrueHD MAT at end of stream
 
 The FFmpeg 8.1.2 IEC 61937 muxer accumulates TrueHD access units in a
