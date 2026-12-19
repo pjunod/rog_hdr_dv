@@ -67,10 +67,10 @@ class MpvSystemSeriesTests(unittest.TestCase):
         self.assertIn("unsigned timing = AV_RB16(pkt->data + 2);", added)
         self.assertRegex(added, r"clock = ctx->unit_clock_pts \+\n\s+\(\(timing - ctx->unit_clock_timing\) & 0xffff\) /\n"
                                 r"\s+\(double\)ctx->codec_rate;")
-        # ...while a container timestamp more than 3 ms off the clock (beyond
-        # Matroska's 1 ms rounding) re-anchors it, as the decoder wrapper
-        # follows any step over 1 ms, so steps and jumps still reach the player.
-        self.assertIn("#define TRUEHD_PTS_SLACK 0.003", added)
+        # ...while a container timestamp more than 2 ms off the clock (beyond two
+        # 1 ms-rounded stamps plus a neighbour unit's stamp) re-anchors it, so
+        # steps and jumps still reach the player.
+        self.assertIn("#define TRUEHD_PTS_SLACK 0.002", added)
         self.assertIn("(clock == MP_NOPTS_VALUE || fabs(pts - clock) > TRUEHD_PTS_SLACK))", added)
         # Units written before the first timestamp are timed back from it.
         self.assertRegex(added, r"ctx->next_burst_pts = pts -\n\s+\(\(timing - ctx->unanchored_burst_timing\) & 0xffff\) /")

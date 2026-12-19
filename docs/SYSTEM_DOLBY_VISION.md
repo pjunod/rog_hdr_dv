@@ -237,17 +237,20 @@ burst and keep the packet's timestamp.
 Patch 0022 labels each TrueHD burst with its own first unit, the unit that
 returned the previous burst. Unit times come from the TrueHD
 `input_timing` sample clock that the muxer itself lays frames out by,
-counted from the previous unit. A container timestamp more than 3 ms off
-that clock re-anchors it; 3 ms covers Matroska's 1 ms rounding. mpv's
-decoder wrapper follows any step over 1 ms, so passthrough now follows the
-same timestamp steps and jumps as decoding. This covers multi-unit
+counted from the previous unit. A container timestamp more than 2 ms off
+that clock re-anchors it; 2 ms covers two 1 ms-rounded Matroska stamps and
+a parser giving a unit its neighbour's stamp. Passthrough therefore follows
+timestamp steps and jumps over 2 ms. mpv's decoder wrapper follows steps
+over 1 ms, so a step or first-stamp error between 1 and 2 ms is followed
+by decoding but stays on the clock with passthrough. This covers multi-unit
 Matroska blocks, where most units carry no timestamp. Units written
 before the first timestamp after a reset are timed back from it. Review
 rejected three earlier versions:
 - one summed burst durations and hid jumps;
 - one used packet timestamps alone and was a frame late with multi-unit
   blocks;
-- one re-anchored only beyond 0.1 s and ignored smaller steps.
+- one re-anchored only beyond 0.1 s and ignored smaller steps (a 3 ms
+  slack that followed was narrowed to 2 ms by a fourth review).
 
 Patch 0023 carries 44.1 kHz-family TrueHD at 176.4 kHz, where the 192 kHz
 carrier had played each 21.77 ms frame in 20 ms.

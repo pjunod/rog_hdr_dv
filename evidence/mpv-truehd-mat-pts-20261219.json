@@ -11,7 +11,7 @@
    "upstream": "Homebrew mpv 0.42.0",
    "probe": "base_commit b0841e8c plus 0015, 0022 and 0023 (0015 is the only earlier series patch that touches ad_spdif.c; 0001 needs the private libplacebo), macOS meson build with mpv's default -Wall -Wextra -Werror set; 0 warnings"
   },
-  "series_tree": "patches 0001-0023 replay onto base_commit to tree adb0408fc4ba1eb24a05b6a6f215d035afdb888e; 0001-0021 replayed to the recorded 0f062bdb2dd496f234caa47752ae2a9fe3e51df9 first"
+  "series_tree": "patches 0001-0023 replay onto base_commit to tree 581f026988dc3fff8d6df669fa549bebbaec9a8e; 0001-0021 replayed to the recorded 0f062bdb2dd496f234caa47752ae2a9fe3e51df9 first"
  },
  "results": {
   "burst_labels": {
@@ -165,7 +165,7 @@
    ],
    "upstream": "0.033-0 at start 0 for every block size",
    "trace": "A temporary trace build (not committed) printed every burst label and re-anchor: from start, bursts were exactly 20.0 ms apart with no re-anchor at 1, 5, 7 and 30 units per block, and 21.77 ms apart at 44.1 kHz. After a seek into 30-unit keyframed blocks, mpv's TrueHD parser dropped the units before the first major sync and gave that unit the block's timestamp, 8.7 ms early. Decoding receives the same stamp; the clock re-anchored to the next block's correct timestamp.",
-   "note": "Mid-stream starts into keyframed blocks begin audio before the video, so mpv logs no delay for either mode and they give no start comparison. A second review measured a packet-timestamp version of 0022 3 ms late at 5 units and 20 ms late at 30 units; the input_timing clock replaced it. A third review found that a 0.1 s re-anchor threshold ignored container steps that decoding follows; the 3 ms slack replaced it."
+   "note": "Mid-stream starts into keyframed blocks begin audio before the video, so mpv logs no delay for either mode and they give no start comparison. A second review measured a packet-timestamp version of 0022 3 ms late at 5 units and 20 ms late at 30 units; the input_timing clock replaced it. A third review found that a 0.1 s re-anchor threshold ignored container steps that decoding follows; a 3 ms slack replaced it, narrowed to 2 ms after a fourth review; all measurements here were rerun at 2 ms."
   },
   "timestamp_step": {
    "columns": [
@@ -189,14 +189,15 @@
     ]
    ],
    "trace": "The trace build showed the burst crossing the step labelled with its own first unit and the next burst 80 ms later (20 + 60)."
-  }
+  },
+  "slack_check": "A fourth review replayed a real variable-timing TrueHD file (about 34k units, input_timing within -0.35 to +0.65 ms of the nominal cadence) and saw no re-anchors."
  },
  "limits": [
   "Offline only: null outputs on macOS with Homebrew FFmpeg (libavformat 63.16), not the target's 8.1.2 with 0017. No Linux package build, install, HDMI output or receiver measurement.",
   "The steady-state offset is inferred, not measured. mpv aligns the labels to the video at start, and labels and content then advance together, so the start offset would persist. mpv's own clock properties cannot show it, because they derive from the same labels.",
   "The EOF drain path (0015 with FFmpeg 0017) did not run: Homebrew FFmpeg's spdifenc has no TrueHD trailer.",
   "Synthetic, regularly timed FFmpeg-encoded streams plus two existing short controls. No variable-rate disc TrueHD and no long run.",
-  "When a unit ends exactly at a MAT frame's end, the next label is one unit (0.83 ms) early. Container timestamps within 3 ms of the input_timing clock are not followed. Neither case was exercised. Back-dating of units written before the first timestamp after a reset did not run: mpv's Matroska parser gives the first unit after a seek a timestamp (see multi_unit_blocks.trace).",
+  "When a unit ends exactly at a MAT frame's end, the next label is one unit (0.83 ms) early. Container timestamps within 2 ms of the input_timing clock are not followed, so a first stamp after a seek that is up to 2 ms early stays until the next seek or a larger step; decoding corrects it at the next block. Neither case was exercised. Back-dating of units written before the first timestamp after a reset did not run: mpv's Matroska parser gives the first unit after a seek a timestamp (see multi_unit_blocks.trace).",
   "After a seek into multi-unit blocks, mpv's TrueHD parser can stamp the first major-sync unit with its block's timestamp, so the first burst is labelled early by the units dropped before it (8.7 ms in the trace) until the next block re-anchors the clock. Decoding receives the same stamp. Not changed here: the fault is in the demuxer's stamping.",
   "When the start falls inside a passthrough burst, mpv keeps the whole burst (mp_aframe_clip_timestamps cannot cut non-PCM frames) and A/V sync absorbs the residual. Unchanged.",
   "E-AC-3 with fewer than six blocks per frame is also accumulated by spdifenc and would be labelled with its last frame. Not tested and not changed: FFmpeg's encoder writes only six-block frames.",

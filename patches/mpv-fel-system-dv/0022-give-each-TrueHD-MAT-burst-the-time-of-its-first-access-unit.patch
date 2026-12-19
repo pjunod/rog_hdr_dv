@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude Agent <claude-agent@invalid>
-Date: Sat, 19 Dec 2026 00:57:54 -0500
+Date: Sat, 19 Dec 2026 01:02:46 -0500
 Subject: [PATCH] fix(mpv): give each TrueHD MAT burst the time of its first
  access unit
 
@@ -21,11 +21,11 @@ Unit times come from the TrueHD input_timing field, the sample clock by
 which spdifenc lays out MAT frames, counted from the previous unit.
 Demuxers leave most units of a multi-unit block without a timestamp, so
 packet timestamps alone put labels up to a frame late again. A container
-timestamp re-anchors the clock when it departs from it by more than 3 ms,
-which covers Matroska's 1 ms rounding. The decoder wrapper follows any
-step over 1 ms, so passthrough follows the same timestamp steps and jumps
-that decoding does. Units written before the first timestamp after a
-reset are timed back from it.
+timestamp re-anchors the clock when it departs from it by more than 2 ms,
+which covers two 1 ms-rounded Matroska stamps and a parser giving a unit
+its neighbour's stamp. Passthrough thus follows timestamp steps and jumps
+over 2 ms; the decoder wrapper follows steps over 1 ms. Units written
+before the first timestamp after a reset are timed back from it.
 
 E-AC-3 in six-block frames, AC-3 and DTS write one packet per burst and
 keep the packet's timestamp.
@@ -34,7 +34,7 @@ keep the packet's timestamp.
  1 file changed, 72 insertions(+), 3 deletions(-)
 
 diff --git a/audio/decode/ad_spdif.c b/audio/decode/ad_spdif.c
-index 8a1d34d..7e7aeb2 100644
+index 8a1d34d..dccf674 100644
 --- a/audio/decode/ad_spdif.c
 +++ b/audio/decode/ad_spdif.c
 @@ -18,6 +18,7 @@
@@ -69,11 +69,11 @@ index 8a1d34d..7e7aeb2 100644
      return pkt->size >= 8 && AV_RB32(pkt->data + 4) == 0xf8726fba;
  }
  
-+// Container timestamps may be rounded to 1 ms (Matroska) and a demuxer's
-+// parser can give a unit its neighbour's timestamp, which is one unit
-+// (under 1 ms) away. Beyond that the decoder follows a timestamp step, so
-+// the unit clock must follow it too.
-+#define TRUEHD_PTS_SLACK 0.003
++// Two container timestamps rounded to 1 ms (Matroska) can differ by 1 ms
++// from the clock between them, and a demuxer's parser can give a unit its
++// neighbour's timestamp, one unit (under 0.91 ms) away. Beyond that the
++// decoder follows a timestamp step, so the unit clock must follow it too.
++#define TRUEHD_PTS_SLACK 0.002
 +
 +// spdifenc lays TrueHD access units out in MAT frames by their input_timing,
 +// a 16-bit sample count at the stream rate. Time each unit on that clock from
