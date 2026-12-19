@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude Agent <claude-agent@invalid>
+Date: Fri, 18 Dec 2026 23:57:45 -0500
+Subject: [PATCH] fix(mpv): give each TrueHD MAT burst the time of its first
+ access unit
+
+spdifenc places TrueHD access units in a 20 ms MAT frame by their input
+timing, 24 to a frame, and returns the frame only when a unit for the next
+frame arrives. ad_spdif labelled each burst with the timestamp of the
+packet whose write returned it, which is that next frame's first unit, so
+every MAT burst was timestamped one frame (20 ms) late.
+
+mpv starts and synchronises audio from these timestamps. With TrueHD
+passthrough it therefore delayed the first burst 20 ms beyond the point it
+chose for decoded audio of the same file, and kept the audio clock 20 ms
+ahead of the sound it was sending. E-AC-3, AC-3 and DTS write one packet
+per burst and were labelled correctly.
+
+0015 already tracks where the next MAT frame begins (the first written
+unit after a reset, then the previous burst's end) to label the burst it
+drains at EOF. Use the same start for every TrueHD burst. Other formats
+keep the packet's timestamp. A reset still clears the chain, so the first
+burst after a seek takes the first unit written after the new major sync.
+---
+ audio/decode/ad_spdif.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/audio/decode/ad_spdif.c b/audio/decode/ad_spdif.c
+index 8a1d34d..4c3fbd4 100644
+--- a/audio/decode/ad_spdif.c
++++ b/audio/decode/ad_spdif.c
+@@ -481,7 +481,15 @@ static void ad_spdif_process(struct mp_filter *da)
+         spdif_ctx->dropped_startup_packets = 0;
+     }
+ 
+-    out = make_spdif_frame(spdif_ctx, pts);
++    // spdifenc places TrueHD access units in a MAT frame by their input
++    // timing, 24 to a frame, and emits the frame only once a unit for the
++    // next one arrives. The packet just written therefore belongs to the
++    // following frame: this one starts where the previous frame ended.
++    double burst_pts = pts;
++    if (spdif_ctx->codec_id == AV_CODEC_ID_TRUEHD &&
++        spdif_ctx->next_burst_pts != MP_NOPTS_VALUE)
++        burst_pts = spdif_ctx->next_burst_pts;
++    out = make_spdif_frame(spdif_ctx, burst_pts);
+     if (out && mp_aframe_get_size(out) > 0)
+         spdif_ctx->next_burst_pts = mp_aframe_end_pts(out);
+ 

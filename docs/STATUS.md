@@ -1,5 +1,8 @@
 # Status — what is working and what remains
 
+**December 19, 2026 — TrueHD passthrough timestamps.**
+mpv labelled every TrueHD MAT burst with the time of the packet that completed it. That packet is the first unit of the next burst, so each label was 20 ms late. With passthrough, mpv started audio 20 ms after the point it chose for decoded audio, and kept its audio clock 20 ms ahead of the sound it sent. [Patch 0022](SYSTEM_DOLBY_VISION.md#truehd-mat-timestamps) labels each burst with its first unit, and an offline start now matches decoding at every tested offset. E-AC-3, AC-3 and DTS were already exact. Source only: no package, install or receiver measurement.
+
 **December 18, 2026 — FEL layer pairing test.**
 A new [regression test](FEL_LAYER_PAIRING.md) builds mpv's enhancement-layer pairing filter exactly as the series does. It runs the filter over thirteen dual-layer sequences with known picture identity. The filter composes wrong pairs whenever two different pictures carry equal timestamps. That gave 2 wrong pairs from recorded timestamps, and 3 more when missing EL timestamps were guessed at mpv's 25 fps fallback with one picture lost; at 23.976 fps those guesses give base-only pictures instead. Real-media reproduction on the ROG comes before any fix. No package or pin changed.
 

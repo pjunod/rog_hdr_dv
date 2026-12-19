@@ -23,6 +23,7 @@ DOLBY_ALIGN_PATCH = "0020-align-Dolby-seeks-to-pull-boundaries.patch"
 DOLBY_RT_PATCH = "0019-keep-Dolby-pulls-on-the-realtime-thread.patch"
 DOLBY_SEEK_PATCH = "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
 IMPORT_PATCH = "0021-report-how-each-Dolby-layer-reaches-the-renderer.patch"
+MAT_PTS_PATCH = "0022-give-each-TrueHD-MAT-burst-the-time-of-its-first-access-unit.patch"
 
 
 def entry():
@@ -35,16 +36,34 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-13:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-14:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
                                      PCM_FALLBACK_POLICY_PATCH, ENCODED_LINK_DEADLINE_PATCH,
                                      DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
-                                     DOLBY_ALIGN_PATCH, IMPORT_PATCH])
+                                     DOLBY_ALIGN_PATCH, IMPORT_PATCH, MAT_PTS_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
             digest = hashlib.sha256((SERIES / name).read_bytes()).hexdigest()
             self.assertEqual(sums[f"patches/mpv-fel-system-dv/{name}"], digest, name)
+
+    def test_a_truehd_mat_burst_takes_the_time_of_its_first_unit(self):
+        text = (SERIES / MAT_PTS_PATCH).read_text()
+        self.assertIn("+++ b/audio/decode/ad_spdif.c", text)
+        added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+"))
+        removed = "\n".join(line[1:] for line in text.splitlines() if line.startswith("-"))
+        # The burst spdifenc returns no longer takes the triggering packet's time...
+        self.assertIn("    out = make_spdif_frame(spdif_ctx, pts);", removed)
+        self.assertIn("    out = make_spdif_frame(spdif_ctx, burst_pts);", added)
+        # ...but, for TrueHD only, the start 0015 chains from the previous burst.
+        self.assertRegex(added, r"double burst_pts = pts;\n\s+if \(spdif_ctx->codec_id == AV_CODEC_ID_TRUEHD &&\n"
+                                r"\s+spdif_ctx->next_burst_pts != MP_NOPTS_VALUE\)\n"
+                                r"\s+burst_pts = spdif_ctx->next_burst_pts;")
+        # The chain itself (set from the first unit, advanced by each burst,
+        # cleared on reset) stays 0015's.
+        self.assertNotIn("next_burst_pts =", added)
+        self.assertIn("spdif_ctx->next_burst_pts = mp_aframe_end_pts(out);",
+                      (SERIES / TRUEHD_EOF_PATCH).read_text())
 
     def test_seek_alignment_is_bounded_and_excludes_automatic_steps(self):
         patch = (SERIES / DOLBY_ALIGN_PATCH).read_text()

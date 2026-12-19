@@ -218,6 +218,31 @@ repeat of an identical tone, establish seek accuracy on its own, or
 measure a receiver's lock and speaker output. The separate byte comparison
 above checks destination identity. See [digital results](../evidence/mpv-dolby-alignment-20261218.json).
 
+### TrueHD MAT timestamps
+
+The IEC 61937 muxer places TrueHD access units in a 20 ms MAT frame by
+their input timing, 24 to a frame. It returns the frame only when a unit
+for the next frame arrives. mpv's `ad_spdif` gave each returned burst the
+timestamp of the packet just written, which is that next frame's first
+unit, so every MAT burst was labelled 20 ms late. mpv starts and
+synchronises audio from these labels. With TrueHD passthrough it started
+audio 20 ms after its start for decoded audio of the same file, and kept
+its audio clock 20 ms ahead of the sound it was sending. E-AC-3, AC-3 and
+DTS write one packet per burst and were already exact.
+
+Patch 0022 labels each TrueHD burst with the start that patch 0015 already
+chains for the EOF burst: the first unit written after a reset, then the
+previous burst's end. A reset still clears the chain.
+
+`probes/truehd-mat-pts/burst_labels.c` shows which packet returns each
+burst. `probes/truehd-mat-pts/measure.sh MPV DIR` compares mpv's audio
+start for passthrough and decoding at four audio offsets. With 0022, the
+passthrough start equals the decoded start at every offset
+([receipt](../evidence/mpv-truehd-mat-pts-20261219.json)). The receipt is
+offline and covers mpv only: there is no package, HDMI output or receiver
+measurement yet. When a start falls inside a burst, mpv still keeps the
+whole burst and lets A/V sync absorb the difference.
+
 ### TrueHD MAT at end of stream
 
 The FFmpeg 8.1.2 IEC 61937 muxer accumulates TrueHD access units in a
