@@ -275,6 +275,7 @@ has the remote and branch rules.
 | [GTK display target](docs/GDK_DISPLAY_TARGET.md) | Proposed native preferred-target snapshot API, source pins and remaining GTK/GStreamer checks |
 | [HDR foundations](docs/QUALIFIED_HDR_FOUNDATIONS.md) | The reviewed main-targeting source batch and its provenance |
 | [Display diagnostics](docs/DISPLAY_DIAGNOSTICS.md) | The read-only inspector and Wayland colour probe |
+| [IEC 61937 capture scanner](tools/scan_iec61937.py) · [tests](tests/test_scan_iec61937.py) | Segments a raw E-AC-3 or TrueHD passthrough capture, reports what fills each gap and fails on burst violations; the pause payload and Pd checks are provisional until IEC 61937-1 clause 7.2 is read |
 | [Suspend with an NFS reader](docs/SUSPEND_NFS_READER.md) | Why an attended request produced two kernel freezer failures, integration ownership and the remaining qualification |
 | [ICC characterisation](docs/ICC_CHARACTERISATION.md) | Reading factory profiles without applying them |
 | [Panel measurement](docs/PANEL_MEASUREMENT.md) | The optical procedure required before any calibration claim |
