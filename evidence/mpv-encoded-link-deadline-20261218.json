@@ -3,7 +3,7 @@
  "date_utc": "2026-12-18",
  "change": "mpv-fel-system-dv patch 0017: wait up to 3000 ms for an encoded PipeWire link, keep 50 ms for PCM (rog_hdr_dv#116)",
  "patch_sha256": "5a8c63f28ed7d9f34a5140e44c996517e17d00b6153f381bb1b9ccf50e23aeb3",
- "field_observation": "On 2026-12-18 a Cinema prepared-HLS TrueHD start on lab5 with plurx Player 0.5.16 (ao pinned to pipewire, route rog_audio_spatial) fell back to PCM on PipeWire (audio-out-params format s32, not spdif-truehd); WirePlumber logged 'link failed: some node was destroyed before the link was created' with load average about 5. The player and route were correct; mpv's 50 ms encoded initialization deadline expired.",
+ "field_observation": "On 2026-12-18 a Cinema prepared-HLS TrueHD start on lab5 with plurx Player 0.5.16 (ao pinned to pipewire, route rog_audio_spatial) fell back to PCM on PipeWire (audio-out-params format s32, not spdif-truehd); WirePlumber logged 'link failed: some node was destroyed before the link was created' with load average about 5. The player and route were correct. The cause, mpv's 50 ms encoded initialization deadline expiring before the link, is inferred from code and journal timing; mpv's own log for the start was not captured.",
  "compile_proof": {
   "platform": "native x86_64, fleet host under claim, throwaway ubuntu:26.10 container; nothing installed on the host; container, image and host directory removed afterwards",
   "source": "upstream mpv 0.42 archive (sha256 25709d945552dbb7498a855c942eddbe32636ce5a003afefbd0a5aae0ae0a5b0) with patches 0013-0016 (base) and 0013-0017 (new); meson libplacebo dependency pointed at libplacebo-rog387 as patch 0001 does",
