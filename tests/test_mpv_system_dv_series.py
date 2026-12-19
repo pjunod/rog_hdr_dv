@@ -23,6 +23,8 @@ DOLBY_ALIGN_PATCH = "0020-align-Dolby-seeks-to-pull-boundaries.patch"
 DOLBY_RT_PATCH = "0019-keep-Dolby-pulls-on-the-realtime-thread.patch"
 DOLBY_SEEK_PATCH = "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
 IMPORT_PATCH = "0021-report-how-each-Dolby-layer-reaches-the-renderer.patch"
+MAT_PTS_PATCH = "0022-give-each-TrueHD-MAT-burst-the-time-of-its-first-access-unit.patch"
+MAT_RATE_PATCH = "0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch"
 
 
 def entry():
@@ -35,16 +37,58 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-13:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-15:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
                                      PCM_FALLBACK_POLICY_PATCH, ENCODED_LINK_DEADLINE_PATCH,
                                      DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
-                                     DOLBY_ALIGN_PATCH, IMPORT_PATCH])
+                                     DOLBY_ALIGN_PATCH, IMPORT_PATCH, MAT_PTS_PATCH,
+                                     MAT_RATE_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
             digest = hashlib.sha256((SERIES / name).read_bytes()).hexdigest()
             self.assertEqual(sums[f"patches/mpv-fel-system-dv/{name}"], digest, name)
+
+    def test_a_truehd_mat_burst_takes_the_time_of_its_first_unit(self):
+        text = (SERIES / MAT_PTS_PATCH).read_text()
+        self.assertIn("+++ b/audio/decode/ad_spdif.c", text)
+        added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+"))
+        removed = "\n".join(line[1:] for line in text.splitlines() if line.startswith("-"))
+        # The returned burst no longer takes the time of the packet that returned it...
+        self.assertIn("    out = make_spdif_frame(spdif_ctx, pts);", removed)
+        self.assertIn("    double burst_pts = truehd ? spdif_ctx->next_burst_pts : pts;", added)
+        self.assertIn("    out = make_spdif_frame(spdif_ctx, burst_pts);", added)
+        # ...but that of its own first unit, the unit that returned the previous
+        # burst. Not a running sum of burst durations, which hid timestamp jumps.
+        self.assertIn("spdif_ctx->next_burst_pts = truehd ? pts : mp_aframe_end_pts(out);", added)
+        self.assertIn("spdif_ctx->next_burst_pts = mp_aframe_end_pts(out);", removed)
+        # Unit times follow the TrueHD input_timing clock from the previous unit,
+        # so units a demuxer left without (or with a wrong) timestamp are timed...
+        self.assertIn("unsigned timing = AV_RB16(pkt->data + 2);", added)
+        self.assertRegex(added, r"clock = ctx->unit_clock_pts \+\n\s+\(\(timing - ctx->unit_clock_timing\) & 0xffff\) /\n"
+                                r"\s+\(double\)ctx->codec_rate;")
+        # ...while a container timestamp more than 2 ms off the clock (beyond two
+        # 1 ms-rounded stamps plus a neighbour unit's stamp) re-anchors it, so
+        # steps and jumps still reach the player.
+        self.assertIn("#define TRUEHD_PTS_SLACK 0.002", added)
+        self.assertIn("(clock == MP_NOPTS_VALUE || fabs(pts - clock) > TRUEHD_PTS_SLACK))", added)
+        # Units written before the first timestamp are timed back from it.
+        self.assertRegex(added, r"ctx->next_burst_pts = pts -\n\s+\(\(timing - ctx->unanchored_burst_timing\) & 0xffff\) /")
+        self.assertIn("            spdif_ctx->unanchored_burst_timing = spdif_ctx->unit_timing;", added)
+        self.assertIn("        pts = truehd_unit_pts(spdif_ctx, spdif_ctx->avpkt, pts);", added)
+        # A reset (seek) clears the clock with the burst chain.
+        self.assertEqual(added.count("spdif_ctx->unit_clock_pts = MP_NOPTS_VALUE;"), 2)
+        self.assertEqual(added.count("spdif_ctx->unanchored_burst_timing = -1;"), 2)
+        # The EOF drain keeps 0015's next_burst_pts label.
+        eof = (SERIES / TRUEHD_EOF_PATCH).read_text()
+        self.assertIn("+        out = make_spdif_frame(ctx, ctx->next_burst_pts);", eof)
+
+    def test_44100_family_truehd_uses_the_176400_carrier(self):
+        text = (SERIES / MAT_RATE_PATCH).read_text()
+        self.assertIn("+++ b/audio/decode/ad_spdif.c", text)
+        self.assertRegex(text, r"\n-        samplerate +=\s*192000;\n")
+        self.assertRegex(text, r"\+        samplerate +=\s*c_rate > 0 && c_rate % 44100 == 0\n"
+                               r"\+\s+\? 176400 : 192000;")
 
     def test_seek_alignment_is_bounded_and_excludes_automatic_steps(self):
         patch = (SERIES / DOLBY_ALIGN_PATCH).read_text()
