@@ -4,11 +4,11 @@
  "change": "mpv-fel-system-dv patch 0021: native-dovi-import-state (rog_hdr_dv#121)",
  "source": {
   "package": "mpv_0.42.0-0ubuntu0+rogdv5.10+apt1 (orig sha256 25709d94..., debian.tar.xz sha256 ea6d355f...), quilt series 0001-0016",
-  "added": "0021-report-how-each-Dolby-layer-reaches-the-renderer.patch as the last quilt patch; quilt push -a --fuzz=0 applied it without fuzz (0018-0020 are not in this source and 0021 does not depend on them)",
-  "series_candidate_tree": "b84346d20ab71f7ade5e86de11dba66d9d887919 (patches 0001-0021 replayed onto base_commit)"
+  "added": "0021-report-how-each-Dolby-layer-reaches-the-renderer.patch (sha256 cae37e7519283765b7b6d7485f11148a39291e2185911476bbf4055888d0352c, the post-review revision) as the last quilt patch; quilt push -a --fuzz=0 applied it without fuzz (0017-0020 are not in this source and 0021 does not depend on them)",
+  "series_candidate_tree": "3e09d5c8936ba0b3542e4dd6b7f17d5e70e1971a (patches 0001-0021 replayed onto base_commit)"
  },
  "compile": {
-  "platform": "native x86_64 Linux, nuc3 under fleet claim 4e12bd08 (6 GiB, 4 CPUs), throwaway ubuntu:26.10 container; nothing installed on the host",
+  "platform": "native x86_64 Linux, nuc3 under fleet claim 6e39b854 (6 GiB, 4 CPUs), throwaway ubuntu:26.10 container; nothing installed on the host; host directory and container removed afterwards",
   "procedure": "The 5.11 package procedure (E-2F9343736C, 2026-12-18) unchanged except for the added patch and a local changelog entry 0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1: same private inputs, the provider387 -2 SDK headers with the DWARF-recovered API 2 declarations and layout check, the equivs SDK API stub, DEB_BUILD_PROFILES=\"derivative.ubuntu noudeb\" dpkg-buildpackage -b with parallel=4.",
   "container_only_relaxation": "libplacebo-rog1-360 and librog-dv-provider1 exact (=) Depends were relaxed to >= in container copies, because the image's libc6 2.44-1ubuntu2.2 and runtime libraries are newer than their pins; the input files are unchanged.",
   "inputs_sha256": {
@@ -32,15 +32,19 @@
   },
   "result": "dpkg-buildpackage succeeded. 0 compiler warnings; the only build warnings are the two single-label email notices earlier builds also had. libmpv contains the native-dovi-import-state property name.",
   "outputs_sha256": {
-   "libmpv-dev_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.deb": "69bf82e38c88c8274adf3fea437e8908fe2e82855fcde5a626853515630cc9c3",
-   "libmpv2_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.deb": "c09557aece209df9aae6e1aad2147bbfa1f82e743f31a59e4dab257f766ec0b8",
-   "mpv_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.buildinfo": "f8cb1bfc9a0116321141d77a8f6e674cd97233e49aafc610eb1eea63fcfee114",
-   "mpv_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.deb": "fabdafefbe60442b501f4e89eee56d2c6dab645e10d9c92a4b7c9c4c5667f3c3"
-  }
+   "libmpv-dev_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.deb": "a2248052f54040b71200b7b4467755ee426fe053c66ad6c77aa751fb6e7d5af5",
+   "libmpv2_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.deb": "717b1c85dcca4da97916457bbcac386f938339dfd1aef630b206a10db1cfc727",
+   "mpv_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.buildinfo": "a507379e5c86dde481f03128a121495ef0787ffc2175d135bb1b2fa178c208a5",
+   "mpv_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.deb": "650eaa7222bc7c447577606f2ab7691fdb15c63876393106a9c889982bc63564"
+  },
+  "inputs_note": "Staged from the same paths as the first build of 0021 (claim 4e12bd08), whose hashes are listed; the source package hashes were re-checked for this build, the binary inputs were not re-hashed."
  },
  "limits": [
   "Compilation and packaging only, against the 5.10+apt1 source (without patches 0017-0020). No install, runtime, IPC or display test; the packages are local and not published.",
-  "The property reports the mapping path at the hwdec mapper and does not prove the absence of a later copy, nor report DRM format modifiers.",
-  "Counter semantics follow patch 0011's render serial; they are not yet observed on the ROG."
+  "The property reports how map_frame set up each layer of the presented frame and does not prove the absence of a later copy, nor report DRM format modifiers.",
+  "Counter semantics follow patch 0011's render serial and count physical-path compositions only; they are not yet observed on the ROG."
+ ],
+ "history": [
+  "The first version of 0021 (candidate tree b84346d2) compiled the same way under claim 4e12bd08 with 0 compiler warnings; an adversarial review then led to the revision recorded here."
  ]
 }
