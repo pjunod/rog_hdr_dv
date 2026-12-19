@@ -4,45 +4,53 @@ Date: Fri, 18 Dec 2026 23:57:45 -0500
 Subject: [PATCH] fix(mpv): give each TrueHD MAT burst the time of its first
  access unit
 
-spdifenc places TrueHD access units in a 20 ms MAT frame by their input
-timing, 24 to a frame, and returns the frame only when a unit for the next
-frame arrives. ad_spdif labelled each burst with the timestamp of the
-packet whose write returned it, which is that next frame's first unit, so
-every MAT burst was timestamped one frame (20 ms) late.
+spdifenc returns a TrueHD MAT frame (24 access units) only while it is
+writing a unit that does not fit in it, so the packet just written starts
+the next frame. ad_spdif labelled the returned burst with that packet's
+timestamp, so every MAT burst was timestamped one frame late (20 ms at
+48 kHz, 21.8 ms for the 44.1 kHz family).
 
 mpv starts and synchronises audio from these timestamps. With TrueHD
-passthrough it therefore delayed the first burst 20 ms beyond the point it
-chose for decoded audio of the same file, and kept the audio clock 20 ms
-ahead of the sound it was sending. E-AC-3, AC-3 and DTS write one packet
-per burst and were labelled correctly.
+passthrough it therefore started audio 20 ms after its start for decoded
+audio of the same file, and kept its audio clock that far ahead of the
+sound it was sending. E-AC-3, AC-3 and DTS write one packet per burst and
+were labelled correctly.
 
-0015 already tracks where the next MAT frame begins (the first written
-unit after a reset, then the previous burst's end) to label the burst it
-drains at EOF. Use the same start for every TrueHD burst. Other formats
-keep the packet's timestamp. A reset still clears the chain, so the first
-burst after a seek takes the first unit written after the new major sync.
+Label each TrueHD burst with the time of its own first unit: the first
+packet written after a reset, then the packet whose write returned the
+previous burst. 0015's EOF drain now labels the final partial frame the
+same way. The labels follow the packets rather than a running sum, so a
+timestamp jump still reaches the player's reset handling and the 44.1 kHz
+family's longer frames do not accumulate error. A unit that straddles a
+frame boundary moves a label by less than one unit.
 ---
- audio/decode/ad_spdif.c | 10 +++++++++-
- 1 file changed, 9 insertions(+), 1 deletion(-)
+ audio/decode/ad_spdif.c | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
 
 diff --git a/audio/decode/ad_spdif.c b/audio/decode/ad_spdif.c
-index 8a1d34d..4c3fbd4 100644
+index 8a1d34d..2744096 100644
 --- a/audio/decode/ad_spdif.c
 +++ b/audio/decode/ad_spdif.c
-@@ -481,7 +481,15 @@ static void ad_spdif_process(struct mp_filter *da)
+@@ -481,9 +481,20 @@ static void ad_spdif_process(struct mp_filter *da)
          spdif_ctx->dropped_startup_packets = 0;
      }
  
 -    out = make_spdif_frame(spdif_ctx, pts);
-+    // spdifenc places TrueHD access units in a MAT frame by their input
-+    // timing, 24 to a frame, and emits the frame only once a unit for the
-+    // next one arrives. The packet just written therefore belongs to the
-+    // following frame: this one starts where the previous frame ended.
++    // spdifenc returns a TrueHD MAT frame (24 access units) only while
++    // writing a unit that does not fit in it, so the packet just written
++    // starts the next frame. Label the returned frame with the time of its
++    // own first unit and remember this packet's time for the next one.
++    // Following the packets keeps timestamp jumps and the 44.1 kHz family's
++    // longer frames visible to the player. A unit that straddles the frame
++    // boundary moves a label by less than one unit.
++    bool truehd = spdif_ctx->codec_id == AV_CODEC_ID_TRUEHD;
 +    double burst_pts = pts;
-+    if (spdif_ctx->codec_id == AV_CODEC_ID_TRUEHD &&
-+        spdif_ctx->next_burst_pts != MP_NOPTS_VALUE)
++    if (truehd && spdif_ctx->next_burst_pts != MP_NOPTS_VALUE)
 +        burst_pts = spdif_ctx->next_burst_pts;
 +    out = make_spdif_frame(spdif_ctx, burst_pts);
      if (out && mp_aframe_get_size(out) > 0)
-         spdif_ctx->next_burst_pts = mp_aframe_end_pts(out);
+-        spdif_ctx->next_burst_pts = mp_aframe_end_pts(out);
++        spdif_ctx->next_burst_pts = truehd ? pts : mp_aframe_end_pts(out);
  
+ done:
+     talloc_free(mpkt);

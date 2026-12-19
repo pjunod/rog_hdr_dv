@@ -17,3 +17,28 @@ for c in thd eac3; do for off in 0 0.005 0.0134 0.025; do
     echo "$c $off $mode ${d:-0}"
   done
 done; done
+
+# 44.1 kHz family: a MAT frame holds 24 units of 40 samples (21.77 ms).
+ffmpeg -v error -y -f lavfi -i "sine=f=500:r=44100,aformat=channel_layouts=5.1" -t 4 -c:a truehd -strict -2 a441.thd.mka
+for off in 0 0.0134; do
+  f=av-thd441-$off.mkv
+  ffmpeg -v error -y -i v.mkv -itsoffset $off -i a441.thd.mka -map 0:v -map 1:a -c copy $f
+  for mode in passthrough decode; do
+    spdif=truehd; [ $mode = decode ] && spdif=
+    d=$("$MPV" --no-config --vo=null --ao=null --audio-spdif=$spdif --end=1 \
+        --msg-level=all=no,cplayer=debug $f 2>&1 | sed -n 's/.*delaying audio start \([0-9.]*\) vs.*/\1/p' | head -1)
+    echo "thd441 $off $mode ${d:-0}"
+  done
+done
+
+# A backward timestamp jump of about 50 s inside one transport stream must
+# still reach the player's timestamp-reset handling.
+ffmpeg -v error -y -i v.mkv -i a.thd.mka -map 0:v -map 1:a -c:v copy -c:a copy -t 2 -output_ts_offset 50 j1.ts
+ffmpeg -v error -y -i v.mkv -i a.thd.mka -map 0:v -map 1:a -c:v copy -c:a copy -t 2 j2.ts
+cat j1.ts j2.ts > jump.ts
+for mode in passthrough decode; do
+  spdif=truehd; [ $mode = decode ] && spdif=
+  n=$("$MPV" --no-config --vo=null --ao=null --audio-spdif=$spdif \
+      --msg-level=all=warn jump.ts 2>&1 | grep -c 'Invalid audio PTS\|audio timestamp reset' || true)
+  echo "jump $mode reset_warnings=$n"
+done

@@ -1,6 +1,8 @@
 // Feed packets one by one to the spdif muxer (as mpv's ad_spdif does) and
-// report, for each emitted burst, the pts of the triggering packet and of the
-// first packet written since the previous burst.
+// report, for each emitted burst, the pts of the packet whose write returned
+// it and of the burst's first unit: the first packet written, then the packet
+// that returned the previous burst (spdifenc returns a TrueHD MAT frame while
+// writing the unit that starts the next one).
 #include <libavformat/avformat.h>
 #include <stdio.h>
 static int written;
@@ -19,7 +21,7 @@ int main(int argc,char**argv){
     double pts=p->pts*av_q2d(ist->time_base); if(first<0) first=pts; since++;
     p->pts=p->dts=0; p->stream_index=0; written=0;
     av_write_frame(o,p); avio_flush(o->pb); n++;
-    if(written){ printf("burst %d: %d bytes, trigger pkt #%d pts=%.4f, first pending pts=%.4f, units since last=%d, label error=%.4f s\n",bursts,written,n,pts,first,since,pts-first); bursts++; first=-1; since=0; }
+    if(written){ printf("burst %d: %d bytes, trigger pkt #%d pts=%.4f, first unit pts=%.4f, units in burst=%d, label error=%.4f s\n",bursts,written,n,pts,first,since-1,pts-first); bursts++; first=pts; since=1; }
     av_packet_unref(p);
   }
   return 0;

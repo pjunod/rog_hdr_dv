@@ -24,6 +24,7 @@ DOLBY_RT_PATCH = "0019-keep-Dolby-pulls-on-the-realtime-thread.patch"
 DOLBY_SEEK_PATCH = "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
 IMPORT_PATCH = "0021-report-how-each-Dolby-layer-reaches-the-renderer.patch"
 MAT_PTS_PATCH = "0022-give-each-TrueHD-MAT-burst-the-time-of-its-first-access-unit.patch"
+MAT_RATE_PATCH = "0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch"
 
 
 def entry():
@@ -36,11 +37,12 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-14:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-15:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
                                      PCM_FALLBACK_POLICY_PATCH, ENCODED_LINK_DEADLINE_PATCH,
                                      DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
-                                     DOLBY_ALIGN_PATCH, IMPORT_PATCH, MAT_PTS_PATCH])
+                                     DOLBY_ALIGN_PATCH, IMPORT_PATCH, MAT_PTS_PATCH,
+                                     MAT_RATE_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
@@ -52,18 +54,28 @@ class MpvSystemSeriesTests(unittest.TestCase):
         self.assertIn("+++ b/audio/decode/ad_spdif.c", text)
         added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+"))
         removed = "\n".join(line[1:] for line in text.splitlines() if line.startswith("-"))
-        # The burst spdifenc returns no longer takes the triggering packet's time...
+        # The returned burst no longer takes the time of the packet that returned it...
         self.assertIn("    out = make_spdif_frame(spdif_ctx, pts);", removed)
         self.assertIn("    out = make_spdif_frame(spdif_ctx, burst_pts);", added)
-        # ...but, for TrueHD only, the start 0015 chains from the previous burst.
-        self.assertRegex(added, r"double burst_pts = pts;\n\s+if \(spdif_ctx->codec_id == AV_CODEC_ID_TRUEHD &&\n"
-                                r"\s+spdif_ctx->next_burst_pts != MP_NOPTS_VALUE\)\n"
+        # ...but, for TrueHD, that of its own first unit,
+        self.assertRegex(added, r"double burst_pts = pts;\n\s+if \(truehd && spdif_ctx->next_burst_pts != MP_NOPTS_VALUE\)\n"
                                 r"\s+burst_pts = spdif_ctx->next_burst_pts;")
-        # The chain itself (set from the first unit, advanced by each burst,
-        # cleared on reset) stays 0015's.
-        self.assertNotIn("next_burst_pts =", added)
-        self.assertIn("spdif_ctx->next_burst_pts = mp_aframe_end_pts(out);",
-                      (SERIES / TRUEHD_EOF_PATCH).read_text())
+        # which is the packet that returned the previous burst, not a running
+        # sum of burst durations: a sum would hide timestamp jumps and drift
+        # with the 44.1 kHz family's longer frames.
+        self.assertIn("spdif_ctx->next_burst_pts = truehd ? pts : mp_aframe_end_pts(out);", added)
+        self.assertIn("spdif_ctx->next_burst_pts = mp_aframe_end_pts(out);", removed)
+        # The first unit after a reset and the EOF drain stay 0015's.
+        eof = (SERIES / TRUEHD_EOF_PATCH).read_text()
+        self.assertIn("+        spdif_ctx->next_burst_pts = pts;", eof)
+        self.assertIn("+        out = make_spdif_frame(ctx, ctx->next_burst_pts);", eof)
+
+    def test_44100_family_truehd_uses_the_176400_carrier(self):
+        text = (SERIES / MAT_RATE_PATCH).read_text()
+        self.assertIn("+++ b/audio/decode/ad_spdif.c", text)
+        self.assertRegex(text, r"\n-        samplerate +=\s*192000;\n")
+        self.assertRegex(text, r"\+        samplerate +=\s*c_rate > 0 && c_rate % 44100 == 0\n"
+                               r"\+\s+\? 176400 : 192000;")
 
     def test_seek_alignment_is_bounded_and_excludes_automatic_steps(self):
         patch = (SERIES / DOLBY_ALIGN_PATCH).read_text()

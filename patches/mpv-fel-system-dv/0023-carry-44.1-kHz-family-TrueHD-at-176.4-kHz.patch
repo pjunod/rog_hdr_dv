@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude Agent <claude-agent@invalid>
+Date: Sat, 19 Dec 2026 00:13:48 -0500
+Subject: [PATCH] fix(mpv): carry 44.1 kHz-family TrueHD at 176.4 kHz
+
+A MAT frame holds 24 TrueHD access units in 3840 carrier frames. An access
+unit lasts 1/1200 s in the 48 kHz family and 1/1102.5 s in the 44.1 kHz
+family, so the frame lasts 20 ms or 21.77 ms. ad_spdif opened every TrueHD
+stream at 192 kHz, which plays a 44.1 kHz-family frame in 20 ms: faster
+than its content, with an audio clock that gains 1.77 ms per burst.
+
+Use 176.4 kHz when the parsed TrueHD rate is in the 44.1 kHz family, as
+IEC 61937 MAT carriage requires. Streams with an unknown rate keep 192 kHz.
+---
+ audio/decode/ad_spdif.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/audio/decode/ad_spdif.c b/audio/decode/ad_spdif.c
+index 2744096..e3916ff 100644
+--- a/audio/decode/ad_spdif.c
++++ b/audio/decode/ad_spdif.c
+@@ -327,7 +327,10 @@ static int init_filter(struct mp_filter *da)
+         break;
+     case AV_CODEC_ID_TRUEHD:
+         sample_format                   = AF_FORMAT_S_TRUEHD;
+-        samplerate                      = 192000;
++        // A MAT frame carries 24 access units of 1/1200 s, or of
++        // 1/1102.5 s for the 44.1 kHz family, in 3840 carrier frames.
++        samplerate                      = c_rate > 0 && c_rate % 44100 == 0
++                                          ? 176400 : 192000;
+         num_channels                    = 8;
+         break;
+     default:
