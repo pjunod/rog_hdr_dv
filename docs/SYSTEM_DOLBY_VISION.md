@@ -52,6 +52,38 @@ When PipeWire reports that its active link has been removed, mpv reopens
 the output and negotiates against the selected route.
 [Patch 0014](../patches/mpv-fel-system-dv/0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch).
 
+Patch 0017 gives that encoded wait its own deadline. Patch 0013 kept
+mpv's 50 ms initialization deadline, which suits PCM's first latency
+notification but not a session-manager link. On the ROG speaker route
+under a CI build (load average about 17), a TrueHD stream's link arrived
+after 50 ms. mpv destroyed the stream mid-link, WirePlumber logged
+"some node was destroyed before the link was created", and mpv opened
+the same `spdif-truehd` stream on PulseAudio instead of reaching the PCM
+fallback. An idle laptop linked in about 7 ms. Encoded initialization
+now waits up to three seconds. A rejected route still ends the wait at
+once with a stream error (WirePlumber 0.5.17 reports "no target" and an
+incompatible passthrough target this way). A link that appears and then
+fails ends the wait as a success; the later stream error reloads the
+output. PCM keeps 50 ms. The wait runs on mpv's core thread, so a session manager
+that neither links nor errors, such as one that is restarting, now
+holds playback and IPC for up to three seconds instead of 50 ms. The cause is inferred
+from code and journal timing; mpv's log for the failing start was not
+captured. plurx Player separately requests PipeWire when PipeWire
+reports its route. With that pin (Player 0.5.16), a loaded TrueHD start
+on the ROG on 2026-12-18 (load average about 5) logged the same
+WirePlumber message and fell back to PCM on PipeWire instead, losing
+passthrough the same way (again inferred from code and journal timing;
+mpv's log was not captured). The patch compiles warning-free. An
+unpublished package of the 5.10+apt1 source plus 0017 changes code only
+in the PipeWire output's init deadline: a rebuild of the unchanged
+source in the same environment matched the shipped 5.10 function for
+function ([receipt](../evidence/mpv-encoded-link-deadline-20261218.json)).
+The full series 0001–0021 built warning-free as the unpublished
+`+rogdv5.11` package with the same inputs; its Depends and linked
+libraries equal the shipped 5.10's. A loaded-start A/B on the ROG,
+publication and installation have not happened yet.
+[Patch 0017](../patches/mpv-fel-system-dv/0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch).
+
 In the private Linux bench, forced AC-3 and TrueHD each reopened once as
 PCM and delivered their 5.1 layout. With the selected-sink policy loaded,
 a PCM-only default still received decoded AC-3 when a capable alternate
