@@ -221,32 +221,36 @@ above checks destination identity. See [digital results](../evidence/mpv-dolby-a
 ### TrueHD MAT timestamps
 
 The IEC 61937 muxer packs TrueHD access units into MAT frames, 24 units to
-a frame. It returns a frame only while writing the unit that starts the
-next one. mpv's `ad_spdif` gave each returned burst that packet's
-timestamp, so every MAT burst was labelled one frame late. mpv starts and
-synchronises audio from these labels. With TrueHD passthrough it started
-audio one frame (20 ms) after its start for decoded audio of the same file,
-and kept its audio clock that far ahead of the sound it was sending.
-E-AC-3, AC-3 and DTS write one packet per burst and were already exact.
+a frame, and returns a frame while writing the unit that starts the next
+one. mpv's `ad_spdif` gave each returned burst that packet's timestamp, so
+every MAT burst was labelled about one frame late. mpv starts and
+synchronises audio from these labels, so with TrueHD passthrough it
+started audio one frame (20 ms) after its start for decoded audio of the
+same file. E-AC-3 in six-block frames, AC-3 and DTS write one packet per
+burst and keep the packet's timestamp.
 
-Patch 0022 labels each TrueHD burst with its own first unit: the first
-packet written after a reset, then the packet that returned the previous
-burst. Because the labels follow the packets, a timestamp jump still
-reaches mpv's reset handling. A version that summed burst durations hid
-such jumps and was rejected in review. Patch 0023 carries 44.1 kHz-family
-TrueHD at 176.4 kHz. The previous 192 kHz carrier played each 21.77 ms
-frame in 20 ms.
+Patch 0022 labels each TrueHD burst with its own first unit, the unit that
+returned the previous burst. Unit times come from the TrueHD
+`input_timing` sample clock that the muxer itself lays frames out by. They
+are counted from the previous unit and re-anchored to the container
+timestamp only where the two differ by more than 0.1 s, mpv's own jump
+threshold. That covers multi-unit Matroska blocks, where most units carry
+no timestamp, and real timestamp jumps still reset playback. Review
+rejected two earlier versions. One summed burst durations and hid jumps.
+The other used packet timestamps alone and was a frame late with
+multi-unit blocks. Patch 0023 carries 44.1 kHz-family TrueHD at 176.4 kHz,
+where the 192 kHz carrier had played each 21.77 ms frame in 20 ms.
 
 `probes/truehd-mat-pts/burst_labels.c` shows which packet returns each
 burst. `probes/truehd-mat-pts/measure.sh MPV DIR` compares mpv's audio
-start for passthrough and decoding at several offsets and rates, and
-checks a backward timestamp jump. With 0022 and 0023 the passthrough start
-equals the decoded start in every case
-([receipt](../evidence/mpv-truehd-mat-pts-20261219.json)). The receipt
-covers mpv only, offline, with synthetic streams. There is no package,
-HDMI output or receiver measurement yet, and the steady-state offset is
-inferred. When a start falls inside a burst, mpv still keeps the whole
-burst and lets A/V sync absorb the difference.
+start for passthrough and decoding at several offsets and rates. It also
+checks a backward timestamp jump and, with `GROUP_UNITS` set to a build of
+`group_units.c`, multi-unit blocks and mid-stream starts. With 0022 and
+0023 the passthrough start equals the decoded start in every comparable
+case ([receipt](../evidence/mpv-truehd-mat-pts-20261219.json)). The
+receipt covers mpv only, offline, with synthetic streams. There is no
+package, HDMI output or receiver measurement yet, and the steady-state
+offset is inferred.
 
 ### TrueHD MAT at end of stream
 

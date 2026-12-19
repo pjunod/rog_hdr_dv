@@ -5,13 +5,13 @@
  "context": "Cinema proposal section 5.3 (placed start and per-unit TrueHD timing), effort E-460FD9E2D3. Section 5.2 left this unmeasured.",
  "method": {
   "burst_labels": "probes/truehd-mat-pts/burst_labels.c writes demuxed packets one at a time into libavformat's spdif muxer, as ad_spdif does. For each returned burst it reports the packet whose write returned it and the burst's first unit: the first packet written, then the packet that returned the previous burst.",
-  "measure": "probes/truehd-mat-pts/measure.sh MPV DIR muxes a 24 fps video with TrueHD 5.1 (48 and 44.1 kHz) or E-AC-3 audio starting 0, 5, 13 or 25 ms after the video. It reads mpv's 'delaying audio start' (the time mpv waits before starting audio) with passthrough and with decoding. It also joins two transport streams with a backward jump of about 50 s and counts mpv's timestamp-reset warnings. Null audio and video outputs, so no device timing is involved.",
+  "measure": "probes/truehd-mat-pts/measure.sh MPV DIR muxes a 24 fps video with TrueHD 5.1 (48 and 44.1 kHz) or E-AC-3 audio starting 0, 5, 13 or 25 ms after the video. It reads mpv's 'delaying audio start' (the time mpv waits before starting audio) with passthrough and with decoding. It also joins two transport streams with a backward jump of about 50 s and counts mpv's timestamp-reset warnings. Null audio and video outputs, so no device timing is involved. With GROUP_UNITS set to a build of probes/truehd-mat-pts/group_units.c, it also repacks the TrueHD track 1, 5, 7 or 30 units per Matroska block (a keyframe every 0.5 s) and compares starts at 0, 1.3 and 2.1 s with --hr-seek=no.",
   "toolchain": "macOS, Homebrew FFmpeg (libavformat 63.16) and its TrueHD encoder; the target's Ubuntu FFmpeg 8.1.2 with 0017 was not used",
   "builds": {
    "upstream": "Homebrew mpv 0.42.0",
    "probe": "base_commit b0841e8c plus 0015, 0022 and 0023 (0015 is the only earlier series patch that touches ad_spdif.c; 0001 needs the private libplacebo), macOS meson build with mpv's default -Wall -Wextra -Werror set; 0 warnings"
   },
-  "series_tree": "patches 0001-0023 replay onto base_commit to tree 6e954807c0028448958d2974c7917c7e50624195; 0001-0021 replayed to the recorded 0f062bdb2dd496f234caa47752ae2a9fe3e51df9 first"
+  "series_tree": "patches 0001-0023 replay onto base_commit to tree a48d60d98630cb905a0ffbb1c438ddf217daa34a; 0001-0021 replayed to the recorded 0f062bdb2dd496f234caa47752ae2a9fe3e51df9 first"
  },
  "results": {
   "burst_labels": {
@@ -20,24 +20,173 @@
    "eac3_ac3_dts_dtshd": "One packet per burst; the returning packet is the burst's own."
   },
   "start_delay_seconds": {
-   "columns": ["audio offset", "passthrough", "decode"],
-   "truehd_48k_upstream": [[0, 0.020, 0], [0.005, 0.025, 0.005], [0.013, 0.033, 0.013], [0.025, 0.045, 0.025]],
-   "truehd_48k_probe": [[0, 0, 0], [0.005, 0.005, 0.005], [0.013, 0.013, 0.013], [0.025, 0.025, 0.025]],
-   "truehd_44k1_upstream": [[0, 0.037982, 0], [0.013, 0.050998, 0.012993]],
-   "truehd_44k1_with_0022_only": [[0, 0.015986, 0], [0.013, 0.028980, 0.012993]],
-   "truehd_44k1_probe": [[0, 0, 0], [0.013, 0.012993, 0.012993]],
-   "eac3_all_builds": [[0, 0, 0], [0.005, 0, 0], [0.013, 0.007667, 0.007667], [0.025, 0.019667, 0.019667]]
+   "columns": [
+    "audio offset",
+    "passthrough",
+    "decode"
+   ],
+   "truehd_48k_upstream": [
+    [
+     0,
+     0.02,
+     0
+    ],
+    [
+     0.005,
+     0.025,
+     0.005
+    ],
+    [
+     0.013,
+     0.033,
+     0.013
+    ],
+    [
+     0.025,
+     0.045,
+     0.025
+    ]
+   ],
+   "truehd_48k_probe": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0.005,
+     0.005,
+     0.005
+    ],
+    [
+     0.013,
+     0.013,
+     0.013
+    ],
+    [
+     0.025,
+     0.025,
+     0.025
+    ]
+   ],
+   "truehd_44k1_upstream": [
+    [
+     0,
+     0.037982,
+     0
+    ],
+    [
+     0.013,
+     0.050998,
+     0.012993
+    ]
+   ],
+   "truehd_44k1_with_0022_only": [
+    [
+     0,
+     0.015986,
+     0
+    ],
+    [
+     0.013,
+     0.02898,
+     0.012993
+    ]
+   ],
+   "truehd_44k1_probe": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0.013,
+     0.012993,
+     0.012993
+    ]
+   ],
+   "eac3_all_builds": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0.005,
+     0,
+     0
+    ],
+    [
+     0.013,
+     0.007667,
+     0.007667
+    ],
+    [
+     0.025,
+     0.019667,
+     0.019667
+    ]
+   ]
   },
-  "timestamp_jump": "Upstream and probe each logged the same two warnings ('Invalid audio PTS' and 'Reset playback due to audio timestamp reset') with passthrough as with decoding. A first version of 0022 that chained labels from burst durations logged none; the adversarial review found that, and it was replaced.",
-  "interpretation": "Upstream starts TrueHD passthrough one MAT frame after the point it chooses for decoded audio. At 44.1 kHz it is later still, because the 192 kHz carrier counts each 21.77 ms frame as 20 ms. With 0022 and 0023 the passthrough start equals the decoded start at every tested offset."
+  "timestamp_jump": "Upstream and probe each logged the same two warnings ('Invalid audio PTS' and 'Reset playback due to audio timestamp reset') with passthrough as with decoding. A first version of 0022 that chained labels from burst durations logged none; the first review found that.",
+  "interpretation": "Upstream starts TrueHD passthrough one MAT frame after the point it chooses for decoded audio. At 44.1 kHz it is later still, because the 192 kHz carrier counts each 21.77 ms frame as 20 ms. With 0022 and 0023 the passthrough start equals the decoded start in every comparable case.",
+  "multi_unit_blocks": {
+   "columns": [
+    "units per block",
+    "start s",
+    "passthrough delay-vs",
+    "decode delay-vs"
+   ],
+   "probe": [
+    [
+     1,
+     0,
+     "0.013-0",
+     "0.013-0"
+    ],
+    [
+     5,
+     0,
+     "0.013-0",
+     "0.013-0"
+    ],
+    [
+     7,
+     0,
+     "0.013-0",
+     "0.013-0"
+    ],
+    [
+     30,
+     0,
+     "0.013-0",
+     "0.013-0"
+    ],
+    [
+     30,
+     1.3,
+     "1.012979-1",
+     "1.012979-1"
+    ],
+    [
+     30,
+     2.1,
+     "2.013-2",
+     "2.013-2"
+    ]
+   ],
+   "upstream": "0.033-0 at start 0 for every block size, 1.033-1 and 2.033-2 at 30 units",
+   "note": "Where audio starts at or before the video, mpv logs no delay for either mode (1, 5 and 7 units at 1.3 and 2.1 s), so those starts give no comparison. A second review measured the packet-timestamp version of 0022 3 ms late at 5 units and 20 ms late at 30 units; the input_timing clock replaced it."
+  }
  },
  "limits": [
-  "Offline only: null outputs on macOS with Homebrew FFmpeg. No Linux package build, install, HDMI output or receiver measurement.",
-  "The steady-state offset is inferred, not measured. mpv aligns the labels to the video at start, and labels and content then advance together, so the start offset persists. mpv's own clock properties cannot show it, because they derive from the same labels.",
+  "Offline only: null outputs on macOS with Homebrew FFmpeg (libavformat 63.16), not the target's 8.1.2 with 0017. No Linux package build, install, HDMI output or receiver measurement.",
+  "The steady-state offset is inferred, not measured. mpv aligns the labels to the video at start, and labels and content then advance together, so the start offset would persist. mpv's own clock properties cannot show it, because they derive from the same labels.",
+  "The EOF drain path (0015 with FFmpeg 0017) did not run: Homebrew FFmpeg's spdifenc has no TrueHD trailer.",
   "Synthetic, regularly timed FFmpeg-encoded streams plus two existing short controls. No variable-rate disc TrueHD and no long run.",
-  "When a unit straddles a MAT boundary, a label can be early by less than one unit (0.83 ms). Not exercised.",
+  "When a unit ends exactly at a MAT frame's end, the next label is one unit (0.83 ms) early. Timestamps that depart from the input_timing clock by up to 0.1 s are not followed. Neither case was exercised.",
   "When the start falls inside a passthrough burst, mpv keeps the whole burst (mp_aframe_clip_timestamps cannot cut non-PCM frames) and A/V sync absorbs the residual. Unchanged.",
-  "E-AC-3 with fewer than six blocks per frame, which spdifenc also accumulates, was not tested: FFmpeg's encoder writes only six-block frames.",
-  "The test display's ELD lists MLP at 48 kHz only. 44.1 kHz-family TrueHD at 176.4 kHz was not checked against any receiver."
+  "E-AC-3 with fewer than six blocks per frame is also accumulated by spdifenc and would be labelled with its last frame. Not tested and not changed: FFmpeg's encoder writes only six-block frames.",
+  "The test display's ELD lists MLP at 48 kHz only. 44.1 kHz-family TrueHD at 176.4 kHz was not checked against any receiver; a sink that refuses it falls back to PCM (0013, 0016)."
  ]
 }

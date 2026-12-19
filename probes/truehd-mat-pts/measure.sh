@@ -42,3 +42,22 @@ for mode in passthrough decode; do
       --msg-level=all=warn jump.ts 2>&1 | grep -c 'Invalid audio PTS\|audio timestamp reset' || true)
   echo "jump $mode reset_warnings=$n"
 done
+
+# Several TrueHD units per Matroska block: mpv's parser leaves most units
+# without a timestamp. Set GROUP_UNITS to a build of group_units.c to run.
+if [ -n "${GROUP_UNITS:-}" ]; then
+  ffmpeg -v error -y -f lavfi -i testsrc2=size=320x180:rate=24 -t 4 -c:v libx264 -g 12 -pix_fmt yuv420p vk.mkv
+  ffmpeg -v error -y -i vk.mkv -itsoffset 0.0134 -i a.thd.mka -map 0:v -map 1:a -c copy avk.mkv
+  for g in 1 5 7 30; do
+    "$GROUP_UNITS" avk.mkv g$g.mkv $g 2>/dev/null
+    for st in 0 1.3 2.1; do
+      for mode in passthrough decode; do
+        spdif=truehd; [ $mode = decode ] && spdif=
+        d=$("$MPV" --no-config --vo=null --ao=null --hr-seek=no --start=$st --end=3.5 \
+            --audio-spdif=$spdif --msg-level=all=no,cplayer=debug g$g.mkv 2>&1 |
+            sed -n 's/.*delaying audio start \([0-9.]*\) vs. \([0-9.]*\).*/\1-\2/p' | head -1)
+        echo "group$g start=$st $mode ${d:-no-delay}"
+      done
+    done
+  done
+fi
