@@ -5,13 +5,13 @@
  "context": "Cinema proposal section 5.3 (placed start and per-unit TrueHD timing), effort E-460FD9E2D3. Section 5.2 left this unmeasured.",
  "method": {
   "burst_labels": "probes/truehd-mat-pts/burst_labels.c writes demuxed packets one at a time into libavformat's spdif muxer, as ad_spdif does. For each returned burst it reports the packet whose write returned it and the burst's first unit: the first packet written, then the packet that returned the previous burst.",
-  "measure": "probes/truehd-mat-pts/measure.sh MPV DIR muxes a 24 fps video with TrueHD 5.1 (48 and 44.1 kHz) or E-AC-3 audio starting 0, 5, 13 or 25 ms after the video. It reads mpv's 'delaying audio start' (the time mpv waits before starting audio) with passthrough and with decoding. It also joins two transport streams with a backward jump of about 50 s and counts mpv's timestamp-reset warnings. Null audio and video outputs, so no device timing is involved. With GROUP_UNITS set to a build of probes/truehd-mat-pts/group_units.c, it also repacks the TrueHD track 1, 5, 7 or 30 units per Matroska block (a keyframe every 0.5 s) and compares starts at 0, 1.3 and 2.1 s with --hr-seek=no.",
+  "measure": "probes/truehd-mat-pts/measure.sh MPV DIR muxes a 24 fps video with TrueHD 5.1 (48 and 44.1 kHz) or E-AC-3 audio starting 0, 5, 13 or 25 ms after the video. It reads mpv's 'delaying audio start' (the time mpv waits before starting audio) with passthrough and with decoding. It also joins two transport streams with a backward jump of about 50 s and counts mpv's timestamp-reset warnings. Null audio and video outputs, so no device timing is involved. With GROUP_UNITS set to a build of probes/truehd-mat-pts/group_units.c, it also repacks the TrueHD track 1, 5, 7 or 30 units per Matroska block, every block flagged as a keyframe as mkvmerge does, and compares starts at 0, 1.3 and 2.1 s with --hr-seek=no. With SHIFT_AUDIO set to a build of shift_audio.c, it adds a +60 ms container step at 1.0 s with continuous input_timing, to single-unit packets and to whole 30-unit blocks.",
   "toolchain": "macOS, Homebrew FFmpeg (libavformat 63.16) and its TrueHD encoder; the target's Ubuntu FFmpeg 8.1.2 with 0017 was not used",
   "builds": {
    "upstream": "Homebrew mpv 0.42.0",
    "probe": "base_commit b0841e8c plus 0015, 0022 and 0023 (0015 is the only earlier series patch that touches ad_spdif.c; 0001 needs the private libplacebo), macOS meson build with mpv's default -Wall -Wextra -Werror set; 0 warnings"
   },
-  "series_tree": "patches 0001-0023 replay onto base_commit to tree a48d60d98630cb905a0ffbb1c438ddf217daa34a; 0001-0021 replayed to the recorded 0f062bdb2dd496f234caa47752ae2a9fe3e51df9 first"
+  "series_tree": "patches 0001-0023 replay onto base_commit to tree adb0408fc4ba1eb24a05b6a6f215d035afdb888e; 0001-0021 replayed to the recorded 0f062bdb2dd496f234caa47752ae2a9fe3e51df9 first"
  },
  "results": {
   "burst_labels": {
@@ -161,22 +161,34 @@
      0,
      "0.013-0",
      "0.013-0"
-    ],
-    [
-     30,
-     1.3,
-     "1.012979-1",
-     "1.012979-1"
-    ],
-    [
-     30,
-     2.1,
-     "2.013-2",
-     "2.013-2"
     ]
    ],
-   "upstream": "0.033-0 at start 0 for every block size, 1.033-1 and 2.033-2 at 30 units",
-   "note": "Where audio starts at or before the video, mpv logs no delay for either mode (1, 5 and 7 units at 1.3 and 2.1 s), so those starts give no comparison. A second review measured the packet-timestamp version of 0022 3 ms late at 5 units and 20 ms late at 30 units; the input_timing clock replaced it."
+   "upstream": "0.033-0 at start 0 for every block size",
+   "trace": "A temporary trace build (not committed) printed every burst label and re-anchor: from start, bursts were exactly 20.0 ms apart with no re-anchor at 1, 5, 7 and 30 units per block, and 21.77 ms apart at 44.1 kHz. After a seek into 30-unit keyframed blocks, mpv's TrueHD parser dropped the units before the first major sync and gave that unit the block's timestamp, 8.7 ms early. Decoding receives the same stamp; the clock re-anchored to the next block's correct timestamp.",
+   "note": "Mid-stream starts into keyframed blocks begin audio before the video, so mpv logs no delay for either mode and they give no start comparison. A second review measured a packet-timestamp version of 0022 3 ms late at 5 units and 20 ms late at 30 units; the input_timing clock replaced it. A third review found that a 0.1 s re-anchor threshold ignored container steps that decoding follows; the 3 ms slack replaced it."
+  },
+  "timestamp_step": {
+   "columns": [
+    "file",
+    "start s",
+    "passthrough delay-vs",
+    "decode delay-vs"
+   ],
+   "probe": [
+    [
+     "single units, +60 ms at 1.0 s",
+     1.3,
+     "1.060000-1",
+     "1.059979-1"
+    ],
+    [
+     "30-unit blocks, +60 ms at 1.0 s",
+     1.3,
+     "1.059667-1",
+     "1.059646-1"
+    ]
+   ],
+   "trace": "The trace build showed the burst crossing the step labelled with its own first unit and the next burst 80 ms later (20 + 60)."
   }
  },
  "limits": [
@@ -184,7 +196,8 @@
   "The steady-state offset is inferred, not measured. mpv aligns the labels to the video at start, and labels and content then advance together, so the start offset would persist. mpv's own clock properties cannot show it, because they derive from the same labels.",
   "The EOF drain path (0015 with FFmpeg 0017) did not run: Homebrew FFmpeg's spdifenc has no TrueHD trailer.",
   "Synthetic, regularly timed FFmpeg-encoded streams plus two existing short controls. No variable-rate disc TrueHD and no long run.",
-  "When a unit ends exactly at a MAT frame's end, the next label is one unit (0.83 ms) early. Timestamps that depart from the input_timing clock by up to 0.1 s are not followed. Neither case was exercised.",
+  "When a unit ends exactly at a MAT frame's end, the next label is one unit (0.83 ms) early. Container timestamps within 3 ms of the input_timing clock are not followed. Neither case was exercised. Back-dating of units written before the first timestamp after a reset did not run: mpv's Matroska parser gives the first unit after a seek a timestamp (see multi_unit_blocks.trace).",
+  "After a seek into multi-unit blocks, mpv's TrueHD parser can stamp the first major-sync unit with its block's timestamp, so the first burst is labelled early by the units dropped before it (8.7 ms in the trace) until the next block re-anchors the clock. Decoding receives the same stamp. Not changed here: the fault is in the demuxer's stamping.",
   "When the start falls inside a passthrough burst, mpv keeps the whole burst (mp_aframe_clip_timestamps cannot cut non-PCM frames) and A/V sync absorbs the residual. Unchanged.",
   "E-AC-3 with fewer than six blocks per frame is also accumulated by spdifenc and would be labelled with its last frame. Not tested and not changed: FFmpeg's encoder writes only six-block frames.",
   "The test display's ELD lists MLP at 48 kHz only. 44.1 kHz-family TrueHD at 176.4 kHz was not checked against any receiver; a sink that refuses it falls back to PCM (0013, 0016)."

@@ -61,3 +61,24 @@ if [ -n "${GROUP_UNITS:-}" ]; then
     done
   done
 fi
+
+# A +60 ms container timestamp step at 1.0 s with continuous input_timing:
+# both modes should start audio 60 ms later. Plain and 30-unit blocks. Set
+# SHIFT_AUDIO to a build of shift_audio.c (and GROUP_UNITS) to run.
+if [ -n "${SHIFT_AUDIO:-}" ] && [ -n "${GROUP_UNITS:-}" ]; then
+  # Group first, then shift whole blocks: a block carries one timestamp.
+  "$SHIFT_AUDIO" avk.mkv step.mkv 1.0 0.06 2>/dev/null
+  "$GROUP_UNITS" avk.mkv g30step.mkv 30 2>/dev/null
+  "$SHIFT_AUDIO" g30step.mkv step30.mkv 1.0 0.06 2>/dev/null
+  for f in step step30; do
+    for st in 1.3 2.1; do
+      for mode in passthrough decode; do
+        spdif=truehd; [ $mode = decode ] && spdif=
+        d=$("$MPV" --no-config --vo=null --ao=null --hr-seek=no --start=$st --end=3.5 \
+            --audio-spdif=$spdif --msg-level=all=no,cplayer=debug $f.mkv 2>&1 |
+            sed -n 's/.*delaying audio start \([0-9.]*\) vs. \([0-9.]*\).*/\1-\2/p' | head -1)
+        echo "$f start=$st $mode ${d:-no-delay}"
+      done
+    done
+  done
+fi

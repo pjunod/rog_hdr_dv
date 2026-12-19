@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude Agent <claude-agent@invalid>
-Date: Sat, 19 Dec 2026 00:33:34 -0500
+Date: Sat, 19 Dec 2026 00:57:54 -0500
 Subject: [PATCH] fix(mpv): carry 44.1 kHz-family TrueHD at 176.4 kHz
 
 A MAT frame holds 24 TrueHD access units in 3840 carrier frames. An access
@@ -18,10 +18,10 @@ in 0013 and 0016 then applies.
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/audio/decode/ad_spdif.c b/audio/decode/ad_spdif.c
-index e9da63c..9c3968a 100644
+index 7e7aeb2..a9ccd61 100644
 --- a/audio/decode/ad_spdif.c
 +++ b/audio/decode/ad_spdif.c
-@@ -360,7 +360,10 @@ static int init_filter(struct mp_filter *da)
+@@ -382,7 +382,10 @@ static int init_filter(struct mp_filter *da)
          break;
      case AV_CODEC_ID_TRUEHD:
          sample_format                   = AF_FORMAT_S_TRUEHD;

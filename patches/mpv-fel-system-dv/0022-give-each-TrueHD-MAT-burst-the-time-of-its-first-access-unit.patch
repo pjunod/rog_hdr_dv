@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude Agent <claude-agent@invalid>
-Date: Sat, 19 Dec 2026 00:33:34 -0500
+Date: Sat, 19 Dec 2026 00:57:54 -0500
 Subject: [PATCH] fix(mpv): give each TrueHD MAT burst the time of its first
  access unit
 
@@ -18,23 +18,23 @@ When a unit ends exactly at a frame's end, spdifenc returns the frame
 while writing that unit, and the next label is one unit early.
 
 Unit times come from the TrueHD input_timing field, the sample clock by
-which spdifenc lays out MAT frames, counted from the previous unit. The
-container timestamp is used for the first unit, or where it departs from
-that clock by more than 0.1 s, the threshold at which the player itself
-treats an audio timestamp as a jump. Demuxers leave most units of a
-multi-unit block without a timestamp, and the Matroska parser can give a
-block's last unit the next block's timestamp, so packet timestamps alone
-put labels up to a frame late again. Real jumps still re-anchor the clock
-and reach the player's reset handling.
+which spdifenc lays out MAT frames, counted from the previous unit.
+Demuxers leave most units of a multi-unit block without a timestamp, so
+packet timestamps alone put labels up to a frame late again. A container
+timestamp re-anchors the clock when it departs from it by more than 3 ms,
+which covers Matroska's 1 ms rounding. The decoder wrapper follows any
+step over 1 ms, so passthrough follows the same timestamp steps and jumps
+that decoding does. Units written before the first timestamp after a
+reset are timed back from it.
 
 E-AC-3 in six-block frames, AC-3 and DTS write one packet per burst and
 keep the packet's timestamp.
 ---
- audio/decode/ad_spdif.c | 47 +++++++++++++++++++++++++++++++++++++++--
- 1 file changed, 45 insertions(+), 2 deletions(-)
+ audio/decode/ad_spdif.c | 75 +++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 72 insertions(+), 3 deletions(-)
 
 diff --git a/audio/decode/ad_spdif.c b/audio/decode/ad_spdif.c
-index 8a1d34d..e9da63c 100644
+index 8a1d34d..7e7aeb2 100644
 --- a/audio/decode/ad_spdif.c
 +++ b/audio/decode/ad_spdif.c
 @@ -18,6 +18,7 @@
@@ -45,48 +45,70 @@ index 8a1d34d..e9da63c 100644
  #include <string.h>
  #include <assert.h>
  
-@@ -53,6 +54,8 @@ struct spdifContext {
+@@ -53,6 +54,10 @@ struct spdifContext {
      unsigned int    out_buffer_size;
      uint8_t         *out_buffer;
      double           next_burst_pts;
 +    double           unit_clock_pts;
 +    unsigned         unit_clock_timing;
++    unsigned         unit_timing;
++    int              unanchored_burst_timing;
      bool             need_close;
      bool             use_dts_hd;
      bool             codec_params_probed;
-@@ -103,6 +106,7 @@ static void close_lavf_context(struct spdifContext *spdif_ctx, bool write_traile
+@@ -103,6 +108,8 @@ static void close_lavf_context(struct spdifContext *spdif_ctx, bool write_traile
      }
      spdif_ctx->need_close = false;
      spdif_ctx->next_burst_pts = MP_NOPTS_VALUE;
 +    spdif_ctx->unit_clock_pts = MP_NOPTS_VALUE;
++    spdif_ctx->unanchored_burst_timing = -1;
      TA_FREEP(&spdif_ctx->fmt);
  }
  
-@@ -130,6 +134,35 @@ static bool truehd_has_major_sync(const AVPacket *pkt)
+@@ -130,6 +137,54 @@ static bool truehd_has_major_sync(const AVPacket *pkt)
      return pkt->size >= 8 && AV_RB32(pkt->data + 4) == 0xf8726fba;
  }
  
++// Container timestamps may be rounded to 1 ms (Matroska) and a demuxer's
++// parser can give a unit its neighbour's timestamp, which is one unit
++// (under 1 ms) away. Beyond that the decoder follows a timestamp step, so
++// the unit clock must follow it too.
++#define TRUEHD_PTS_SLACK 0.003
++
 +// spdifenc lays TrueHD access units out in MAT frames by their input_timing,
 +// a 16-bit sample count at the stream rate. Time each unit on that clock from
-+// the previous unit, and take the container timestamp only for the first unit
-+// or where it departs from the clock by more than the player's own jump
-+// threshold. Demuxers leave most units of a multi-unit block without a
-+// timestamp, and the Matroska parser can give a block's last unit the next
-+// block's timestamp.
++// the previous unit, and take the container timestamp for the first unit or
++// where it departs from the clock by more than TRUEHD_PTS_SLACK. Demuxers
++// leave most units of a multi-unit block without a timestamp, so units
++// written before the first timestamp are timed back from it.
 +static double truehd_unit_pts(struct spdifContext *ctx, const AVPacket *pkt,
 +                              double pts)
 +{
 +    if (pkt->size < 4 || ctx->codec_rate <= 0)
 +        return pts;
 +    unsigned timing = AV_RB16(pkt->data + 2);
++    ctx->unit_timing = timing;
 +    double clock = MP_NOPTS_VALUE;
 +    if (ctx->unit_clock_pts != MP_NOPTS_VALUE) {
 +        clock = ctx->unit_clock_pts +
 +                ((timing - ctx->unit_clock_timing) & 0xffff) /
 +                (double)ctx->codec_rate;
++    } else if (pts == MP_NOPTS_VALUE) {
++        // No time yet: remember where the pending burst starts.
++        if (ctx->unanchored_burst_timing < 0)
++            ctx->unanchored_burst_timing = timing;
++        return MP_NOPTS_VALUE;
++    } else if (ctx->unanchored_burst_timing >= 0) {
++        if (ctx->next_burst_pts == MP_NOPTS_VALUE) {
++            ctx->next_burst_pts = pts -
++                ((timing - ctx->unanchored_burst_timing) & 0xffff) /
++                (double)ctx->codec_rate;
++        }
++        ctx->unanchored_burst_timing = -1;
 +    }
 +    double t = clock;
-+    if (pts != MP_NOPTS_VALUE && (clock == MP_NOPTS_VALUE || fabs(pts - clock) > 0.1))
++    if (pts != MP_NOPTS_VALUE &&
++        (clock == MP_NOPTS_VALUE || fabs(pts - clock) > TRUEHD_PTS_SLACK))
 +        t = pts;
 +    if (t != MP_NOPTS_VALUE) {
 +        ctx->unit_clock_pts = t;
@@ -98,7 +120,7 @@ index 8a1d34d..e9da63c 100644
  static void determine_codec_params(struct mp_filter *da, AVPacket *pkt,
                                     int *out_profile, int *out_rate)
  {
-@@ -463,6 +496,9 @@ static void ad_spdif_process(struct mp_filter *da)
+@@ -463,6 +518,9 @@ static void ad_spdif_process(struct mp_filter *da)
          mp_assert(spdif_ctx->lavf_ctx);
      }
  
@@ -108,11 +130,13 @@ index 8a1d34d..e9da63c 100644
      if (spdif_ctx->next_burst_pts == MP_NOPTS_VALUE)
          spdif_ctx->next_burst_pts = pts;
      spdif_ctx->out_buffer_len = 0;
-@@ -481,9 +517,15 @@ static void ad_spdif_process(struct mp_filter *da)
+@@ -481,9 +539,18 @@ static void ad_spdif_process(struct mp_filter *da)
          spdif_ctx->dropped_startup_packets = 0;
      }
  
 -    out = make_spdif_frame(spdif_ctx, pts);
+-    if (out && mp_aframe_get_size(out) > 0)
+-        spdif_ctx->next_burst_pts = mp_aframe_end_pts(out);
 +    // spdifenc returns a TrueHD MAT frame (24 access units) while writing
 +    // the unit that starts the next frame, or, when a unit ends exactly at
 +    // the frame's end, the unit that completes it. Label the returned frame
@@ -120,17 +144,20 @@ index 8a1d34d..e9da63c 100644
 +    // allows, and remember this unit's time for the next frame.
 +    double burst_pts = truehd ? spdif_ctx->next_burst_pts : pts;
 +    out = make_spdif_frame(spdif_ctx, burst_pts);
-     if (out && mp_aframe_get_size(out) > 0)
--        spdif_ctx->next_burst_pts = mp_aframe_end_pts(out);
++    if (out && mp_aframe_get_size(out) > 0) {
 +        spdif_ctx->next_burst_pts = truehd ? pts : mp_aframe_end_pts(out);
++        if (truehd && pts == MP_NOPTS_VALUE)
++            spdif_ctx->unanchored_burst_timing = spdif_ctx->unit_timing;
++    }
  
  done:
      talloc_free(mpkt);
-@@ -577,6 +619,7 @@ static struct mp_decoder *create(struct mp_filter *parent,
+@@ -577,6 +644,8 @@ static struct mp_decoder *create(struct mp_filter *parent,
      spdif_ctx->pool = mp_aframe_pool_create(spdif_ctx);
      spdif_ctx->public.f = da;
      spdif_ctx->next_burst_pts = MP_NOPTS_VALUE;
 +    spdif_ctx->unit_clock_pts = MP_NOPTS_VALUE;
++    spdif_ctx->unanchored_burst_timing = -1;
  
      if (strcmp(decoder, "spdif_dts_hd") == 0)
          spdif_ctx->use_dts_hd = true;

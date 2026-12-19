@@ -67,12 +67,18 @@ class MpvSystemSeriesTests(unittest.TestCase):
         self.assertIn("unsigned timing = AV_RB16(pkt->data + 2);", added)
         self.assertRegex(added, r"clock = ctx->unit_clock_pts \+\n\s+\(\(timing - ctx->unit_clock_timing\) & 0xffff\) /\n"
                                 r"\s+\(double\)ctx->codec_rate;")
-        # ...while the container time re-anchors the clock at the player's own
-        # 0.1 s jump threshold, so real jumps still reach its reset handling.
-        self.assertIn("if (pts != MP_NOPTS_VALUE && (clock == MP_NOPTS_VALUE || fabs(pts - clock) > 0.1))", added)
+        # ...while a container timestamp more than 3 ms off the clock (beyond
+        # Matroska's 1 ms rounding) re-anchors it, as the decoder wrapper
+        # follows any step over 1 ms, so steps and jumps still reach the player.
+        self.assertIn("#define TRUEHD_PTS_SLACK 0.003", added)
+        self.assertIn("(clock == MP_NOPTS_VALUE || fabs(pts - clock) > TRUEHD_PTS_SLACK))", added)
+        # Units written before the first timestamp are timed back from it.
+        self.assertRegex(added, r"ctx->next_burst_pts = pts -\n\s+\(\(timing - ctx->unanchored_burst_timing\) & 0xffff\) /")
+        self.assertIn("            spdif_ctx->unanchored_burst_timing = spdif_ctx->unit_timing;", added)
         self.assertIn("        pts = truehd_unit_pts(spdif_ctx, spdif_ctx->avpkt, pts);", added)
         # A reset (seek) clears the clock with the burst chain.
         self.assertEqual(added.count("spdif_ctx->unit_clock_pts = MP_NOPTS_VALUE;"), 2)
+        self.assertEqual(added.count("spdif_ctx->unanchored_burst_timing = -1;"), 2)
         # The EOF drain keeps 0015's next_burst_pts label.
         eof = (SERIES / TRUEHD_EOF_PATCH).read_text()
         self.assertIn("+        out = make_spdif_frame(ctx, ctx->next_burst_pts);", eof)

@@ -231,21 +231,28 @@ burst and keep the packet's timestamp.
 
 Patch 0022 labels each TrueHD burst with its own first unit, the unit that
 returned the previous burst. Unit times come from the TrueHD
-`input_timing` sample clock that the muxer itself lays frames out by. They
-are counted from the previous unit and re-anchored to the container
-timestamp only where the two differ by more than 0.1 s, mpv's own jump
-threshold. That covers multi-unit Matroska blocks, where most units carry
-no timestamp, and real timestamp jumps still reset playback. Review
-rejected two earlier versions. One summed burst durations and hid jumps.
-The other used packet timestamps alone and was a frame late with
-multi-unit blocks. Patch 0023 carries 44.1 kHz-family TrueHD at 176.4 kHz,
-where the 192 kHz carrier had played each 21.77 ms frame in 20 ms.
+`input_timing` sample clock that the muxer itself lays frames out by,
+counted from the previous unit. A container timestamp more than 3 ms off
+that clock re-anchors it; 3 ms covers Matroska's 1 ms rounding. mpv's
+decoder wrapper follows any step over 1 ms, so passthrough now follows the
+same timestamp steps and jumps as decoding. This covers multi-unit
+Matroska blocks, where most units carry no timestamp. Units written
+before the first timestamp after a reset are timed back from it. Review
+rejected three earlier versions:
+- one summed burst durations and hid jumps;
+- one used packet timestamps alone and was a frame late with multi-unit
+  blocks;
+- one re-anchored only beyond 0.1 s and ignored smaller steps.
+
+Patch 0023 carries 44.1 kHz-family TrueHD at 176.4 kHz, where the 192 kHz
+carrier had played each 21.77 ms frame in 20 ms.
 
 `probes/truehd-mat-pts/burst_labels.c` shows which packet returns each
 burst. `probes/truehd-mat-pts/measure.sh MPV DIR` compares mpv's audio
 start for passthrough and decoding at several offsets and rates. It also
-checks a backward timestamp jump and, with `GROUP_UNITS` set to a build of
-`group_units.c`, multi-unit blocks and mid-stream starts. With 0022 and
+checks a backward timestamp jump. With `GROUP_UNITS` and `SHIFT_AUDIO` set
+to builds of `group_units.c` and `shift_audio.c`, it also checks
+multi-unit blocks and a +60 ms timestamp step. With 0022 and
 0023 the passthrough start equals the decoded start in every comparable
 case ([receipt](../evidence/mpv-truehd-mat-pts-20261219.json)). The
 receipt covers mpv only, offline, with synthetic streams. There is no
