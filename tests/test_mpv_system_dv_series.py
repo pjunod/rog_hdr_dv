@@ -134,9 +134,27 @@ class MpvSystemSeriesTests(unittest.TestCase):
         self.assertRegex(added, r'\.path = "failed",\s+\.source_format = el->imgfmt,')
         # Only a successful render with a covering frame publishes that frame's
         # records and counts; generations are process-wide; nothing notifies.
-        self.assertRegex(after, r'goto done;\s+}\s+(?://[^\n]*\n\s+)+if \(covering_fp\) \{\s+'
+        self.assertRegex(after, r'goto done;\s+}\s+(?://[^\n]*\n\s+)+if \(!covering_fp\) \{(?s:.*?)\} else \{\s+'
                                 r'set_import_record\(p, &covering_fp->import_base, &covering_fp->import_el\);'
                                 r'\s+p->import.renders\+\+;')
+        # A render that presented no frame reports no layers; a reconfiguration
+        # clears the record; both pass zeroed records.
+        zero = (r"set_import_record\(p, &\(struct voctrl_native_dovi_layer_import\)\{0\},\s+"
+                r"&\(struct voctrl_native_dovi_layer_import\)\{0\}\);")
+        self.assertRegex(after, r"if \(!covering_fp\) \{\s+" + zero)
+        self.assertRegex(after, r"resize\(vo\);\n(?:\s+//[^\n]*\n)*\s+" + zero)
+        # The generation changes only when a record changes, and starts unique.
+        self.assertRegex(added, r"if \(layer_import_equal\(&p->import.base, base\) &&\s+"
+                                r"layer_import_equal\(&p->import.enhancement, el\)\)\s+return;")
+        self.assertIn("a->acquired == b->acquired", added)
+        self.assertEqual(added.count("atomic_fetch_add(&dovi_import_generations, 1) + 1"), 2)
+        # A hwdec layer is acquired only when the interop maps it at render time.
+        self.assertIn("fp->import_base.acquired |= ok;", added)
+        self.assertIn("fp->import_el.acquired |= ok;", added)
+        self.assertIn('{"enhancement-acquired", SUB_PROP_BOOL(e->acquired), .unavailable = !e->hwdec},', added)
+        # A failed setup is never mapped.
+        failed = added[added.index('.path = "failed",'):]
+        self.assertNotIn(".mapped", failed[:failed.index("};")])
         self.assertIn("covering_fp->dovi_el_serial == p->dovi_render_serial", added)
         self.assertIn("p->import.composed_fresh++;", added)
         self.assertIn("p->import.composed_reused++;", added)
@@ -145,8 +163,13 @@ class MpvSystemSeriesTests(unittest.TestCase):
         # A video reconfiguration clears the record, and only it notifies observers.
         self.assertRegex(after, r"resize\(vo\);\n(?:\s+//[^\n]*\n)*\s+set_import_record\(p, ")
         self.assertIn('"native-dovi-import-state"),', added)
+        self.assertEqual(text.count('"native-dovi-import-state"'), 2)  # property table and one notify list
         # Fields that do not apply are unavailable, not zero, and the docs disclaim
         # zero-copy proof and an "uncomposed" reading of the counters.
+        for layer in ("b", "e"):
+            self.assertIn(f".unavailable = !{layer}->path", added)
+            self.assertEqual(added.count(f".unavailable = !{layer}->mapped"), 3)
+            self.assertIn(f".unavailable = !{layer}->source_subformat", added)
         self.assertIn(".unavailable = !e->path", added)
         self.assertIn(".unavailable = !e->mapped", added)
         self.assertIn(".unavailable = !e->source_subformat", added)
