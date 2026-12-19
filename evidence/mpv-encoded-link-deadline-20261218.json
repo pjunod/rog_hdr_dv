@@ -15,10 +15,28 @@
   "sdk_input": "The provider387 SDK API 2 development package used for 5.10 was not available. A container-only header was made from the librog-dv-provider387-dev -2 header plus the target v2 struct, dv_provider387_map_v2 (ten parameters, including enhancement_layer_composed) and dv_provider387_last_target_strategy, with types, member offsets and signatures read from the shipped libmpv2 5.10+apt1 DWARF; a static layout check passed. An equivs stub provided rog-dv-provider387-sdk-api (= 2). Nothing was published.",
   "rebuild_of_shipped_5_10": "Identical to the shipped libmpv2 0.42.0-0ubuntu0+rogdv5.10+apt1: NEEDED (56 libraries), mpv and libmpv2 Depends, provider387 DWARF declarations, and disassembly of all 5885 functions of the stripped library recombined with its dbgsym (addresses normalized; includes every function that calls dv_provider387).",
   "patch_0017_package": "0.42.0-0ubuntu0+rogdv5.10+apt1 plus 0017 (built locally as 0.42.0-0ubuntu0+rogdv5.11, unpublished): of 5885 functions, the only code change is in the PipeWire output's init (an af_fmt_is_spdif table lookup choosing the 3000 or 50 ms deadline); the other differences are string-constant address shifts and alignment padding.",
-  "not_included": "Patches 0018-0021, which landed after this build; the package to publish must be built from the full series."
+  "not_included": "Patches 0018-0021, which landed after this build; full_series_package is the build of the whole series."
+ },
+ "full_series_package": {
+  "version": "0.42.0-0ubuntu0+rogdv5.11",
+  "procedure": "Same container, compiler, source package, inputs and container-only SDK input as package_equivalence; patches 0017-0021 from this repository's series (sha256 matching SHA256SUMS) added as quilt patches after the 5.10+apt1 source's 0001-0016, with one changelog entry per patch.",
+  "inputs_identical_to_0017_package": true,
+  "compiler_warnings": 0,
+  "depends_vs_shipped_5_10": "identical (mpv and libmpv2)",
+  "needed_vs_shipped_5_10": "identical (56 libraries)",
+  "sha256": {
+   "libmpv-dev_0.42.0-0ubuntu0+rogdv5.11_amd64.deb": "7e2b67595a3e16731bfd28ce27389590b778051b17d8e7a037c32993f9ab1ce5",
+   "libmpv2-dbgsym_0.42.0-0ubuntu0+rogdv5.11_amd64.ddeb": "2445adefee7f998ed500b2bf144b67b46d6ca39023cacb1120c3f0b2e1c8938e",
+   "libmpv2_0.42.0-0ubuntu0+rogdv5.11_amd64.deb": "438b85f54800d645c220f0db0e68495db850c73fea42c95b7ff31cd17eb14d4b",
+   "mpv-dbgsym_0.42.0-0ubuntu0+rogdv5.11_amd64.ddeb": "7b1281eba5c2ebc711abb9015366b924de592cd2c3253f2e7081df815b680e5c",
+   "mpv_0.42.0-0ubuntu0+rogdv5.11_amd64.deb": "ede87b5778262874529c4a3f491449010a26cc9392779bfe2face2037376cd93"
+  },
+  "published": false,
+  "installed": false,
+  "platform": "native x86_64, a second fleet host under claim, throwaway ubuntu:26.10 container limited to 6 GiB and 4 CPUs; nothing installed on the host; host directory removed afterwards"
  },
  "pending": [
   "Loaded-start A/B on lab5: installed 5.10+apt1 against a 0017 build, about 50 encoded starts each under CPU load, counting 'Could not wait for initialization'. lab5 had no fleet room on 2026-12-18 (CI promises exceed capacity; controller vacant).",
-  "Build, publish and install a package of the full series"
+  "Publish the full-series 0.42.0-0ubuntu0+rogdv5.11 package to the project APT channel and install it on the ROG"
  ]
 }
