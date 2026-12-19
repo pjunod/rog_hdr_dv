@@ -21,6 +21,7 @@ PCM_FALLBACK_POLICY_PATCH = "0016-keep-pcm-when-passthrough-is-unavailable.patch
 DOLBY_ALIGN_PATCH = "0020-align-Dolby-seeks-to-pull-boundaries.patch"
 DOLBY_RT_PATCH = "0019-keep-Dolby-pulls-on-the-realtime-thread.patch"
 DOLBY_SEEK_PATCH = "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
+IMPORT_PATCH = "0021-report-how-each-Dolby-layer-reaches-the-renderer.patch"
 
 
 def entry():
@@ -33,10 +34,10 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-11:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-12:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
                                      PCM_FALLBACK_POLICY_PATCH, DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
-                                     DOLBY_ALIGN_PATCH])
+                                     DOLBY_ALIGN_PATCH, IMPORT_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
@@ -115,6 +116,66 @@ class MpvSystemSeriesTests(unittest.TestCase):
         self.assertEqual(text.count("+            p->dovi_physical_logged = false;"), 1)
         self.assertNotIn("+    p->dovi_physical_logged = true;", text)
         self.assertIn("+++ b/DOCS/man/input.rst", text)
+
+    def test_import_state_is_a_separate_record_with_monotonic_counters(self):
+        text = (SERIES / IMPORT_PATCH).read_text()
+        added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+"))
+        after = "\n".join(line[1:] for line in text.splitlines() if line[:1] in (" ", "+"))
+        # A sibling property: target-state generation semantics stay untouched.
+        self.assertIn('{"native-dovi-import-state", mp_property_native_dovi_import_state}', added)
+        self.assertNotIn("struct voctrl_native_dovi_target_state", added)
+        # Each frame carries the records map_frame set, including a failed EL setup
+        # that keeps its source format.
+        self.assertIn("struct voctrl_native_dovi_layer_import import_base, import_el;", added)
+        self.assertIn('.path = hwdec ? "hwdec" : "upload"', added)
+        self.assertIn(".source_subformat = mpi->params.hw_subfmt,", added)
+        self.assertIn("fp->import_base = layer_import(fp->hwdec, mpi, &par);", added)
+        self.assertIn("fp->import_el = layer_import(fp->el_hwdec, el, &el_par);", added)
+        self.assertRegex(added, r'\.path = "failed",\s+\.source_format = el->imgfmt,')
+        # Only a successful render with a covering frame publishes that frame's
+        # records and counts; generations are process-wide; nothing notifies.
+        self.assertRegex(after, r'goto done;\s+}\s+(?://[^\n]*\n\s+)+if \(!covering_fp\) \{(?s:.*?)\} else \{\s+'
+                                r'set_import_record\(p, &covering_fp->import_base, &covering_fp->import_el\);'
+                                r'\s+p->import.renders\+\+;')
+        # A render that presented no frame reports no layers; a reconfiguration
+        # clears the record; both pass zeroed records.
+        zero = (r"set_import_record\(p, &\(struct voctrl_native_dovi_layer_import\)\{0\},\s+"
+                r"&\(struct voctrl_native_dovi_layer_import\)\{0\}\);")
+        self.assertRegex(after, r"if \(!covering_fp\) \{\s+" + zero)
+        self.assertRegex(after, r"resize\(vo\);\n(?:\s+//[^\n]*\n)*\s+" + zero)
+        # The generation changes only when a record changes, and starts unique.
+        self.assertRegex(added, r"if \(layer_import_equal\(&p->import.base, base\) &&\s+"
+                                r"layer_import_equal\(&p->import.enhancement, el\)\)\s+return;")
+        self.assertIn("a->acquired == b->acquired", added)
+        self.assertEqual(added.count("atomic_fetch_add(&dovi_import_generations, 1) + 1"), 2)
+        # A hwdec layer is acquired only when the interop maps it at render time.
+        self.assertIn("fp->import_base.acquired |= ok;", added)
+        self.assertIn("fp->import_el.acquired |= ok;", added)
+        self.assertIn('{"enhancement-acquired", SUB_PROP_BOOL(e->acquired), .unavailable = !e->hwdec},', added)
+        # A failed setup is never mapped.
+        failed = added[added.index('.path = "failed",'):]
+        self.assertNotIn(".mapped", failed[:failed.index("};")])
+        self.assertIn("covering_fp->dovi_el_serial == p->dovi_render_serial", added)
+        self.assertIn("p->import.composed_fresh++;", added)
+        self.assertIn("p->import.composed_reused++;", added)
+        self.assertIn("atomic_fetch_add(&dovi_import_generations, 1) + 1", added)
+        self.assertNotIn("vo_event", added)
+        # A video reconfiguration clears the record, and only it notifies observers.
+        self.assertRegex(after, r"resize\(vo\);\n(?:\s+//[^\n]*\n)*\s+set_import_record\(p, ")
+        self.assertIn('"native-dovi-import-state"),', added)
+        self.assertEqual(text.count('"native-dovi-import-state"'), 2)  # property table and one notify list
+        # Fields that do not apply are unavailable, not zero, and the docs disclaim
+        # zero-copy proof and an "uncomposed" reading of the counters.
+        for layer in ("b", "e"):
+            self.assertIn(f".unavailable = !{layer}->path", added)
+            self.assertEqual(added.count(f".unavailable = !{layer}->mapped"), 3)
+            self.assertIn(f".unavailable = !{layer}->source_subformat", added)
+        self.assertIn(".unavailable = !e->path", added)
+        self.assertIn(".unavailable = !e->mapped", added)
+        self.assertIn(".unavailable = !e->source_subformat", added)
+        self.assertIn("does not prove", added)
+        self.assertIn("does not report DRM format", added)
+        self.assertIn("not a count of frames without a composed enhancement layer", added)
 
     def test_enhancement_layer_composition_is_a_level(self):
         text = (SERIES / LEVEL_PATCH).read_text()
