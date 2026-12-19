@@ -78,10 +78,15 @@ unpublished package of the 5.10+apt1 source plus 0017 changes code only
 in the PipeWire output's init deadline: a rebuild of the unchanged
 source in the same environment matched the shipped 5.10 function for
 function ([receipt](../evidence/mpv-encoded-link-deadline-20261218.json)).
-The full series 0001–0021 built warning-free as the unpublished
-`+rogdv5.11` package with the same inputs; its Depends and linked
-libraries equal the shipped 5.10's. A loaded-start A/B on the ROG,
-publication and installation have not happened yet.
+The full series 0001–0021 built warning-free as `+rogdv5.11` with the
+same inputs; its Depends and linked libraries equal the shipped 5.10's.
+On the ROG it kept TrueHD passthrough on PipeWire for a 1 h 41 min
+prepared-HLS run that started at load average 10, and reopened
+correctly after an encoded-link loss. It was published to the project
+APT channel on 2026-12-19; `+rogdv5.10+apt1` is the rollback
+([receipt](../evidence/mpv-rogdv511-publish-20261219.json)). That start
+linked within 50 ms, so a loaded-start A/B showing that the longer
+deadline is needed has not run yet.
 [Patch 0017](../patches/mpv-fel-system-dv/0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch).
 
 In the private Linux bench, forced AC-3 and TrueHD each reopened once as
