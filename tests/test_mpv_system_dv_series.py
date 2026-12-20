@@ -25,6 +25,7 @@ DOLBY_SEEK_PATCH = "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
 IMPORT_PATCH = "0021-report-how-each-Dolby-layer-reaches-the-renderer.patch"
 MAT_PTS_PATCH = "0022-give-each-TrueHD-MAT-burst-the-time-of-its-first-access-unit.patch"
 MAT_RATE_PATCH = "0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch"
+PAUSE_FILL_PATCH = "0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch"
 
 
 def entry():
@@ -37,12 +38,12 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-15:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-16:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
                                      PCM_FALLBACK_POLICY_PATCH, ENCODED_LINK_DEADLINE_PATCH,
                                      DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
                                      DOLBY_ALIGN_PATCH, IMPORT_PATCH, MAT_PTS_PATCH,
-                                     MAT_RATE_PATCH])
+                                     MAT_RATE_PATCH, PAUSE_FILL_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
@@ -82,6 +83,21 @@ class MpvSystemSeriesTests(unittest.TestCase):
         # The EOF drain keeps 0015's next_burst_pts label.
         eof = (SERIES / TRUEHD_EOF_PATCH).read_text()
         self.assertIn("+        out = make_spdif_frame(ctx, ctx->next_burst_pts);", eof)
+
+    def test_carrier_gaps_are_whole_iec61937_pause_periods(self):
+        text = (SERIES / PAUSE_FILL_PATCH).read_text()
+        self.assertIn("+++ b/audio/out/buffer.c", text)
+        added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+"))
+        removed = "\n".join(line[1:] for line in text.splitlines() if line.startswith("-"))
+        # Pa, Pb, Pc = pause (data-type 3), Pd = 32 payload bits, then zeros
+        # to the 4-frame period: eight 16-bit words in IEC 60958 frame order.
+        self.assertIn("static const uint16_t burst[8] = {0xF872, 0x4E1F, 3, 32};", added)
+        self.assertIn("af_fill_silence(c->data + c->slot * bytes, bytes, ao->format);", removed)
+        self.assertEqual(added.count("memcpy(c->data + c->slot * bytes, c->idle, bytes);"), 2)
+        # After an underrun the carrier pulls again only once ao_start() runs.
+        self.assertIn("} else if (locked && !p->seeking && p->playing) {", added)
+        self.assertIn("if (got != period && (got || *eof)) {", added)
+        self.assertIn("size_t bytes = (slots + 1) * period * ao->sstride;", added)
 
     def test_44100_family_truehd_uses_the_176400_carrier(self):
         text = (SERIES / MAT_RATE_PATCH).read_text()

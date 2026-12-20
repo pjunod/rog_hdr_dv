@@ -177,7 +177,8 @@ python3 tools/check_dolby_seek.py eac3 capture.bin continuous.bin \
     --seek 1347584 from-4s.bin --seek 1736704 from-9s.bin
 ```
 
-The verifier accepts complete zero periods between matching payloads.
+The verifier accepts complete idle periods (zeros, or pause bursts after
+patch 0024) between matching payloads.
 It cannot establish receiver lock. A physical ALSA capture includes startup
 padding and has a different origin from the gated test. Do not substitute
 its wall clock for a pull frame count. These source tests used local files
@@ -222,6 +223,49 @@ second. Use only these short test signals. It cannot detect every
 repeat of an identical tone, establish seek accuracy on its own, or
 measure a receiver's lock and speaker output. The separate byte comparison
 above checks destination identity. See [digital results](../evidence/mpv-dolby-alignment-20261218.json).
+
+### Pause bursts in Dolby carrier gaps
+
+[Patch 0024](../patches/mpv-fel-system-dv/0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch)
+fills carrier gaps with IEC 61937 pause data-bursts instead of zeros. IEC
+61937 defines the pause burst for exactly this: keeping a receiver's link
+through a gap in an encoded stream. Before the patch, a slow seek refill or a
+lock miss sent whole periods of zeros, and an underrun deactivated the
+carrier, so PipeWire received no data at all until playback restarted.
+
+At carrier setup the patch builds one idle period from the stream format:
+pause bursts repeated every 4 IEC 60958 frames, the period IEC 61937-3 and -9
+recommend for E-AC-3 and MAT. Each burst is Pa, Pb, Pc (data-type 3, general
+gap fill, bitstream 0), Pd = 32 payload bits, a gap length left at 0 (it is
+optional), a reserved zero word and one zero frame. Both carriers store
+16-bit words in IEC 60958 frame order, so one 8-word pattern serves stereo
+E-AC-3 and the 8-channel TrueHD layout. Periods of 6,144 and 15,360 frames
+are multiples of 4, so the next audio burst starts on a pause boundary.
+
+A seek, a lock miss or an underrun now sends whole idle periods. After an
+underrun the carrier keeps the link but does not pull again until
+`ao_start()`, so the player's restart timing is unchanged. End of stream,
+a torn period, pause and reset keep their earlier behaviour; sending the
+pause burst's stop form there is a separate change.
+
+The layout comes from free sources, because the IEC 61937-1 clause was not
+available: the free IEC 61937-1/-2/-3/-9 previews, SMPTE ST 339 and the
+patents RE44955 and RE44466, which quote the original definition. They agree
+on every field the patch sets. They disagree only on whether the gap length
+counts samples or frames, and the patch leaves that field at 0.
+
+[The capture scanner](../tools/scan_iec61937.py) checks a file-sink capture
+byte by byte. `--require-pause` fails any gap between two audio bursts that
+is not covered by pause bursts, so a zero-filled capture fails it:
+
+```sh
+python3 tools/scan_iec61937.py eac3 capture.raw --require-pause --strict-period
+```
+
+The patch compiles warning-free on the pinned base plus the audio patches.
+The idle period that its own code generates passes the scanner between
+synthetic audio bursts for both formats. A Linux capture through a virtual
+receiver and a check on a physical receiver are still pending.
 
 ### TrueHD MAT timestamps
 

@@ -1,5 +1,8 @@
 # Status — what is working and what remains
 
+**December 19, 2026 — Pause bursts in Dolby carrier gaps.**
+During a seek or an underrun, the Dolby passthrough carrier now sends IEC 61937 pause bursts instead of zeros or nothing ([patch 0024](SYSTEM_DOLBY_VISION.md#pause-bursts-in-dolby-carrier-gaps)). A new [capture scanner](../tools/scan_iec61937.py) checks the result byte by byte. Compiled and checked offline; a Linux capture and a receiver check are pending.
+
 **December 19, 2026 — TrueHD passthrough timestamps.**
 mpv labelled every TrueHD MAT burst with the time of the packet that returned it, the first unit of the next burst, so each label was about one frame (20 ms) late. With passthrough, mpv started audio a frame after its start for decoded audio. The steady-state offset this implies is inferred, not measured. [Patches 0022 and 0023](SYSTEM_DOLBY_VISION.md#truehd-mat-timestamps) label each burst with its own first unit on the TrueHD sample clock, and carry 44.1 kHz-family TrueHD at 176.4 kHz. Offline, the passthrough start now equals decoding in every comparable case, including multi-unit Matroska blocks and a 60 ms timestamp step, and a timestamp jump still resets playback. Source only: no package, install or receiver measurement.
 

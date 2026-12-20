@@ -16,10 +16,12 @@ class DolbySeekTests(unittest.TestCase):
                 header = bytes((0x72, 0xf8, 0x1f, 0x4e, tag, 0))
                 old = (header + b"old").ljust(size, b"\0")
                 new = (header + b"new").ljust(size, b"\0")
+                idle = bytes((0x72, 0xf8, 0x1f, 0x4e, 3, 0, 32, 0)).ljust(16, b"\0") * (size // 16)
                 for gate in (cut, frames):
                     for gap in (0, 2):
-                        data = old + bytes(gap * size) + new
-                        self.assertEqual(check(codec, data, old, [(gate, new)]), [gap])
+                        for fill in (bytes(size), idle):
+                            data = old + fill * gap + new
+                            self.assertEqual(check(codec, data, old, [(gate, new)]), [gap])
                 for bad in [old[:cut * stride] + new, old + old + new,
                             old + bytes(stride) + new, old + bytes(size),
                             old + new[:-stride]]:
