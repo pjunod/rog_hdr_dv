@@ -34,6 +34,23 @@ python3 -m unittest tests.test_dv_hdmi_sink
 
 It needs a C compiler and libdisplay-info 0.3.0 or later on pkg-config. Set `PKG_CONFIG_PATH` for a private prefix. On a host without hwdata, configure libdisplay-info with a stub `hwdata.pc` whose `pkgdatadir` holds a one-line `pnp.ids`. Its vendor table plays no part here. The test writes its own EDIDs from the block layouts libdisplay-info parses, and computes every expectation independently in Python. Forcing the version 2 standard flag on and reading the maximum level from the minimum, together, failed eight of its checks.
 
+## Display route (S2 design)
+
+The television must get pixels and InfoFrames that the compositor neither maps nor dithers. Mutter 48 and later can lend a desktop connector to one client through `wp_drm_lease_device_v1`, once the monitor is configured for lease and disabled for the desktop (`monitors-for-lease` in `ApplyMonitorsConfig`, `gdctl set --for-lease-monitor`, or `<forlease>` in monitors.xml). The lessee gets the connector, one CRTC and its primary plane. The kernel lets it commit properties on those objects. Whether nvidia-drm accepts `NV_HDMI_VSIF_METADATA` from a lessee is the first attended check.
+
+Three pieces:
+
+1. **mpv: `--drm-lease-fd=N`** (new patch in `patches/mpv-fel-system-dv`). mpv's DRM output always opens a card path and installs a VT switcher. With a lease fd it duplicates the inherited fd instead, checks `drmIsKMS`, uses only the leased connector and CRTC that `drmModeGetResources` returns, and installs no VT switcher. Inside a desktop session the compositor owns VT switching, and a VT switch revokes the lease. Without the option, nothing changes.
+2. **`dv-hdmi-lease` helper** (new, `tools/dv_hdmi`). It is the parent process:
+   - saves the current monitor configuration (`org.gnome.Mutter.DisplayConfig.GetCurrentState`) to `$XDG_RUNTIME_DIR/dv-hdmi/restore.json` before changing anything;
+   - applies a temporary configuration with the TV connector for lease and disabled, leaving every other monitor as it was;
+   - requests a lease for that connector by its `wp_drm_lease_connector_v1` name and starts mpv with the lessee fd and `--drm-lease-fd`;
+   - when mpv exits, is killed or loses the route (lease `finished`), it ends the lease, re-applies the saved configuration and deletes the state file.
+   - A temporary configuration is never written to monitors.xml, so a crash of the helper itself leaves at worst an unsaved state that the next login discards. The next helper start also finds the state file and restores before anything else.
+3. **Plurx player** offers the route only when the sink model reports a usable route, the connector can be leased and the renderer carries the lease option. Otherwise it plays on the desktop as today.
+
+AC-1's restore rows are tested against this design: normal exit, `kill -9` of mpv, `kill -9` of the helper (restore on the next start), unplugging the cable, and a VT switch.
+
 ## Limits
 
 - The sink model is offline and synthetic. No real television EDID has been read through it yet. The attended capture (Plurx effort E-90A3817DCA, `display-capture.sh`) saves raw EDIDs for this.
