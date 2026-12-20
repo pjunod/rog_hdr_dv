@@ -43,7 +43,7 @@ dv-hdmi-lease run --connector HDMI-A-1 -- \
     mpv --vo=gpu-next --gpu-api=opengl --gpu-context=drm \
         --drm-lease-fd={lease_fd} movie.mkv
 dv-hdmi-lease restore     # apply a configuration an earlier run left saved
-dv-hdmi-lease status      # JSON: lease devices, offered connectors, saved state
+dv-hdmi-lease status      # JSON: lease devices and their offered connectors, monitors, saved state
 ```
 
 **mpv: `--drm-lease-fd=N`** ([patch 0025](../patches/mpv-fel-system-dv/0025-accept-an-inherited-DRM-lease.patch)). mpv's DRM backends (`--vo=drm`, and `gpu`/`gpu-next` with `--gpu-context=drm`) always opened a card and installed a VT switcher. With the option they use a close-on-exec copy of the inherited descriptor and leave the original to its owner. They refuse a descriptor that is not KMS, install no VT switcher, and neither set nor drop DRM master, which a lessee already holds and cannot drop. Connector, CRTC and plane selection are unchanged, because the kernel shows a lessee only its leased objects. Without the option nothing changes.
@@ -62,7 +62,7 @@ A lock admits one run at a time, and `restore` leaves a live run's saved configu
 
 Exit status of `run`: the command's own status (128 + signal when it was killed), 64 for a usage error, 69 when the lease or configuration is unavailable (nothing changed, or changed and already restored), 75 when the restore failed.
 
-**Plurx player** offers the route only when the sink model reports a usable route, `status` offers the connector and the renderer carries the lease option. Otherwise it plays on the desktop as today.
+**Plurx player** offers the route (an opt-in picture output) only when the sink model reports a usable route, `status` lists a lease device and the television among the desktop's monitors, and the renderer carries the lease options. Mutter offers a connector over `wp_drm_lease_v1` only once a configuration marks it for lease, which `run` does itself, so at the desktop the offered list is empty. Otherwise the player plays on the desktop as today.
 
 ### Check
 
