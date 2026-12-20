@@ -254,6 +254,17 @@ patents RE44955 and RE44466, which quote the original definition. They agree
 on every field the patch sets. They disagree only on whether the gap length
 counts samples or frames, and the patch leaves that field at 0.
 
+On Linux, audio-only builds with and without the patch played to
+[a virtual PipeWire receiver](../tools/pw_iec61937_receiver.c) that writes
+each passthrough buffer verbatim. A pipe stall of about 2.75 seconds was
+filled entirely with pause bursts, 86 E-AC-3 periods or about 136 TrueHD
+periods. Without the patch, the player sent nothing during the stall and
+filled TrueHD seek gaps with zero periods. All ten patched E-AC-3 captures
+passed `--require-pause --strict-period`. Some TrueHD captures from both
+builds had a period cut short by whole 256-sample steps. The player had
+queued the missing samples; PipeWire lost them on this non-realtime bench.
+[Runs, controls and limits](../evidence/mpv-pause-burst-linux-20261219.json).
+
 [The capture scanner](../tools/scan_iec61937.py) checks a file-sink capture
 byte by byte. `--require-pause` fails any gap between two audio bursts that
 is not covered by pause bursts, so a zero-filled capture fails it:
