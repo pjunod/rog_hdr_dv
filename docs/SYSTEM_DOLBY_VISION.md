@@ -177,7 +177,8 @@ python3 tools/check_dolby_seek.py eac3 capture.bin continuous.bin \
     --seek 1347584 from-4s.bin --seek 1736704 from-9s.bin
 ```
 
-The verifier accepts complete zero periods between matching payloads.
+The verifier accepts complete idle periods (zeros, or pause bursts after
+patch 0024) between matching payloads.
 It cannot establish receiver lock. A physical ALSA capture includes startup
 padding and has a different origin from the gated test. Do not substitute
 its wall clock for a pull frame count. These source tests used local files
@@ -222,6 +223,70 @@ second. Use only these short test signals. It cannot detect every
 repeat of an identical tone, establish seek accuracy on its own, or
 measure a receiver's lock and speaker output. The separate byte comparison
 above checks destination identity. See [digital results](../evidence/mpv-dolby-alignment-20261218.json).
+
+### Pause bursts in Dolby carrier gaps
+
+[Patch 0024](../patches/mpv-fel-system-dv/0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch)
+fills carrier gaps with IEC 61937 pause data-bursts instead of zeros. IEC
+61937 defines the pause burst for exactly this: keeping a receiver's link
+through a gap in an encoded stream. Before the patch, a slow seek refill or a
+lock miss sent whole periods of zeros, and an underrun deactivated the
+carrier, so PipeWire received no data at all until playback restarted.
+
+At carrier setup the patch builds one idle period from the stream format:
+pause bursts repeated every 4 IEC 60958 frames, the period IEC 61937-3 and -9
+recommend for E-AC-3 and MAT. Each burst is Pa, Pb, Pc (data-type 3, general
+gap fill, bitstream 0), Pd = 32 payload bits, a gap length left at 0 (it is
+optional), a reserved zero word and one zero frame. Both carriers store
+16-bit words in IEC 60958 frame order, so one 8-word pattern serves stereo
+E-AC-3 and the 8-channel TrueHD layout. Periods of 6,144 and 15,360 frames
+are multiples of 4, so the next audio burst starts on a pause boundary.
+
+A seek, a lock miss or an underrun now sends whole idle periods. After an
+underrun the carrier keeps the link but does not pull again until
+`ao_start()`. An idle period that has started is always finished, so audio
+can resume up to one carrier period later than before: 32 ms for E-AC-3,
+20 ms for TrueHD. `ao_get_delay()` includes that wait. End of stream,
+a torn period, pause and reset keep their earlier behaviour; sending the
+pause burst's stop form there is a separate change.
+
+The layout comes from free sources, because the IEC 61937-1 clause was not
+available: the free IEC 61937-1/-2/-3/-9 previews, SMPTE ST 339 and the
+patents RE44955 and RE44466, which quote the original definition. They agree
+on every field the patch sets. They disagree only on whether the gap length
+counts samples or frames, and the patch leaves that field at 0.
+
+On Linux, audio-only builds with and without the patch played to
+[a virtual PipeWire receiver](../tools/pw_iec61937_receiver.c) that writes
+each passthrough buffer verbatim. A pipe stall of about 2.75 seconds was
+filled entirely with pause bursts, 86 E-AC-3 periods or about 136 TrueHD
+periods. Without the patch, the player sent nothing during the stall and
+filled TrueHD seek gaps with zero periods. All ten patched E-AC-3 captures
+passed `--require-pause --strict-period`. Some TrueHD captures from both
+builds had a period cut short by whole 256-sample steps. The player had
+queued the missing samples, and they were lost before reaching the file on
+this non-realtime bench. The loss was exactly three graph cycles, and the
+receiver then wrote to disk on its realtime thread, so it may have missed
+those cycles itself; PipeWire is not shown to be the cause. The receiver now
+copies to a memory ring and writes from its main loop; a rerun with it is
+pending.
+[Runs, controls and limits](../evidence/mpv-pause-burst-linux-20261219.json).
+
+[The capture scanner](../tools/scan_iec61937.py) checks a file-sink capture
+byte by byte. `--require-pause` fails any gap between two audio bursts that
+is not covered by pause bursts, so a zero-filled capture fails it. A capture
+with no audio burst always fails, and with `--require-pause` so does one with
+fewer than two. Any burst that starts inside the previous burst's repetition
+period fails, whether audio or pause follows:
+
+```sh
+python3 tools/scan_iec61937.py eac3 capture.raw --require-pause --strict-period
+```
+
+The patch compiles warning-free on the pinned base plus the audio patches.
+A unit test feeds the scanner the exact 16-byte idle unit the patch repeats,
+between synthetic audio bursts for both formats, and it passes. A check on a
+physical receiver is still pending.
 
 ### TrueHD MAT timestamps
 
