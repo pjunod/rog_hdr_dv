@@ -26,6 +26,7 @@ IMPORT_PATCH = "0021-report-how-each-Dolby-layer-reaches-the-renderer.patch"
 MAT_PTS_PATCH = "0022-give-each-TrueHD-MAT-burst-the-time-of-its-first-access-unit.patch"
 MAT_RATE_PATCH = "0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch"
 LEASE_PATCH = "0024-accept-an-inherited-DRM-lease.patch"
+VSIF_PATCH = "0025-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch"
 
 
 def entry():
@@ -38,12 +39,12 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-16:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-17:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
                                      PCM_FALLBACK_POLICY_PATCH, ENCODED_LINK_DEADLINE_PATCH,
                                      DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
                                      DOLBY_ALIGN_PATCH, IMPORT_PATCH, MAT_PTS_PATCH,
-                                     MAT_RATE_PATCH, LEASE_PATCH])
+                                     MAT_RATE_PATCH, LEASE_PATCH, VSIF_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
@@ -56,9 +57,10 @@ class MpvSystemSeriesTests(unittest.TestCase):
         added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+"))
         self.assertIn('{"drm-lease-fd", OPT_INT(lease_fd), M_RANGE(-1, INT_MAX)},', added)
         self.assertIn(".lease_fd = -1,", added)
-        # A private close-on-exec copy: the caller keeps its descriptor and no
-        # child process inherits the lease.
+        # A private close-on-exec copy, and the inherited descriptor marked
+        # close-on-exec too, so no process mpv starts inherits the lease.
         self.assertIn("drm->fd = fcntl(drm->opts->lease_fd, F_DUPFD_CLOEXEC, 3);", added)
+        self.assertIn("fcntl(drm->opts->lease_fd, F_SETFD, flags | FD_CLOEXEC)", added)
         self.assertIn("if (!drmIsKMS(drm->fd)) {", added)
         # The lessor owns the terminal: no VT switcher for a lease...
         self.assertRegex(added, r"if \(!drm->leased\) \{\n\s+drm->vt_switcher_active = vt_switcher_init")
@@ -68,6 +70,21 @@ class MpvSystemSeriesTests(unittest.TestCase):
         # The card is opened only without a lease.
         self.assertRegex(added, r"\} else \{\n\s+get_primary_device_path\(drm\);")
         self.assertIn("``--drm-lease-fd=<fd>``", added)
+
+    def test_a_vendor_infoframe_rides_with_hdr_output_only(self):
+        text = (SERIES / VSIF_PATCH).read_text()
+        added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+"))
+        self.assertIn('{"drm-vsif-metadata", OPT_STRING_VALIDATE(vsif_metadata, drm_validate_vsif_opt)},', added)
+        self.assertIn('{"drm-hdr-metadata", OPT_BOOL(hdr_metadata)},', added)
+        self.assertIn(".hdr_metadata = true,", added)
+        # PB1..PB27 at most: the driver writes the header and checksum.
+        self.assertIn("#define VSIF_MAX_BYTES 27", added)
+        self.assertIn('"NV_HDMI_VSIF_METADATA", blob_id)', added)
+        # Attached with HDR, cleared (0) otherwise; restore_sdr goes through here.
+        self.assertIn("set_vsif_property(drm, pl_color_space_is_hdr(color) ? drm->vsif_blob_id : 0);", added)
+        self.assertRegex(added, r"if \(!drm->opts->hdr_metadata\) \{\n\s+drm_object_set_property\(atomic_ctx->request, "
+                                r"atomic_ctx->connector, \"HDR_OUTPUT_METADATA\", 0\);\n\s+return;")
+        self.assertIn("destroy_vsif_blob(drm);", added)
 
     def test_a_truehd_mat_burst_takes_the_time_of_its_first_unit(self):
         text = (SERIES / MAT_PTS_PATCH).read_text()

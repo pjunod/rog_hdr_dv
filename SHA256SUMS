@@ -404,4 +404,5 @@ d55b7b9be924d7cfc2fd71f940f4f079f99a2b2a50bddd82e14365f6b6a5a3ad  patches/ubuntu
 5a8c63f28ed7d9f34a5140e44c996517e17d00b6153f381bb1b9ccf50e23aeb3  patches/mpv-fel-system-dv/0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch
 5ad9fb1089b2c7645560111f2788824a6e2a3df42d6d6ae6f05c72c29336f9d5  patches/mpv-fel-system-dv/0022-give-each-TrueHD-MAT-burst-the-time-of-its-first-access-unit.patch
 01690a5f42bc0b9b0756f94fac4d9592ee4b2b85e5654d303ed7870eeac37179  patches/mpv-fel-system-dv/0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch
-374bbb136dc969473b818583658c6f956a0c579ebf87a8b78cf947753151dcbb  patches/mpv-fel-system-dv/0024-accept-an-inherited-DRM-lease.patch
+864a7fe3005ac9fac1a3e481b629771ee0245d13d889c280584d4ac895d363a8  patches/mpv-fel-system-dv/0024-accept-an-inherited-DRM-lease.patch
+6fb274db20cbc6c373ea53ebf0675ce1cc2e4fe33f4528fdcb2c92b8088fd16a  patches/mpv-fel-system-dv/0025-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch
