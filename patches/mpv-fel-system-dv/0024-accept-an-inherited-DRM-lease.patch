@@ -19,10 +19,10 @@ CRTC and plane selection are unchanged; the kernel's view of a lease
 leaves only the leased objects to select.
 ---
  DOCS/interface-changes/drm-lease-fd.txt |  1 +
- DOCS/man/vo.rst                         | 11 ++++
- video/out/drm_common.c                  | 72 ++++++++++++++++++-------
+ DOCS/man/vo.rst                         | 12 ++++
+ video/out/drm_common.c                  | 77 ++++++++++++++++++-------
  video/out/drm_common.h                  |  2 +
- 4 files changed, 66 insertions(+), 20 deletions(-)
+ 4 files changed, 72 insertions(+), 20 deletions(-)
  create mode 100644 DOCS/interface-changes/drm-lease-fd.txt
 
 diff --git a/DOCS/interface-changes/drm-lease-fd.txt b/DOCS/interface-changes/drm-lease-fd.txt
@@ -33,18 +33,19 @@ index 0000000..632ca40
 @@ -0,0 +1 @@
 +add `--drm-lease-fd`
 diff --git a/DOCS/man/vo.rst b/DOCS/man/vo.rst
-index b43e5d7..3c49918 100644
+index b43e5d7..64c2e2b 100644
 --- a/DOCS/man/vo.rst
 +++ b/DOCS/man/vo.rst
-@@ -607,6 +607,17 @@ Available video output drivers are:
+@@ -607,6 +607,18 @@ Available video output drivers are:
          Select the DRM device file to use. If specified this overrides automatic
          card selection. (default: empty)
  
 +    ``--drm-lease-fd=<fd>``
 +        Use an inherited file descriptor for a DRM lease instead of opening a
 +        DRM device, for example a lease that a Wayland compositor granted
-+        through ``wp_drm_lease_device_v1``. mpv works on a close-on-exec copy
-+        and leaves the inherited descriptor to its owner. The kernel shows a
++        through ``wp_drm_lease_device_v1``. mpv works on a copy and leaves the
++        inherited descriptor open for its owner, but marks both close-on-exec
++        so that no process mpv starts keeps the lease alive. The kernel shows a
 +        lessee only its leased connector, CRTC and planes, so the default
 +        connector and plane choices select them. mpv installs no virtual
 +        terminal switcher and does not set or drop DRM master; the lease ends
@@ -55,7 +56,7 @@ index b43e5d7..3c49918 100644
          Mode to use (resolution and frame rate).
          Possible values:
 diff --git a/video/out/drm_common.c b/video/out/drm_common.c
-index f09b6da..f67b30b 100644
+index f09b6da..d4c1cf9 100644
 --- a/video/out/drm_common.c
 +++ b/video/out/drm_common.c
 @@ -16,6 +16,7 @@
@@ -141,20 +142,25 @@ index f09b6da..f67b30b 100644
  
      drmModeRes *res = NULL;
      if (mp_make_wakeup_pipe(drm->wakeup_pipe) < 0) {
-@@ -1065,17 +1076,38 @@ bool vo_drm_init(struct vo *vo)
+@@ -1065,17 +1076,43 @@ bool vo_drm_init(struct vo *vo)
          goto err;
      }
  
 -    get_primary_device_path(drm);
 +    if (drm->leased) {
-+        // The inherited descriptor stays the caller's. Work on a private
-+        // close-on-exec copy so no child process keeps the lease alive.
++        // The inherited descriptor stays the caller's, but no process mpv
++        // starts may inherit it and keep the lease alive: work on a private
++        // copy and mark both close-on-exec.
 +        drm->fd = fcntl(drm->opts->lease_fd, F_DUPFD_CLOEXEC, 3);
 +        if (drm->fd < 0) {
 +            MP_ERR(drm, "Cannot use DRM lease fd %d: %s.\n",
 +                   drm->opts->lease_fd, mp_strerror(errno));
 +            goto err;
 +        }
++        int flags = fcntl(drm->opts->lease_fd, F_GETFD);
++        if (flags < 0 || fcntl(drm->opts->lease_fd, F_SETFD, flags | FD_CLOEXEC) < 0)
++            MP_WARN(drm, "Cannot mark DRM lease fd %d close-on-exec: %s.\n",
++                    drm->opts->lease_fd, mp_strerror(errno));
 +        if (!drmIsKMS(drm->fd)) {
 +            MP_ERR(drm, "DRM lease fd %d is not a KMS device.\n",
 +                   drm->opts->lease_fd);

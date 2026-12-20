@@ -2,8 +2,11 @@
 
 FileDisplayConfig keeps the monitor state in a JSON file so a helper running
 in another process (and killed there) and the fake compositor here share it.
-It enforces the rules the helper depends on: a matching serial, every
-connector present, and a for-lease monitor left out of the desktop.
+It enforces Mutter's rules the helper depends on: a matching serial, every
+connector present, a for-lease monitor left out of the desktop, one primary
+monitor, a layout whose smallest x and y are 0 and whose monitors touch, and
+per-monitor colour mode, RGB range and underscanning reset to their defaults
+when Apply omits them. Modes are named WxH@R and laid out physically.
 
 FakeCompositor serves wp_drm_lease_device_v1 on a real Unix socket. Its wire
 encoding is written separately from the helper's, from the protocol XML. It
@@ -18,16 +21,35 @@ import struct
 import threading
 
 
+DEFAULTS = {"color-mode": 0, "rgb-range": 0, "underscanning": False}
+STATE_NAMES = {"color-mode": "color-mode", "rgb-range": "rgb-range", "underscanning": "is-underscanning"}
+
+
+def mode_size(mode):
+    w, rest = mode.split("x")
+    return int(w), int(rest.split("@")[0])
+
+
+def rects_touch(a, b):
+    ax0, ay0, ax1, ay1 = a
+    bx0, by0, bx1, by1 = b
+    return (((ax1 == bx0 or bx1 == ax0) and min(ay1, by1) > max(ay0, by0)) or
+            ((ay1 == by0 or by1 == ay0) and min(ax1, bx1) > max(ax0, bx0)))
+
+
 class FileDisplayConfig:
     def __init__(self, path):
         self.path = path
 
     @staticmethod
-    def create(path, monitors, layout):
+    def create(path, monitors, layout, settings=None):
         """monitors: {connector: [mode_id, ...]} (first mode current);
-        layout: [[x, y, primary, [connector, ...]], ...]."""
+        layout: [[x, y, primary, [connector, ...]], ...]; settings:
+        {connector: {"color-mode": u, "rgb-range": u, "underscanning": b}}."""
         state = {"serial": 1, "fail_apply": False, "applied": [],
-                 "monitors": {c: {"modes": modes, "current": modes[0]} for c, modes in monitors.items()},
+                 "monitors": {c: {"modes": modes, "current": modes[0],
+                                  "settings": dict(DEFAULTS, **(settings or {}).get(c, {}))}
+                              for c, modes in monitors.items()},
                  "layout": [[x, y, 1.0, 0, primary, [[c, monitors[c][0]] for c in conns]]
                             for x, y, primary, conns in layout],
                  "for_lease": []}
@@ -59,11 +81,12 @@ class FileDisplayConfig:
         state = self.read()
         monitors = []
         for conn, info in state["monitors"].items():
-            modes = [(m, 1920, 1080, 60.0, 1.0, [1.0], {"is-current": m == info["current"],
-                                                        "is-preferred": m == info["modes"][0]})
+            modes = [(m, *mode_size(m), 60.0, 1.0, [1.0], {"is-current": m == info["current"],
+                                                            "is-preferred": m == info["modes"][0]})
                      for m in info["modes"]]
-            monitors.append(((conn, "VND", conn + "-product", "serial-" + conn), modes,
-                             {"is-for-lease": conn in state["for_lease"]}))
+            props = {STATE_NAMES[k]: v for k, v in info["settings"].items()}
+            props["is-for-lease"] = conn in state["for_lease"]
+            monitors.append(((conn, "VND", conn + "-product", "serial-" + conn), modes, props))
         logical = [(x, y, scale, transform, primary,
                     [(c, "VND", c + "-product", "serial-" + c) for c, _ in entries], {})
                    for x, y, scale, transform, primary, entries in state["layout"]]
@@ -87,7 +110,24 @@ class FileDisplayConfig:
         for conn, mode in ((e[0], e[1]) for lm in logical_monitors for e in lm[5]):
             if mode not in state["monitors"][conn]["modes"]:
                 raise RuntimeError(f"{conn} has no mode {mode}")
-        state["layout"] = [list(lm[:5]) + [[list(e) for e in lm[5]]] for lm in logical_monitors]
+        if logical_monitors and (min(lm[0] for lm in logical_monitors) != 0 or
+                                 min(lm[1] for lm in logical_monitors) != 0):
+            raise RuntimeError("Logical monitors positions are offset")
+        rects = []
+        for lm in logical_monitors:
+            w, h = mode_size(lm[5][0][1])
+            rects.append((lm[0], lm[1], lm[0] + w, lm[1] + h))
+        if len(rects) > 1 and not all(any(rects_touch(r, o) for o in rects if o is not r) for r in rects):
+            raise RuntimeError("Logical monitors not adjacent")
+        for lm in logical_monitors:
+            for e in lm[5]:
+                given = e[2] if len(e) > 2 else {}
+                unknown = set(given) - set(DEFAULTS)
+                if unknown:
+                    raise RuntimeError(f"unknown monitor properties {unknown}")
+                state["monitors"][e[0]]["settings"] = dict(DEFAULTS, **given)
+                state["monitors"][e[0]]["current"] = e[1]
+        state["layout"] = [list(lm[:5]) + [[[e[0], e[1]] for e in lm[5]]] for lm in logical_monitors]
         state["for_lease"] = lease
         state["serial"] += 1
         state["applied"].append({"layout": state["layout"], "for_lease": lease})
@@ -113,6 +153,7 @@ class FakeCompositor:
         self.granted = []
         self.ended = []
         self.refuse = False
+        self.revoke_at_once = False   # send finished in the same write as lease_fd
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
 
@@ -217,7 +258,14 @@ class FakeCompositor:
                         r, w = os.pipe()
                         self.leases[(client, lease)] = conn
                         self.granted.append(conn)
-                        self.send(client, lease, 0, fd=r)
+                        if self.revoke_at_once:
+                            del self.leases[(client, lease)]
+                            self.ended.append(conn)
+                            msg = struct.pack("<II", lease, (8 << 16) | 0) + struct.pack("<II", lease, (8 << 16) | 1)
+                            with self.lock:
+                                client.sendmsg([msg], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [r]))])
+                        else:
+                            self.send(client, lease, 0, fd=r)
                         os.close(r)
                         os.close(w)
                 elif kind == "lease" and op == 0:      # destroy

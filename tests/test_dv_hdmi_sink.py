@@ -235,6 +235,17 @@ class DvHdmiSink(unittest.TestCase):
                 self.assertEqual((code, out["status"]), (2, -1))
                 self.assertIn("unusable", out["why"])
 
+    def test_versions_3_to_7_are_refused_not_crashed(self):
+        # libdisplay-info 0.3.0 accepts these versions with no block parsed.
+        prim = [(2785, 1174), (696, 3243), (537, 189)]
+        for version in range(3, 8):
+            with self.subTest(version=version):
+                block = v0(prim, (1281, 1348), 62, 3079)
+                block[0] = (version << 5) | (block[0] & 0x1F)
+                code, out = self.run_edid(edid(dolby_block(block)))
+                self.assertEqual((code, out["status"]), (2, -1))
+                self.assertIn("unknown version", out["why"])
+
     def test_a_short_or_ragged_edid_is_refused(self):
         for data in (b"", bytes(100), edid()[:200]):
             with self.subTest(size=len(data)):

@@ -95,8 +95,12 @@ int dv_hdmi_sink_from_edid(const uint8_t *edid, size_t size,
     struct dv_hdmi_sink s = {0};
     int status = 1;
     const char *reason = NULL;
+    /* libdisplay-info 0.3.0 parses versions 3-7 as a success with version 0
+     * and no block, so a missing block, not the version, says "unknown". */
     switch (dv->version) {
     case DI_CTA_DOLBY_VIDEO_VERSION0: {
+        if (!dv->v0)
+            goto unknown;
         const struct di_cta_dolby_video_block_v0 *b = dv->v0;
         s.block_version = 0;
         s.standard = true;
@@ -111,6 +115,8 @@ int dv_hdmi_sink_from_edid(const uint8_t *edid, size_t size,
         break;
     }
     case DI_CTA_DOLBY_VIDEO_VERSION1: {
+        if (!dv->v1)
+            goto unknown;
         const struct di_cta_dolby_video_block_v1 *b = dv->v1;
         s.block_version = 1;
         s.standard = true;
@@ -127,6 +133,8 @@ int dv_hdmi_sink_from_edid(const uint8_t *edid, size_t size,
         break;
     }
     case DI_CTA_DOLBY_VIDEO_VERSION2: {
+        if (!dv->v2)
+            goto unknown;
         const struct di_cta_dolby_video_block_v2 *b = dv->v2;
         s.block_version = 2;
         s.standard = b->mode_standard;
@@ -146,6 +154,7 @@ int dv_hdmi_sink_from_edid(const uint8_t *edid, size_t size,
         break;
     }
     default:
+    unknown:
         status = -1;
         reason = "the Dolby block has an unknown version";
     }

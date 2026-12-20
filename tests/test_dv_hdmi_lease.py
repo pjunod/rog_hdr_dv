@@ -49,6 +49,11 @@ ORIGINAL = [[0, 0, 1.0, 0, True, [["eDP-1", "2560x1600@240"]]],
             [2560, 0, 1.0, 0, False, [["HDMI-A-1", "3840x2160@60"]]]]
 
 
+def strip(layout):
+    """A saved layout without each monitor's settings."""
+    return [lm[:5] + [[[e[0], e[1]] for e in lm[5]]] for lm in layout]
+
+
 class LeaseRunTests(unittest.TestCase):
     def setUp(self):
         # Short path: Unix socket paths are limited to about 100 bytes.
@@ -104,7 +109,7 @@ class LeaseRunTests(unittest.TestCase):
         self.assertEqual(state["for_lease"], ["HDMI-A-1"])
         self.assertEqual(state["layout"], [ORIGINAL[0]])
         record = json.loads(Path(self.saved()).read_text())
-        self.assertEqual(record["layout"], ORIGINAL)
+        self.assertEqual(strip(record["layout"]), ORIGINAL)
         self.assertEqual(record["connector"], "HDMI-A-1")
 
     def test_normal_exit_restores_and_returns_the_status(self):
@@ -163,10 +168,10 @@ class LeaseRunTests(unittest.TestCase):
         self.assertIn("ended the lease", err)
         self.assert_restored()
 
-    def test_an_unplugged_television_restores_the_rest(self):
+    def test_an_unplugged_television_keeps_the_compositors_configuration(self):
         proc = self.start("sleep")
         self.wait_started(proc)
-        self.display.unplug("HDMI-A-1")
+        self.display.unplug("HDMI-A-1")  # Mutter applies its own configuration
         self.compositor.finish("HDMI-A-1")
         _, err = proc.communicate(timeout=20)
         self.assertEqual(proc.returncode, 128 + signal.SIGTERM, err)
@@ -249,6 +254,90 @@ class LeaseRunTests(unittest.TestCase):
         first.communicate(timeout=20)
         self.assert_restored()
 
+    def reset(self, monitors, layout, settings=None):
+        self.display = FileDisplayConfig.create(self.state, monitors, layout, settings)
+        self.compositor.display = self.display
+
+    def test_monitor_settings_survive_the_lease_and_the_restore(self):
+        hdr = {"eDP-1": {"color-mode": 1, "rgb-range": 2, "underscanning": True},
+               "HDMI-A-1": {"color-mode": 1}}
+        self.reset({"eDP-1": ["2560x1600@240"], "HDMI-A-1": ["3840x2160@60"]},
+                   [[0, 0, True, ["eDP-1"]], [2560, 0, False, ["HDMI-A-1"]]], hdr)
+        proc = self.start("sleep")
+        pid = self.wait_started(proc)
+        self.assertEqual(self.display.read()["monitors"]["eDP-1"]["settings"], hdr["eDP-1"])
+        os.kill(pid, signal.SIGKILL)
+        proc.communicate(timeout=20)
+        monitors = self.display.read()["monitors"]
+        self.assertEqual(monitors["eDP-1"]["settings"], hdr["eDP-1"])
+        self.assertEqual(monitors["HDMI-A-1"]["settings"],
+                         {"color-mode": 1, "rgb-range": 0, "underscanning": False})
+        self.assert_restored()
+
+    def test_a_television_left_of_the_laptop_shifts_the_desktop_to_the_origin(self):
+        original = [[0, 0, 1.0, 0, False, [["HDMI-A-1", "3840x2160@60"]]],
+                    [3840, 0, 1.0, 0, True, [["eDP-1", "2560x1600@240"]]]]
+        self.reset({"eDP-1": ["2560x1600@240"], "HDMI-A-1": ["3840x2160@60"]},
+                   [[0, 0, False, ["HDMI-A-1"]], [3840, 0, True, ["eDP-1"]]])
+        proc = self.start("sleep")
+        pid = self.wait_started(proc)
+        self.assertEqual(self.display.read()["layout"], [[0, 0, 1.0, 0, True, [["eDP-1", "2560x1600@240"]]]])
+        os.kill(pid, signal.SIGKILL)
+        proc.communicate(timeout=20)
+        self.assert_restored(original)
+
+    def test_a_television_between_monitors_is_refused_without_changes(self):
+        self.reset({"DP-1": ["2560x1440@60"], "HDMI-A-1": ["3840x2160@60"], "eDP-1": ["2560x1600@240"]},
+                   [[0, 0, False, ["DP-1"]], [2560, 0, False, ["HDMI-A-1"]], [6400, 0, True, ["eDP-1"]]])
+        proc = self.start("exit0")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, lease.EX_UNAVAILABLE)
+        self.assertIn("do not touch", err)
+        self.assertEqual(self.display.read()["applied"], [])
+        self.assertFalse(os.path.exists(self.saved()))
+
+    def test_a_configuration_changed_during_the_lease_is_kept(self):
+        proc = self.start("sleep")
+        self.wait_started(proc)
+        # The user mirrors the desktop onto the television in Settings; Mutter
+        # applies it and revokes the lease.
+        state = self.display.read()
+        mirrored = [[0, 0, 1.0, 0, True, [["eDP-1", "1920x1200@60"]]]]
+        state["layout"], state["for_lease"] = mirrored, []
+        state["serial"] += 1
+        self.display.write(state)
+        self.compositor.finish("HDMI-A-1")
+        _, err = proc.communicate(timeout=20)
+        self.assertIn("keeping the new one", err)
+        self.assert_restored(mirrored)
+
+    def test_a_lease_revoked_with_its_grant_stops_the_player(self):
+        self.compositor.revoke_at_once = True
+        proc = self.start("sleep")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 128 + signal.SIGTERM, err)
+        self.assertIn("ended the lease", err)
+        self.assert_restored()
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "PR_SET_PDEATHSIG is Linux-only")
+    def test_the_player_stops_when_the_helper_dies(self):
+        proc = self.start("sleep")
+        pid = self.wait_started(proc)
+        proc.kill()
+        proc.wait(timeout=10)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            os.kill(pid, signal.SIGKILL)
+            self.fail("the player outlived the helper")
+        proc.communicate(timeout=10)
+        self.assertTrue(os.path.exists(self.saved()))
+
     def test_status_reports_offered_connectors(self):
         state = self.display.read()
         state["for_lease"] = ["HDMI-A-1"]
@@ -268,26 +357,44 @@ class LeaseRunTests(unittest.TestCase):
         self.assertEqual(proc.returncode, lease.EX_USAGE)
 
 
+GEOMETRY = {"layout-mode": 2, "sizes": {"HDMI-A-1": [3840, 2160], "eDP-1": [2560, 1600]}}
+
+
 class LayoutTests(unittest.TestCase):
-    def test_lending_the_primary_monitor_moves_primary(self):
-        layout = [[0, 0, 1.0, 0, True, [["HDMI-A-1", "m"]]], [3840, 0, 1.0, 0, False, [["eDP-1", "n"]]]]
-        self.assertEqual(lease.lease_layout(layout, "HDMI-A-1"), [[3840, 0, 1.0, 0, True, [["eDP-1", "n"]]]])
+    def test_lending_the_primary_monitor_moves_primary_and_the_origin(self):
+        layout = [[0, 0, 1.0, 0, True, [["HDMI-A-1", "m", {}]]], [3840, 0, 1.0, 0, False, [["eDP-1", "n", {}]]]]
+        self.assertEqual(lease.lease_layout(layout, "HDMI-A-1", GEOMETRY),
+                         [[0, 0, 1.0, 0, True, [["eDP-1", "n", {}]]]])
 
     def test_a_mirrored_group_keeps_its_other_monitor(self):
-        layout = [[0, 0, 1.0, 0, True, [["eDP-1", "n"], ["HDMI-A-1", "m"]]]]
-        self.assertEqual(lease.lease_layout(layout, "HDMI-A-1"), [[0, 0, 1.0, 0, True, [["eDP-1", "n"]]]])
+        layout = [[0, 0, 1.0, 0, True, [["eDP-1", "n", {}], ["HDMI-A-1", "m", {}]]]]
+        self.assertEqual(lease.lease_layout(layout, "HDMI-A-1", GEOMETRY),
+                         [[0, 0, 1.0, 0, True, [["eDP-1", "n", {}]]]])
 
-    def test_describe_takes_current_modes_and_layout_mode(self):
+    def test_rotation_and_logical_scale_shape_adjacency(self):
+        # A portrait (90 degree) 2560x1600 panel is 1600 wide; at scale 2 in
+        # logical layout it is 800 wide.
+        portrait = [0, 0, 1.0, 1, True, [["eDP-1", "n", {}]]]
+        self.assertEqual(lease.rect(portrait, GEOMETRY), (0, 0, 1600, 2560))
+        logical = dict(GEOMETRY, **{"layout-mode": 1})
+        self.assertEqual(lease.rect([0, 0, 2.0, 1, True, [["eDP-1", "n", {}]]], logical), (0, 0, 800, 1280))
+        self.assertTrue(lease.adjacent((0, 0, 1600, 2560), (1600, 100, 3000, 900)))
+        self.assertFalse(lease.adjacent((0, 0, 1600, 2560), (1600, 2560, 3000, 3000)))  # corner only
+
+    def test_describe_keeps_current_modes_settings_and_layout_mode(self):
         state = (7, [(("eDP-1", "a", "b", "c"),
-                      [("p", 1, 1, 60.0, 1.0, [1.0], {"is-preferred": True}),
-                       ("q", 1, 1, 60.0, 1.0, [1.0], {"is-current": True})], {})],
+                      [("p", 2560, 1600, 60.0, 1.0, [1.0], {"is-preferred": True}),
+                       ("q", 1920, 1200, 60.0, 1.0, [1.0], {"is-current": True})],
+                      {"color-mode": 1, "rgb-range": 2, "is-underscanning": False, "is-builtin": True})],
                  [(0, 0, 2.0, 0, True, [("eDP-1", "a", "b", "c")], {})],
                  {"supports-changing-layout-mode": True, "layout-mode": 2})
-        serial, present, layout, props = lease.describe(state)
+        serial, present, layout, props, geometry = lease.describe(state)
         self.assertEqual(serial, 7)
         self.assertEqual(present["eDP-1"]["mode"], "q")
-        self.assertEqual(layout, [[0, 0, 2.0, 0, True, [["eDP-1", "q"]]]])
+        self.assertEqual(layout, [[0, 0, 2.0, 0, True, [["eDP-1", "q",
+                                   {"color-mode": 1, "rgb-range": 2, "underscanning": False}]]]])
         self.assertEqual(props, {"layout-mode": 2})
+        self.assertEqual(geometry["sizes"]["eDP-1"], [1920, 1200])
 
     def test_wire_strings_are_nul_terminated_and_padded(self):
         self.assertEqual(lease.pack_string("abc"), b"\x04\x00\x00\x00abc\x00")

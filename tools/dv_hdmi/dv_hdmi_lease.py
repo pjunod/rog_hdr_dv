@@ -18,10 +18,14 @@ desktop. It does not put the previous configuration back when the lease ends.
    rest of the desktop unchanged (the connector must not be the only monitor);
 4. requests the lease over wp_drm_lease_device_v1 and starts the command with
    the lease descriptor ({lease_fd} in its arguments, DV_HDMI_LEASE_FD in its
-   environment);
+   environment). The command is the only holder of the descriptor, and on
+   Linux it receives SIGTERM if the helper dies, because the compositor
+   revokes the lease when the helper's Wayland connection closes;
 5. when the command exits, is killed, or the compositor ends the lease
    (cable unplugged, VT switch, configuration change), stops the command,
-   applies the saved configuration again (without monitors that are gone) and
+   ends the lease, and applies the saved configuration again (without
+   monitors that are gone) while its own configuration is still in place;
+   a newer configuration from the compositor or the user is kept. Then it
    removes the saved file.
 
 If the helper itself is killed, the saved file remains and the next `run` or
@@ -317,10 +321,13 @@ def request_lease(conn, name, timeout=5.0):
     conn.send(request, 1, "n", lease)
     conn.objects.pop(request, None)  # submit destroys the request
     while True:
-        for oid, interface, opcode, args in conn.take():
+        events = conn.take()
+        for i, (oid, interface, opcode, args) in enumerate(events):
             if oid != lease:
                 continue
             if opcode == 0:
+                # A finished in the same read still reaches wait().
+                conn.queue = events[i + 1:] + conn.queue
                 return lease, args[0]
             raise LeaseUnavailable(f"the compositor refused to lease {name}")
         left = deadline - time.monotonic()
@@ -377,7 +384,9 @@ class MutterDisplayConfig:
             props["monitors-for-lease"] = GLib.Variant("a(ssss)", properties["monitors-for-lease"])
         if "layout-mode" in properties:
             props["layout-mode"] = GLib.Variant("u", properties["layout-mode"])
-        logical = [(x, y, scale, transform, primary, [(c, m, {}) for c, m in monitors])
+        logical = [(x, y, scale, transform, primary,
+                    [(e[0], e[1], {k: GLib.Variant(MONITOR_PROPERTIES[k], v) for k, v in e[2].items()})
+                     for e in monitors])
                    for x, y, scale, transform, primary, monitors in logical_monitors]
         args = GLib.Variant("(uua(iiduba(ssa{sv}))a{sv})",
                             (serial, APPLY_TEMPORARY, logical, props))
@@ -387,51 +396,109 @@ class MutterDisplayConfig:
             raise ConfigError(exc.message) from exc
 
 
+# Per-monitor settings Mutter resets to defaults when ApplyMonitorsConfig
+# omits them: the property GetCurrentState reports -> the one Apply takes,
+# and its D-Bus type.
+STATE_TO_APPLY = {"color-mode": "color-mode", "rgb-range": "rgb-range",
+                  "is-underscanning": "underscanning"}
+MONITOR_PROPERTIES = {"color-mode": "u", "rgb-range": "u", "underscanning": "b"}
+LAYOUT_PHYSICAL = 2
+
+
 def describe(state):
-    """Split a GetCurrentState answer into monitors and the desktop layout."""
+    """Split a GetCurrentState answer into monitors and the desktop layout.
+
+    Layout entries are [x, y, scale, transform, primary, [[connector, mode,
+    settings], ...]]; settings keep each monitor's colour mode, RGB range and
+    underscanning, which Apply would otherwise reset."""
     serial, monitors, logical_monitors, properties = state
     present = {}
     for spec, modes, props in monitors:
-        current = next((m[0] for m in modes if m[6].get("is-current")), None)
-        preferred = next((m[0] for m in modes if m[6].get("is-preferred")), None)
-        present[spec[0]] = {"spec": list(spec), "mode": current or preferred,
-                            "for_lease": bool(props.get("is-for-lease"))}
+        current = next((m for m in modes if m[6].get("is-current")), None)
+        preferred = next((m for m in modes if m[6].get("is-preferred")), None)
+        mode = current or preferred
+        settings = {STATE_TO_APPLY[k]: (bool(v) if MONITOR_PROPERTIES[STATE_TO_APPLY[k]] == "b" else int(v))
+                    for k, v in props.items() if k in STATE_TO_APPLY}
+        present[spec[0]] = {"spec": list(spec), "mode": mode[0] if mode else None,
+                            "size": [mode[1], mode[2]] if mode else [0, 0],
+                            "settings": settings, "for_lease": bool(props.get("is-for-lease"))}
     layout = []
     for x, y, scale, transform, primary, specs, _props in logical_monitors:
-        entries = [[s[0], present[s[0]]["mode"]] for s in specs if s[0] in present]
+        entries = [[s[0], present[s[0]]["mode"], present[s[0]]["settings"]]
+                   for s in specs if s[0] in present]
         if entries:
             layout.append([x, y, scale, transform, bool(primary), entries])
     props = {}
     if properties.get("supports-changing-layout-mode") and "layout-mode" in properties:
         props["layout-mode"] = int(properties["layout-mode"])
-    return serial, present, layout, props
+    geometry = {"layout-mode": int(properties.get("layout-mode", LAYOUT_PHYSICAL)),
+                "sizes": {name: m["size"] for name, m in present.items()}}
+    return serial, present, layout, props, geometry
 
 
-def lease_layout(layout, connector):
-    """The desktop without the connector; the first remaining monitor becomes
-    primary when the connector was."""
-    kept = []
-    for x, y, scale, transform, primary, entries in layout:
-        entries = [e for e in entries if e[0] != connector]
-        if entries:
-            kept.append([x, y, scale, transform, primary, entries])
+def rect(lm, geometry):
+    """A logical monitor's rectangle, as Mutter lays it out."""
+    x, y, scale, transform, _primary, entries = lm
+    w, h = geometry["sizes"].get(entries[0][0], [0, 0])
+    if transform % 2:  # 90 and 270 degrees, flipped or not
+        w, h = h, w
+    if geometry["layout-mode"] != LAYOUT_PHYSICAL:
+        w, h = round(w / scale), round(h / scale)
+    return x, y, x + w, y + h
+
+
+def adjacent(a, b):
+    ax0, ay0, ax1, ay1 = a
+    bx0, by0, bx1, by1 = b
+    overlap_y = min(ay1, by1) - max(ay0, by0) > 0
+    overlap_x = min(ax1, bx1) - max(ax0, bx0) > 0
+    return ((ax1 == bx0 or bx1 == ax0) and overlap_y) or ((ay1 == by0 or by1 == ay0) and overlap_x)
+
+
+def settle(kept, geometry):
+    """Mutter's rules for a layout: the smallest x and y are 0, one monitor is
+    primary, and each monitor touches another. Returns the layout, or None
+    when its monitors no longer touch."""
     if not kept:
-        raise ConfigError(f"{connector} is the only desktop monitor; it cannot be lent")
+        return kept
+    dx = min(lm[0] for lm in kept)
+    dy = min(lm[1] for lm in kept)
+    for lm in kept:
+        lm[0] -= dx
+        lm[1] -= dy
     if not any(lm[4] for lm in kept):
         kept[0][4] = True
+    rects = [rect(lm, geometry) for lm in kept]
+    if len(rects) > 1 and not all(any(adjacent(r, o) for o in rects if o is not r) for r in rects):
+        return None
     return kept
 
 
-def restorable_layout(layout, present):
-    """The saved desktop without monitors that are no longer connected."""
+def without(layout, keep):
     kept = []
     for x, y, scale, transform, primary, entries in layout:
-        entries = [e for e in entries if e[0] in present]
+        entries = [list(e) for e in entries if keep(e[0])]
         if entries:
             kept.append([x, y, scale, transform, primary, entries])
-    if kept and not any(lm[4] for lm in kept):
-        kept[0][4] = True
     return kept
+
+
+def lease_layout(layout, connector, geometry):
+    """The desktop without the connector, as Mutter accepts it."""
+    kept = without(layout, lambda c: c != connector)
+    if not kept:
+        raise ConfigError(f"{connector} is the only desktop monitor; it cannot be lent")
+    settled = settle(kept, geometry)
+    if settled is None:
+        raise ConfigError(f"without {connector} the other monitors do not touch; "
+                          "move it to an edge of the desktop in Settings")
+    return settled
+
+
+def restorable_layout(layout, present, geometry):
+    """The saved desktop without monitors that are no longer connected, or
+    None when those that remain no longer touch."""
+    return settle(without(layout, lambda c: c in present), geometry)
 
 
 # --------------------------------------------------------------------------
@@ -488,17 +555,29 @@ def drop_state(directory):
 
 
 def restore(display, directory, log):
-    """Apply a saved configuration; True when nothing is left to restore."""
+    """Apply a saved configuration; True when nothing is left to restore.
+
+    Only while the configuration this helper applied is still in place (the
+    connector marked for lease). Once the compositor or the user has applied
+    another one (Settings, a hotplug, an unplug), that newer configuration
+    stands and the saved one is dropped."""
     record = load_state(directory)
     if record is None:
         return True
     try:
-        serial, present, _layout, _props = describe(display.get_current_state())
-        layout = restorable_layout(record["layout"], present)
-        if layout:
-            display.apply(serial, layout, record.get("properties", {}))
+        serial, present, _layout, _props, geometry = describe(display.get_current_state())
+        tv = present.get(record["connector"])
+        if tv is None or not tv["for_lease"]:
+            log("dv-hdmi-lease: the monitor configuration changed since the lease began; keeping the new one")
         else:
-            log("dv-hdmi-lease: no saved monitor is connected; leaving the configuration to the compositor")
+            layout = restorable_layout(record["layout"], present, geometry)
+            if layout is None:
+                log("dv-hdmi-lease: the saved monitors that remain do not touch; "
+                    "leaving the configuration to the compositor")
+            elif layout:
+                display.apply(serial, layout, record.get("properties", {}))
+            else:
+                log("dv-hdmi-lease: no saved monitor is connected; leaving the configuration to the compositor")
     except Exception as exc:  # noqa: BLE001 (any failure keeps the saved file)
         log(f"dv-hdmi-lease: restore failed, configuration kept for the next start: {exc}")
         return False
@@ -511,6 +590,24 @@ class Stop(Exception):
     pass
 
 
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
+
+def child_setup(mask):
+    """In the forked command: restore the signal mask and, on Linux, ask for
+    SIGTERM when the helper dies, because the compositor revokes the lease
+    as soon as the helper's Wayland connection closes."""
+    def setup():
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        if sys.platform.startswith("linux"):
+            import ctypes  # noqa: PLC0415
+            libc = ctypes.CDLL(None, use_errno=True)
+            libc.prctl(1, signal.SIGTERM, 0, 0, 0)  # PR_SET_PDEATHSIG
+            if os.getppid() == 1:
+                os._exit(128 + signal.SIGTERM)  # the helper is already gone
+    return setup
+
+
 def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=sys.stderr)):
     directory = state_dir()
     lock = Lock(directory)
@@ -520,13 +617,13 @@ def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=s
     if not restore(display, directory, log):
         return EX_TEMPFAIL
 
-    serial, present, layout, props = describe(display.get_current_state())
+    serial, present, layout, props, geometry = describe(display.get_current_state())
     tv = present.get(args.connector)
     if tv is None:
         log(f"dv-hdmi-lease: {args.connector} is not connected")
         return EX_UNAVAILABLE
     try:
-        leased = lease_layout(layout, args.connector)
+        leased = lease_layout(layout, args.connector, geometry)
     except ConfigError as exc:
         log(f"dv-hdmi-lease: {exc}")
         return EX_UNAVAILABLE
@@ -534,14 +631,19 @@ def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=s
     save_state(directory, {"version": 1, "connector": args.connector, "pid": os.getpid(),
                            "layout": layout, "properties": props})
     status = EX_UNAVAILABLE
-    stop = {"signal": None}
+    stop = {"signal": None, "armed": True}
 
     def on_signal(signo, _frame):
-        stop["signal"] = signo
-        raise Stop()
+        # Only the first signal interrupts; later ones arrive while stopping.
+        if stop["signal"] is None:
+            stop["signal"] = signo
+        if stop["armed"]:
+            stop["armed"] = False
+            raise Stop()
 
-    previous = {s: signal.signal(s, on_signal) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+    previous = {s: signal.signal(s, on_signal) for s in STOP_SIGNALS}
     conn = None
+    lease = None
     child = None
     try:
         display.apply(serial, leased, dict(props, **{"monitors-for-lease": [tuple(tv["spec"])]}))
@@ -549,24 +651,28 @@ def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=s
         lease, fd = request_lease(conn, args.connector, args.timeout)
         command = [a.replace("{lease_fd}", str(fd)) for a in args.command]
         env = dict(os.environ, DV_HDMI_LEASE_FD=str(fd))
-        child = subprocess.Popen(command, pass_fds=(fd,), env=env)
-        os.close(fd)  # the lease now lives as long as the command holds it
+        # No signal may land between fork and recording the child.
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+        try:
+            child = subprocess.Popen(command, pass_fds=(fd,), env=env, preexec_fn=child_setup(mask))
+        finally:
+            os.close(fd)
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
         status = wait(child, conn, lease, log)
-        end_lease(conn, lease)
     except Stop:
         log(f"dv-hdmi-lease: stopped by signal {stop['signal']}")
-        if child is not None:
-            status = stop_child(child, signal.SIGTERM)
-        else:
-            status = 128 + stop["signal"]
+        status = 128 + stop["signal"]
     except (LeaseUnavailable, WaylandError, ConfigError, OSError) as exc:
         log(f"dv-hdmi-lease: {exc}")
-        if child is not None:
-            status = stop_child(child, signal.SIGTERM)
     finally:
+        stop["armed"] = False
+        if child is not None and child.returncode is None:
+            status = stop_child(child, signal.SIGTERM)
         for signo, handler in previous.items():
             signal.signal(signo, handler)
         if conn is not None:
+            if lease is not None:
+                end_lease(conn, lease)  # before the configuration changes
             conn.close()
         if not restore(display, directory, log):
             status = EX_TEMPFAIL
@@ -590,6 +696,9 @@ def stop_child(child, signo, grace=3.0):
 
 def wait(child, conn, lease, log):
     while True:
+        if lease_finished(conn, lease):
+            log("dv-hdmi-lease: the compositor ended the lease; stopping the command")
+            return stop_child(child, signal.SIGTERM)
         code = child.poll()
         if code is not None:
             return exit_status(code)
@@ -597,9 +706,6 @@ def wait(child, conn, lease, log):
             conn.read(0.2)
         except WaylandError as exc:
             log(f"dv-hdmi-lease: {exc}; stopping the command")
-            return stop_child(child, signal.SIGTERM)
-        if lease_finished(conn, lease):
-            log("dv-hdmi-lease: the compositor ended the lease; stopping the command")
             return stop_child(child, signal.SIGTERM)
 
 
@@ -621,7 +727,7 @@ def status(display, connect=Connection.connect):
         report["lease_error"] = str(exc)
     if display is not None:
         try:
-            _serial, present, layout, _props = describe(display.get_current_state())
+            _serial, present, layout, _props, _geometry = describe(display.get_current_state())
             desktop = {e[0] for lm in layout for e in lm[5]}
             report["monitors"] = {name: {"desktop": name in desktop, "for_lease": m["for_lease"]}
                                   for name, m in sorted(present.items())}
@@ -667,6 +773,8 @@ def main(argv=None, display=None, connect=Connection.connect):
     except ConfigError as exc:
         print(f"dv-hdmi-lease: {exc}", file=sys.stderr)
         return EX_UNAVAILABLE
+    except Stop:
+        return 128 + signal.SIGTERM
 
 
 if __name__ == "__main__":
