@@ -1,19 +1,19 @@
 {
  "kind": "source compile and offline test receipt",
  "date_utc": "2026-12-20",
- "change": "Dolby Vision over HDMI stages S2 and S1: mpv-fel-system-dv patches 0024 (--drm-lease-fd) and 0025 (--drm-vsif-metadata, --drm-hdr-metadata), tools/dv_hdmi/dv_hdmi_lease.py (dv-hdmi-lease) and tools/dv_hdmi/dv_vsif.py, and tools/dv_hdmi/dv_hdmi_reset.c (dv-hdmi-reset)",
- "series_replay": "A replay of patches 0001-0025 onto base_commit b0841e8c4d156b8403dc1876c4cbd9011eb583f3 gives tree 98e984278fcbf204ae120d632b4c628e270e6e62 (sources.json candidate_tree). Patches 0001-0023 do not touch video/out/drm_common.[ch], vo_drm.c or opengl/context_drm_egl.c.",
+ "change": "Dolby Vision over HDMI stages S2 and S1: mpv-fel-system-dv patches 0025 (--drm-lease-fd) and 0026 (--drm-vsif-metadata, --drm-hdr-metadata), tools/dv_hdmi/dv_hdmi_lease.py (dv-hdmi-lease) and tools/dv_hdmi/dv_vsif.py, and tools/dv_hdmi/dv_hdmi_reset.c (dv-hdmi-reset)",
+ "series_replay": "A replay of patches 0001-0026 onto base_commit b0841e8c4d156b8403dc1876c4cbd9011eb583f3 gives tree e7ccd8015ca95a48b26250a0689164d233b0473e (sources.json candidate_tree). Patches 0001-0024 do not touch video/out/drm_common.[ch], vo_drm.c or opengl/context_drm_egl.c; 0024 (pause bursts, merged to main first) changes only audio/out/buffer.c, so the compile runs below, made before it was rebased under these patches, cover the same DRM sources.",
  "compile_proof": {
   "platform": "native x86_64, fleet host under claim (released), throwaway ubuntu:26.10 container (gcc 15.3.0-4ubuntu1, libdrm 2.4.134, libdisplay-info 0.3.0); container, image and host directory removed afterwards; nothing installed on the host",
   "source": "git archives of base_commit with the patches named in each run",
   "scope": "The four objects that include the changed code: video/out/drm_common.c, drm_atomic.c, vo_drm.c and opengl/context_drm_egl.c, with -Ddrm, -Degl-drm, -Dgbm and -Dvulkan enabled. Ubuntu 26.10 ships libplacebo 7.360, so the container copy's meson floor was lowered from 7.387 to configure; the full link against libplacebo 7.387 belongs to the package build and has not been done. Fetching upstream libplacebo 7.387 onto the fleet host was not attempted.",
   "runs": [
    {
-    "compared": "base_commit vs base_commit + 0024 (first 0024 revision)",
+    "compared": "base_commit vs base_commit + 0025 (first 0025 revision)",
     "result": "4 objects each, 0 warnings"
    },
    {
-    "compared": "base_commit + 0024 (revised: inherited descriptor marked close-on-exec) vs + 0025 (0025 has since changed in DOCS/man/vo.rst only)",
+    "compared": "base_commit + 0025 (revised: inherited descriptor marked close-on-exec) vs + 0026 (0026 has since changed in DOCS/man/vo.rst only)",
     "result": "4 objects each, 0 warnings; a second claim on the same host, released and cleaned the same way"
    },
    {
@@ -36,8 +36,8 @@
  },
  "not_done": "Nothing ran on the ROG, under Mutter, on NVIDIA or on a television. First attended checks (S3): Mutter's response to monitors-for-lease; EGL on GBM on a lessee descriptor with NVIDIA 615; whether nvidia-drm lets a lessee set HDR_OUTPUT_METADATA and NV_HDMI_VSIF_METADATA; whether the television accepts the public Dolby payload or needs captured bytes.",
  "patch_sha256": {
-  "0024": "864a7fe3005ac9fac1a3e481b629771ee0245d13d889c280584d4ac895d363a8",
-  "0025": "0895596cd5429af7a6f84735fa2aef61ab543eb32e2617213d8d20746e7e8d41"
+  "0025": "864a7fe3005ac9fac1a3e481b629771ee0245d13d889c280584d4ac895d363a8",
+  "0026": "0895596cd5429af7a6f84735fa2aef61ab543eb32e2617213d8d20746e7e8d41"
  },
  "review": {
   "kind": "adversarial agent review of origin/main..aae0d03 (fresh context; checked Mutter main and libdisplay-info 0.3.0 sources)",
@@ -50,8 +50,8 @@
    "restore could race the lease teardown on error and signal paths: the lease is ended before every restore",
    "restore could override a configuration the user or compositor applied during the lease: kept unless the helper's own configuration is still in place",
    "a second signal while stopping escaped run(); a signal between fork and recording the child could orphan it: later signals no longer interrupt, signals are blocked around the fork",
-   "mpv left the inherited lease descriptor inheritable: 0024 now marks it close-on-exec",
-   "sources.json said 0024 was not compiled: corrected"
+   "mpv left the inherited lease descriptor inheritable: 0025 now marks it close-on-exec",
+   "sources.json said 0025 was not compiled: corrected"
   ]
  },
  "review_2": {

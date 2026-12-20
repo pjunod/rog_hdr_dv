@@ -9,8 +9,8 @@ The owner decided on 2026-12-19 to pursue Dolby Vision over HDMI from the ROG to
 | # | Stage | State |
 |---|---|---|
 | S0 | **Sink model.** EDID → the Dolby routes the sink accepts and the target an LLDV mapping aims for | Implemented: `tools/dv_hdmi/dv_sink.{c,h}`, test `tests/test_dv_hdmi_sink.py` |
-| S1 | **Signalling.** Dolby vendor InfoFrame, HDR metadata and colour format for each route | Partly implemented: mpv patch 0025 (`--drm-vsif-metadata`, `--drm-hdr-metadata`), `tools/dv_hdmi/dv_vsif.py`, test `tests/test_dv_hdmi_vsif.py`. Payload fields after the flags byte have no public layout; a capture of a licensed source supplies them. 12-bit YCbCr 4:2:2 needs NVIDIA 621 |
-| S2 | **Display route.** Lease the TV connector from Mutter (`wp_drm_lease_v1`, monitor configured for lease), render with mpv's DRM output on the lessee fd, and restore the previous monitor configuration on every exit path | Implemented: mpv patch 0024, `tools/dv_hdmi/dv_hdmi_lease.py`, test `tests/test_dv_hdmi_lease.py` ([receipt](../evidence/dv-hdmi-lease-s2-20261220.json)). Not run on hardware |
+| S1 | **Signalling.** Dolby vendor InfoFrame, HDR metadata and colour format for each route | Partly implemented: mpv patch 0026 (`--drm-vsif-metadata`, `--drm-hdr-metadata`), `tools/dv_hdmi/dv_vsif.py`, test `tests/test_dv_hdmi_vsif.py`. Payload fields after the flags byte have no public layout; a capture of a licensed source supplies them. 12-bit YCbCr 4:2:2 needs NVIDIA 621 |
+| S2 | **Display route.** Lease the TV connector from Mutter (`wp_drm_lease_v1`, monitor configured for lease), render with mpv's DRM output on the lessee fd, and restore the previous monitor configuration on every exit path | Implemented: mpv patch 0025, `tools/dv_hdmi/dv_hdmi_lease.py`, test `tests/test_dv_hdmi_lease.py` ([receipt](../evidence/dv-hdmi-lease-s2-20261220.json)). Not run on hardware |
 | S3 | **Attended LLDV.** TV directly and through the AVR, then RGB 10-bit and YUV 4:2:2 12-bit after a driver move to NVIDIA 621 | Needs the owner |
 | S4–S5 | **TV-led tunnel.** Independent specification from public sources (Dolby patent US9906765B2) and captures of a licensed source, then an encoder | Needs the owner's capture hardware |
 
@@ -46,7 +46,7 @@ dv-hdmi-lease restore     # apply a configuration an earlier run left saved
 dv-hdmi-lease status      # JSON: lease devices, offered connectors, saved state
 ```
 
-**mpv: `--drm-lease-fd=N`** ([patch 0024](../patches/mpv-fel-system-dv/0024-accept-an-inherited-DRM-lease.patch)). mpv's DRM backends (`--vo=drm`, and `gpu`/`gpu-next` with `--gpu-context=drm`) always opened a card and installed a VT switcher. With the option they use a close-on-exec copy of the inherited descriptor and leave the original to its owner. They refuse a descriptor that is not KMS, install no VT switcher, and neither set nor drop DRM master, which a lessee already holds and cannot drop. Connector, CRTC and plane selection are unchanged, because the kernel shows a lessee only its leased objects. Without the option nothing changes.
+**mpv: `--drm-lease-fd=N`** ([patch 0025](../patches/mpv-fel-system-dv/0025-accept-an-inherited-DRM-lease.patch)). mpv's DRM backends (`--vo=drm`, and `gpu`/`gpu-next` with `--gpu-context=drm`) always opened a card and installed a VT switcher. With the option they use a close-on-exec copy of the inherited descriptor and leave the original to its owner. They refuse a descriptor that is not KMS, install no VT switcher, and neither set nor drop DRM master, which a lessee already holds and cannot drop. Connector, CRTC and plane selection are unchanged, because the kernel shows a lessee only its leased objects. Without the option nothing changes.
 
 The renderer is `gpu-next` on the OpenGL DRM context because that context runs on this DRM code and already writes `HDR_OUTPUT_METADATA` and `Colorspace` to the connector, which is where S1 adds the Dolby InfoFrame. The Vulkan display context (`displayvk`) uses `VK_KHR_display` and would need `VK_EXT_acquire_drm_display` to take a lease: a separate patch, if OpenGL on GBM proves unusable on NVIDIA. The renderer's automatic physical target (patches 0002 and 0004) is Wayland-only. On this route, an LLDV run states the sink model's target explicitly (`--target-prim=bt.2020 --target-trc=pq --target-peak=` the sink's maximum), and the provider maps to it.
 
@@ -84,7 +84,7 @@ A low-latency Dolby Vision source sends a CTA-861 vendor-specific InfoFrame (typ
 
 Captures of low-latency sources show the rest as zero. The fields Dolby defines there (backlight metadata, effective maximum luminance, auxiliary run mode) have no public layout. Source notes: Plurx effort E-90A3817DCA, `research-dv-vsif-20261220.md`. No GPL driver code was read.
 
-**mpv** ([patch 0025](../patches/mpv-fel-system-dv/0025-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch)):
+**mpv** ([patch 0026](../patches/mpv-fel-system-dv/0026-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch)):
 - `--drm-vsif-metadata=<hex>` takes the payload from PB1. mpv creates one property blob at start and attaches it to the connector's `NV_HDMI_VSIF_METADATA` with each HDR colour change; it clears it for SDR and when it exits cleanly. Both options need `--gpu-context=drm`. NVIDIA's driver writes the header and checksum and takes the length from the blob size. Other drivers have no such property: mpv warns once and sends nothing.
 - `--drm-hdr-metadata=no` clears `HDR_OUTPUT_METADATA` instead of writing it.
 - mpv knows no vendor's payload.
