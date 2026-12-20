@@ -25,6 +25,7 @@ DOLBY_SEEK_PATCH = "0018-finish-active-Dolby-carrier-periods-on-seek.patch"
 IMPORT_PATCH = "0021-report-how-each-Dolby-layer-reaches-the-renderer.patch"
 MAT_PTS_PATCH = "0022-give-each-TrueHD-MAT-burst-the-time-of-its-first-access-unit.patch"
 MAT_RATE_PATCH = "0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch"
+LEASE_PATCH = "0024-accept-an-inherited-DRM-lease.patch"
 
 
 def entry():
@@ -37,17 +38,36 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-15:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-16:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
                                      PCM_FALLBACK_POLICY_PATCH, ENCODED_LINK_DEADLINE_PATCH,
                                      DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
                                      DOLBY_ALIGN_PATCH, IMPORT_PATCH, MAT_PTS_PATCH,
-                                     MAT_RATE_PATCH])
+                                     MAT_RATE_PATCH, LEASE_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
             digest = hashlib.sha256((SERIES / name).read_bytes()).hexdigest()
             self.assertEqual(sums[f"patches/mpv-fel-system-dv/{name}"], digest, name)
+
+    def test_an_inherited_drm_lease_replaces_opening_a_card(self):
+        text = (SERIES / LEASE_PATCH).read_text()
+        self.assertIn("+++ b/video/out/drm_common.c", text)
+        added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+"))
+        self.assertIn('{"drm-lease-fd", OPT_INT(lease_fd), M_RANGE(-1, INT_MAX)},', added)
+        self.assertIn(".lease_fd = -1,", added)
+        # A private close-on-exec copy: the caller keeps its descriptor and no
+        # child process inherits the lease.
+        self.assertIn("drm->fd = fcntl(drm->opts->lease_fd, F_DUPFD_CLOEXEC, 3);", added)
+        self.assertIn("if (!drmIsKMS(drm->fd)) {", added)
+        # The lessor owns the terminal: no VT switcher for a lease...
+        self.assertRegex(added, r"if \(!drm->leased\) \{\n\s+drm->vt_switcher_active = vt_switcher_init")
+        # ...and a lessee neither sets nor drops master.
+        self.assertIn("if (!drm->leased && drmSetMaster(drm->fd)) {", added)
+        self.assertIn("if (!drm->leased && drmDropMaster(drm->fd)) {", added)
+        # The card is opened only without a lease.
+        self.assertRegex(added, r"\} else \{\n\s+get_primary_device_path\(drm\);")
+        self.assertIn("``--drm-lease-fd=<fd>``", added)
 
     def test_a_truehd_mat_burst_takes_the_time_of_its_first_unit(self):
         text = (SERIES / MAT_PTS_PATCH).read_text()

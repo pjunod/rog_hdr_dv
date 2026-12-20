@@ -21,3 +21,4 @@
 0021-report-how-each-Dolby-layer-reaches-the-renderer.patch
 0022-give-each-TrueHD-MAT-burst-the-time-of-its-first-access-unit.patch
 0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch
+0024-accept-an-inherited-DRM-lease.patch
