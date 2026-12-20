@@ -7,6 +7,7 @@ from SMPTE ST 339 and the patents that quote the original IEC definition;
 the IEC 61937-1 clause itself was not available.
 """
 import argparse
+import bisect
 import json
 import re
 import sys
@@ -72,6 +73,11 @@ def scan(codec, data, *, pause_period=4, require_pause=False, strict_period=Fals
         (violations if complete else warnings).append(f"truncated_at_end: {t}")
 
     audio_bursts = [b for b in bursts if b["kind"] == "audio"]
+    audio_frames = [a["frame"] for a in audio_bursts]
+    if not audio_bursts:
+        violations.append("no audio burst in the capture")
+    elif require_pause and len(audio_bursts) < 2:
+        violations.append("fewer than two audio bursts, so no gap between them can be judged")
     for b in bursts:
         where = f"at frame {b['frame']}"
         if b["kind"] == "other":
@@ -84,7 +90,8 @@ def scan(codec, data, *, pause_period=4, require_pause=False, strict_period=Fals
             violations.append(f"pause burst {where} has the error flag set")
         if b["info"] > 1:
             violations.append(f"pause burst {where} has reserved dependent info {b['info']}")
-        ref = [a for a in audio_bursts if a["frame"] < b["frame"]][-1:] or audio_bursts[:1]
+        i = bisect.bisect_left(audio_frames, b["frame"])
+        ref = audio_bursts[i - 1:i] if i else audio_bursts[:1]
         if ref and ref[0]["bitstream"] != b["bitstream"]:
             violations.append(f"pause burst {where} bitstream {b['bitstream']} != audio bitstream {ref[0]['bitstream']}")
         if b["pd"] != 32:
@@ -93,13 +100,17 @@ def scan(codec, data, *, pause_period=4, require_pause=False, strict_period=Fals
 
     for a, b in zip(bursts, bursts[1:]):
         gap = b["frame"] - a["frame"]
-        if a["kind"] == b["kind"] == "audio" and gap < period:
-            violations.append(f"audio bursts at frames {a['frame']} and {b['frame']} are {gap} frames apart, under {period}")
+        # Any burst that starts inside the previous burst's repetition period
+        # cuts it short, whether audio or pause follows.
+        need = {"audio": period, "pause": pause_period}.get(a["kind"])
+        if need and gap < need:
+            violations.append(f"{a['kind']} burst at frame {a['frame']} cut short: {b['kind']} burst "
+                              f"{gap} frames later, under its period {need}")
         if a["kind"] == b["kind"] == "pause" and gap != pause_period:
             (violations if strict_period else warnings).append(
                 f"pause bursts at frames {a['frame']} and {b['frame']} are {gap} frames apart, not {pause_period}")
 
-    frames = [a["frame"] for a in audio_bursts]
+    frames = audio_frames
     between = [(x + period, y) for x, y in zip(frames, frames[1:])]
     edges = [(0, frames[0]), (frames[-1] + period, total)] if frames else [(0, total)]
     gaps = []

@@ -244,7 +244,9 @@ are multiples of 4, so the next audio burst starts on a pause boundary.
 
 A seek, a lock miss or an underrun now sends whole idle periods. After an
 underrun the carrier keeps the link but does not pull again until
-`ao_start()`, so the player's restart timing is unchanged. End of stream,
+`ao_start()`. An idle period that has started is always finished, so audio
+can resume up to one carrier period later than before: 32 ms for E-AC-3,
+20 ms for TrueHD. `ao_get_delay()` includes that wait. End of stream,
 a torn period, pause and reset keep their earlier behaviour; sending the
 pause burst's stop form there is a separate change.
 
@@ -262,21 +264,29 @@ periods. Without the patch, the player sent nothing during the stall and
 filled TrueHD seek gaps with zero periods. All ten patched E-AC-3 captures
 passed `--require-pause --strict-period`. Some TrueHD captures from both
 builds had a period cut short by whole 256-sample steps. The player had
-queued the missing samples; PipeWire lost them on this non-realtime bench.
+queued the missing samples, and they were lost before reaching the file on
+this non-realtime bench. The loss was exactly three graph cycles, and the
+receiver then wrote to disk on its realtime thread, so it may have missed
+those cycles itself; PipeWire is not shown to be the cause. The receiver now
+copies to a memory ring and writes from its main loop; a rerun with it is
+pending.
 [Runs, controls and limits](../evidence/mpv-pause-burst-linux-20261219.json).
 
 [The capture scanner](../tools/scan_iec61937.py) checks a file-sink capture
 byte by byte. `--require-pause` fails any gap between two audio bursts that
-is not covered by pause bursts, so a zero-filled capture fails it:
+is not covered by pause bursts, so a zero-filled capture fails it. A capture
+with no audio burst always fails, and with `--require-pause` so does one with
+fewer than two. Any burst that starts inside the previous burst's repetition
+period fails, whether audio or pause follows:
 
 ```sh
 python3 tools/scan_iec61937.py eac3 capture.raw --require-pause --strict-period
 ```
 
 The patch compiles warning-free on the pinned base plus the audio patches.
-The idle period that its own code generates passes the scanner between
-synthetic audio bursts for both formats. A Linux capture through a virtual
-receiver and a check on a physical receiver are still pending.
+A unit test feeds the scanner the exact 16-byte idle unit the patch repeats,
+between synthetic audio bursts for both formats, and it passes. A check on a
+physical receiver is still pending.
 
 ### TrueHD MAT timestamps
 

@@ -49,9 +49,9 @@ class ScanTests(unittest.TestCase):
 
     def test_edge_gaps_never_fail(self):
         for codec, _ in self.each():
-            data = bytes(64) + audio(codec) + bytes(64)
+            data = bytes(64) + audio(codec) * 2 + bytes(64)
             r = scan(codec, data, require_pause=True)
-            self.assertEqual([g["start"] for g in r["gaps"]], [0, 16 + CODECS[codec][1]])
+            self.assertEqual([g["start"] for g in r["gaps"]], [0, 16 + 2 * CODECS[codec][1]])
             self.assertEqual(r["violations"], [])
 
     def test_pause_filled_gap(self):
@@ -103,7 +103,7 @@ class ScanTests(unittest.TestCase):
             short = audio(codec, spacing=period - 16) + audio(codec)
             other = pre(7, 8) + bytes(8) + bytes(16)
             for data, text in [(bytes(garbage), "non-zero"), (overrun, "exceeds its repetition period"),
-                               (short, "apart"), (other, "unexpected data-type 7")]:
+                               (short, "cut short"), (other, "unexpected data-type 7")]:
                 with self.subTest(text=text):
                     self.assertTrue(any(text in v for v in scan(codec, data)["violations"]))
             hidden = pre(CODECS[codec][0], 400) + bytes(8) + audio(codec)
@@ -114,6 +114,33 @@ class ScanTests(unittest.TestCase):
             scan("truehd", bytes(20))
         with self.assertRaises(ValueError):
             scan("ac3", bytes(16))
+
+    def test_captures_without_audio_fail(self):
+        for codec, period in self.each():
+            for data in (b"", bytes(10 * period * 4), pause() * 100):
+                with self.subTest(size=len(data)):
+                    self.assertIn("no audio burst in the capture",
+                                  scan(codec, data, require_pause=True, strict_period=True)["violations"])
+            self.assertEqual(scan(codec, audio(codec))["violations"], [])
+            self.assertTrue(scan(codec, audio(codec), require_pause=True)["violations"])
+
+    def test_burst_cut_short_by_the_other_kind(self):
+        for codec, period in self.each():
+            cut_audio = audio(codec, spacing=period // 2) + pause() * (period // 8) + audio(codec)
+            cut_pause = audio(codec) + pause() * (period // 4 - 1) + pause(3) + audio(codec) + bytes(4)
+            for data in (cut_audio, cut_pause):
+                with self.subTest(size=len(data)):
+                    v = scan(codec, data, require_pause=True, strict_period=True)["violations"]
+                    self.assertTrue(any("cut short" in x for x in v), v)
+
+    def test_patch_idle_pattern_fills_a_gap(self):
+        # The exact 16-byte idle unit that patch 0024 repeats through a gap.
+        idle = bytes((0x72, 0xf8, 0x1f, 0x4e, 3, 0, 32, 0)) + bytes(8)
+        for codec, period in self.each():
+            data = audio(codec) + idle * (2 * period // 4) + audio(codec)
+            r = scan(codec, data, require_pause=True, strict_period=True, complete=True)
+            self.assertEqual((r["violations"], r["warnings"]), ([], []))
+            self.assertEqual(r["gaps"][0]["unfilled"], 0)
 
     def test_truncated_final_burst(self):
         for codec, _ in self.each():
