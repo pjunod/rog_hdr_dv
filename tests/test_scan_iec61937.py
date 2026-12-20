@@ -57,24 +57,22 @@ class ScanTests(unittest.TestCase):
     def test_pause_filled_gap(self):
         for codec, period in self.each():
             data = audio(codec) + pause(info=1) + pause() * (period // 4 - 1) + audio(codec)
-            r = scan(codec, data, require_pause=True, strict_provisional=True)
+            r = scan(codec, data, require_pause=True)
             self.assertEqual(r["gaps"], [{"start": period, "frames": period, "pauses": period // 4,
                                           "unfilled": 0}])
             self.assertEqual((r["violations"], r["warnings"]), ([], []))
             self.assertEqual(r["counts"]["stop"], 1)
             self.assertEqual(scan(codec, data)["bursts"][1]["kind"], "pause")
 
-    def test_pause_pd_is_provisional(self):
+    def test_pause_pd_and_reserved_word(self):
         for codec, _ in self.each():
             data = audio(codec) + pause(pd=48)
-            self.assertEqual(scan(codec, data)["violations"], [])
-            self.assertIn("pause at frame %d: Pd 48 (expected 32 bits)" % CODECS[codec][1],
-                          scan(codec, data)["provisional"])
-            strict = scan(codec, data, strict_provisional=True)
-            self.assertTrue(any("Pd 48" in v for v in strict["violations"]))
+            self.assertEqual(scan(codec, data)["violations"],
+                             ["pause at frame %d: Pd 48 (expected 32 bits)" % CODECS[codec][1]])
             data = audio(codec) + pause(words=(7, 9))
-            self.assertTrue(scan(codec, data, strict_provisional=True)["violations"])
-            self.assertEqual(scan(codec, data)["violations"], [])
+            self.assertTrue(any("second payload word 9" in v for v in scan(codec, data)["violations"]))
+            # The gap length is optional and never checked.
+            self.assertEqual(scan(codec, audio(codec) + pause(words=(1234, 0)))["violations"], [])
 
     def test_pause_spacing_and_coverage(self):
         for codec, period in self.each():

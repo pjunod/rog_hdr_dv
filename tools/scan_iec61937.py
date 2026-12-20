@@ -1,9 +1,10 @@
 """Scan a raw little-endian IEC 61937 capture for burst conformance and gap fill.
 
 Segments the capture into data-bursts, reports what fills each gap between
-audio bursts (zeros or pause bursts) and fails on violated rules. Pause Pd and
-payload checks are provisional until IEC 61937-1 clause 7.2 is read, and are
-enforced only with --strict-provisional.
+audio bursts (zeros or pause bursts) and fails on violated rules. The pause
+layout (Pd 32 bits; payload of an optional gap length and a zero word) comes
+from SMPTE ST 339 and the patents that quote the original IEC definition;
+the IEC 61937-1 clause itself was not available.
 """
 import argparse
 import json
@@ -19,14 +20,14 @@ NONZERO = re.compile(rb"[^\0]")
 
 
 def scan(codec, data, *, pause_period=4, require_pause=False, strict_period=False,
-         strict_provisional=False, complete=False):
+         complete=False):
     if codec not in CODECS:
         raise ValueError(f"unknown codec {codec!r}")
     stride, audio_type, period = CODECS[codec]
     if len(data) % stride:
         raise ValueError(f"capture length {len(data)} is not a multiple of {stride}")
     total = len(data) // 4
-    bursts, violations, warnings, provisional, truncated = [], [], [], [], []
+    bursts, violations, warnings, truncated = [], [], [], []
     stray = False
     pos = 0
     while True:
@@ -48,7 +49,7 @@ def scan(codec, data, *, pause_period=4, require_pause=False, strict_period=Fals
         b = {"frame": pos // 4, "data_type": pc & 31, "sub_type": pc >> 5 & 3,
              "error": pc >> 7 & 1, "info": pc >> 8 & 31, "bitstream": pc >> 13, "pd": pd,
              "kind": "audio" if pc & 31 == audio_type else "pause" if pc & 31 == PAUSE else "other"}
-        # Provisional: a pause payload is assumed to be 4 bytes whatever Pd says.
+        # A pause payload is 4 bytes; a wrong Pd is reported, not followed.
         end = pos + 8 + (4 if b["kind"] == "pause" else pd + (pd & 1))
         if b["kind"] == "audio" and end - pos > period * 4:
             violations.append(f"audio burst at frame {b['frame']} Pd {pd} exceeds its repetition period")
@@ -64,7 +65,7 @@ def scan(codec, data, *, pause_period=4, require_pause=False, strict_period=Fals
         elif b["kind"] == "pause":
             word = int.from_bytes(data[end - 2:end], "little")
             if word:
-                provisional.append(f"pause at frame {b['frame']}: second payload word {word} (expected 0)")
+                violations.append(f"pause at frame {b['frame']}: second payload word {word} (expected 0)")
         bursts.append(b)
         pos = end
     for t in truncated:
@@ -87,12 +88,8 @@ def scan(codec, data, *, pause_period=4, require_pause=False, strict_period=Fals
         if ref and ref[0]["bitstream"] != b["bitstream"]:
             violations.append(f"pause burst {where} bitstream {b['bitstream']} != audio bitstream {ref[0]['bitstream']}")
         if b["pd"] != 32:
-            provisional.append(f"pause at frame {b['frame']}: Pd {b['pd']} (expected 32 bits)")
+            violations.append(f"pause at frame {b['frame']}: Pd {b['pd']} (expected 32 bits)")
     pauses = [b for b in bursts if b["kind"] == "pause"]
-    if strict_provisional:
-        violations += [f"provisional: {p}" for p in provisional]
-    if pauses:
-        provisional.append("pause Pd values seen: " + ", ".join(str(v) for v in sorted({b["pd"] for b in pauses})))
 
     for a, b in zip(bursts, bursts[1:]):
         gap = b["frame"] - a["frame"]
@@ -119,7 +116,7 @@ def scan(codec, data, *, pause_period=4, require_pause=False, strict_period=Fals
     counts = {"audio": kinds.count("audio"), "pause": kinds.count("pause"), "other": kinds.count("other"),
               "stop": sum(b["info"] == 1 for b in pauses), "gaps": len(gaps)}
     return {"bursts": bursts, "gaps": gaps, "violations": violations, "warnings": warnings,
-            "provisional": provisional, "counts": counts}
+            "counts": counts}
 
 
 def main():
@@ -129,20 +126,19 @@ def main():
     p.add_argument("--require-pause", action="store_true", help="unfilled frames between audio bursts fail")
     p.add_argument("--pause-period", type=int, default=4, help="IEC frames between pause Pa words")
     p.add_argument("--strict-period", action="store_true", help="pause spacing deviations fail")
-    p.add_argument("--strict-provisional", action="store_true", help="enforce the provisional Pd and payload checks")
     p.add_argument("--complete", action="store_true", help="a burst cut off by end of capture fails")
     p.add_argument("--json", action="store_true")
     a = p.parse_args()
     r = scan(a.codec, a.capture.read_bytes(), pause_period=a.pause_period,
              require_pause=a.require_pause, strict_period=a.strict_period,
-             strict_provisional=a.strict_provisional, complete=a.complete)
+             complete=a.complete)
     if a.json:
         print(json.dumps(r, indent=2))
     else:
         print("Counts", r["counts"])
         for g in r["gaps"]:
             print("Gap at frame {start}: {frames} frames, {pauses} pauses, {unfilled} unfilled".format(**g))
-        for key, label in (("violations", "violation"), ("warnings", "warning"), ("provisional", "provisional")):
+        for key, label in (("violations", "violation"), ("warnings", "warning")):
             for line in r[key]:
                 print(f"{label}: {line}")
         print("FAIL" if r["violations"] else "OK")
