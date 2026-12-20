@@ -56,8 +56,9 @@ def strip(layout):
 
 class LeaseRunTests(unittest.TestCase):
     def setUp(self):
-        # Short path: Unix socket paths are limited to about 100 bytes.
-        self.dir = tempfile.mkdtemp(prefix="dvl", dir="/tmp" if os.path.isdir("/tmp") else None)
+        self.dir = tempfile.mkdtemp(prefix="dvl")
+        if len(os.path.join(self.dir, "run", "wayland-t")) > 100:
+            self.skipTest("TMPDIR is too long for a Unix socket path")
         self.runtime = os.path.join(self.dir, "run")
         os.mkdir(self.runtime, 0o700)
         self.state = os.path.join(self.dir, "mutter.json")
