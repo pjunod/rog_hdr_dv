@@ -1,5 +1,8 @@
 # Status — what is working and what remains
 
+**December 20, 2026 — Dolby Vision over HDMI started.**
+The owner decided to pursue Dolby Vision from the ROG to a television, directly and through an AVR. The [staged plan](DV_HDMI.md) starts with player-led low latency. Its first stage, a sink model, reads a television's Dolby block through libdisplay-info and reports the routes it accepts and the target a player-led mapping aims for. It passes nine offline checks on synthetic EDIDs. Nothing signals Dolby Vision yet, and no television has been read.
+
 **December 19, 2026 — TrueHD passthrough timestamps.**
 mpv labelled every TrueHD MAT burst with the time of the packet that returned it, the first unit of the next burst, so each label was about one frame (20 ms) late. With passthrough, mpv started audio a frame after its start for decoded audio. The steady-state offset this implies is inferred, not measured. [Patches 0022 and 0023](SYSTEM_DOLBY_VISION.md#truehd-mat-timestamps) label each burst with its own first unit on the TrueHD sample clock, and carry 44.1 kHz-family TrueHD at 176.4 kHz. Offline, the passthrough start now equals decoding in every comparable case, including multi-unit Matroska blocks and a 60 ms timestamp step, and a timestamp jump still resets playback. Source only: no package, install or receiver measurement.
 

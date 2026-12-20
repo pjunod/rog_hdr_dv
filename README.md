@@ -245,6 +245,7 @@ has the remote and branch rules.
 
 | Document | Answers |
 |---|---|
+| [Dolby Vision over HDMI](docs/DV_HDMI.md) | Television output, player-led and TV-led: sink model, staged route and limits |
 | [Open display management](docs/OPEN_DV_DISPLAY_MANAGEMENT.md) | The full-fidelity open Dolby Vision target and what it requires |
 | [Measurement-driven development](docs/MEASUREMENT_DRIVEN_DEVELOPMENT.md) | How the mapping is derived from reference measurements, and the rules |
 | [Historical mapping](docs/SQRTSUM_PQ_Y_POST.md) · [ABI368 delivery](docs/MAPPING_ABI368_DELIVERY.md) | Earlier frozen candidate and its source-bound evidence; not the current plurx Player product |
