@@ -1,6 +1,6 @@
 # Dolby Vision over HDMI
 
-**Status:** started 2026-12-20. The sink model (stage S0) is implemented and tested offline. Nothing signals Dolby Vision yet. Nothing here has run on a television.
+**Status:** started 2026-12-20. The sink model (S0) and the display route (S2) are implemented and tested offline; mpv's lease option compiles warning-free. Nothing signals Dolby Vision yet. Nothing here has run on the ROG or a television.
 
 The owner decided on 2026-12-19 to pursue Dolby Vision over HDMI from the ROG to a television, both directly and through an AVR (Plurx effort E-90A3817DCA, rows 1 and 7). The target is TV-led Dolby Vision, where the television runs display management. Player-led low-latency Dolby Vision (LLDV) comes first, because both routes need the same display route, vendor InfoFrame and restore path, and LLDV can reuse this repository's provider for the mapping.
 
@@ -10,7 +10,7 @@ The owner decided on 2026-12-19 to pursue Dolby Vision over HDMI from the ROG to
 |---|---|---|
 | S0 | **Sink model.** EDID → the Dolby routes the sink accepts and the target an LLDV mapping aims for | Implemented: `tools/dv_hdmi/dv_sink.{c,h}`, test `tests/test_dv_hdmi_sink.py` |
 | S1 | **Signalling.** Dolby vendor InfoFrame, HDR metadata and colour format for each route | Not started. The InfoFrame byte layout still needs a public source or a capture |
-| S2 | **Display route.** Lease the TV connector from Mutter (`wp_drm_lease_v1`, monitor configured for lease), render with mpv's DRM output on the lessee fd, and restore the previous monitor configuration on every exit path | Not started |
+| S2 | **Display route.** Lease the TV connector from Mutter (`wp_drm_lease_v1`, monitor configured for lease), render with mpv's DRM output on the lessee fd, and restore the previous monitor configuration on every exit path | Implemented: mpv patch 0024, `tools/dv_hdmi/dv_hdmi_lease.py`, test `tests/test_dv_hdmi_lease.py` ([receipt](../evidence/dv-hdmi-lease-s2-20261220.json)). Not run on hardware |
 | S3 | **Attended LLDV.** TV directly and through the AVR, then RGB 10-bit and YUV 4:2:2 12-bit after a driver move to NVIDIA 621 | Needs the owner |
 | S4–S5 | **TV-led tunnel.** Independent specification from public sources (Dolby patent US9906765B2) and captures of a licensed source, then an encoder | Needs the owner's capture hardware |
 
@@ -34,26 +34,49 @@ python3 -m unittest tests.test_dv_hdmi_sink
 
 It needs a C compiler and libdisplay-info 0.3.0 or later on pkg-config. Set `PKG_CONFIG_PATH` for a private prefix. On a host without hwdata, configure libdisplay-info with a stub `hwdata.pc` whose `pkgdatadir` holds a one-line `pnp.ids`. Its vendor table plays no part here. The test writes its own EDIDs from the block layouts libdisplay-info parses, and computes every expectation independently in Python. Forcing the version 2 standard flag on and reading the maximum level from the minimum, together, failed eight of its checks.
 
-## Display route (S2 design)
+## Display route (S2)
 
-The television must get pixels and InfoFrames that the compositor neither maps nor dithers. Mutter 48 and later can lend a desktop connector to one client through `wp_drm_lease_device_v1`, once the monitor is configured for lease and disabled for the desktop (`monitors-for-lease` in `ApplyMonitorsConfig`, `gdctl set --for-lease-monitor`, or `<forlease>` in monitors.xml). The lessee gets the connector, one CRTC and its primary plane. The kernel lets it commit properties on those objects. Whether nvidia-drm accepts `NV_HDMI_VSIF_METADATA` from a lessee is the first attended check.
+The television must get pixels and InfoFrames that the compositor neither maps nor dithers. Mutter 48 and later can lend a desktop connector to one client through `wp_drm_lease_device_v1`, once the monitor is configured for lease and disabled for the desktop (`monitors-for-lease` in `ApplyMonitorsConfig`). The lessee gets the connector, one CRTC and its primary plane, and the kernel lets it commit properties on them. Mutter does not put the previous configuration back when a lease ends, so a helper does.
 
-Three pieces:
+```sh
+dv-hdmi-lease run --connector HDMI-A-1 -- \
+    mpv --vo=gpu-next --gpu-api=opengl --gpu-context=drm \
+        --drm-lease-fd={lease_fd} movie.mkv
+dv-hdmi-lease restore     # apply a configuration an earlier run left saved
+dv-hdmi-lease status      # JSON: lease devices, offered connectors, saved state
+```
 
-1. **mpv: `--drm-lease-fd=N`** (new patch in `patches/mpv-fel-system-dv`). mpv's DRM output always opens a card path and installs a VT switcher. With a lease fd it duplicates the inherited fd instead, checks `drmIsKMS`, uses only the leased connector and CRTC that `drmModeGetResources` returns, and installs no VT switcher. Inside a desktop session the compositor owns VT switching, and a VT switch revokes the lease. Without the option, nothing changes.
-2. **`dv-hdmi-lease` helper** (new, `tools/dv_hdmi`). It is the parent process:
-   - saves the current monitor configuration (`org.gnome.Mutter.DisplayConfig.GetCurrentState`) to `$XDG_RUNTIME_DIR/dv-hdmi/restore.json` before changing anything;
-   - applies a temporary configuration with the TV connector for lease and disabled, leaving every other monitor as it was;
-   - requests a lease for that connector by its `wp_drm_lease_connector_v1` name and starts mpv with the lessee fd and `--drm-lease-fd`;
-   - when mpv exits, is killed or loses the route (lease `finished`), it ends the lease, re-applies the saved configuration and deletes the state file.
-   - A temporary configuration is never written to monitors.xml, so a crash of the helper itself leaves at worst an unsaved state that the next login discards. The next helper start also finds the state file and restores before anything else.
-3. **Plurx player** offers the route only when the sink model reports a usable route, the connector can be leased and the renderer carries the lease option. Otherwise it plays on the desktop as today.
+**mpv: `--drm-lease-fd=N`** ([patch 0024](../patches/mpv-fel-system-dv/0024-accept-an-inherited-DRM-lease.patch)). mpv's DRM backends (`--vo=drm`, and `gpu`/`gpu-next` with `--gpu-context=drm`) always opened a card and installed a VT switcher. With the option they use a close-on-exec copy of the inherited descriptor and leave the original to its owner. They refuse a descriptor that is not KMS, install no VT switcher, and neither set nor drop DRM master, which a lessee already holds and cannot drop. Connector, CRTC and plane selection are unchanged, because the kernel shows a lessee only its leased objects. Without the option nothing changes.
 
-AC-1's restore rows are tested against this design: normal exit, `kill -9` of mpv, `kill -9` of the helper (restore on the next start), unplugging the cable, and a VT switch.
+The renderer is `gpu-next` on the OpenGL DRM context because that context runs on this DRM code and already writes `HDR_OUTPUT_METADATA` and `Colorspace` to the connector, which is where S1 adds the Dolby InfoFrame. The Vulkan display context (`displayvk`) uses `VK_KHR_display` and would need `VK_EXT_acquire_drm_display` to take a lease: a separate patch, if OpenGL on GBM proves unusable on NVIDIA. The renderer's automatic physical target (patches 0002 and 0004) is Wayland-only. On this route, an LLDV run states the sink model's target explicitly (`--target-prim=bt.2020 --target-trc=pq --target-peak=` the sink's maximum), and the provider maps to it.
+
+**`dv-hdmi-lease`** ([`tools/dv_hdmi/dv_hdmi_lease.py`](../tools/dv_hdmi/dv_hdmi_lease.py), Python 3 with PyGObject, both already on the ROG). `run`:
+
+1. restores a configuration an earlier run left saved;
+2. saves the current configuration (`GetCurrentState`: each desktop monitor's position, scale, transform, primary flag and current mode, plus the layout mode) to `$XDG_RUNTIME_DIR/dv-hdmi/restore.json`;
+3. applies a temporary configuration (never written to monitors.xml) with the connector for lease and out of the desktop, and every other monitor unchanged. When the connector was primary, the first remaining monitor becomes primary. It refuses to lend the only desktop monitor;
+4. requests the lease by the connector's `wp_drm_lease_connector_v1` name through its own small Wayland client, and starts the command with the descriptor, as `{lease_fd}` in its arguments and `DV_HDMI_LEASE_FD` in its environment. It then closes its own copy, so the lease lasts as long as the command holds it;
+5. when the command exits or is killed, or the compositor ends the lease (cable unplugged, VT switch, another configuration applied), it stops the command (SIGTERM, then SIGKILL after 3 s), ends the lease and applies the saved configuration again, without monitors that are no longer connected. Then it deletes the saved file.
+
+A lock admits one run at a time, and `restore` leaves a live run's saved configuration alone. If the helper itself is killed, the player keeps the television until it exits, and the saved file remains: the next `run` or `restore` applies it. The Plurx player runs `restore` when it starts. A restore that fails, for example during a VT switch, keeps the file and exits 75.
+
+Exit status of `run`: the command's own status (128 + signal when it was killed), 64 for a usage error, 69 when the lease or configuration is unavailable (nothing changed, or changed and already restored), 75 when the restore failed.
+
+**Plurx player** offers the route only when the sink model reports a usable route, `status` offers the connector and the renderer carries the lease option. Otherwise it plays on the desktop as today.
+
+### Check
+
+```sh
+python3 -m unittest tests.test_dv_hdmi_lease tests.test_mpv_system_dv_series
+```
+
+The helper runs in its own process against a fake compositor that serves `wp_drm_lease_device_v1` over a real Unix socket, plus a file standing in for `org.gnome.Mutter.DisplayConfig`. The stand-in enforces the serial, connector presence, a single primary monitor and for-lease monitors left out of the desktop. The compositor's wire encoding is written separately from the helper's, from the protocol XML. The tests cover AC-1's restore rows offline: a normal exit, `kill -9` of the player, `kill -9` of the helper followed by `restore` or a new run, the compositor ending the lease, an unplugged television, a player that ignores SIGTERM, SIGTERM to the helper, a refused lease, an unknown connector, the only monitor, a failed restore, and concurrent runs. Skipping the final restore failed 10 of the 19 checks, and dropping string padding on the wire failed 13.
 
 ## Limits
 
 - The sink model is offline and synthetic. No real television EDID has been read through it yet. The attended capture (Plurx effort E-90A3817DCA, `display-capture.sh`) saves raw EDIDs for this.
 - libdisplay-info names the version 1 compact 7-byte layout `unique_primaries`. The model reports it as `v1-compact` and does not interpret that flag further.
-- What each route requires of the pixels, the InfoFrame and the output format is outside S0.
+- What each route requires of the pixels, the InfoFrame and the output format is outside S0 and S2 (S1).
+- S2 has not run under Mutter, on NVIDIA or with a television. The first attended checks are: Mutter's real response to `monitors-for-lease`; EGL on GBM on a lessee descriptor with NVIDIA 615; and whether nvidia-drm accepts `HDR_OUTPUT_METADATA` and `NV_HDMI_VSIF_METADATA` from a lessee.
+- mpv's lease option has compiled only as the four changed objects against Ubuntu's libplacebo 7.360. Linking against libplacebo 7.387 happens in the package build.
 - No Hades, CB1 or other GPL code or test vector was used. libdisplay-info is MIT.

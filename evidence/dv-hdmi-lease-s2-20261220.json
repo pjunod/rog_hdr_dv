@@ -1,0 +1,36 @@
+{
+ "kind": "source compile and offline test receipt",
+ "date_utc": "2026-12-20",
+ "change": "Dolby Vision over HDMI stage S2: mpv-fel-system-dv patch 0024 (--drm-lease-fd) and tools/dv_hdmi/dv_hdmi_lease.py (dv-hdmi-lease)",
+ "patch_sha256": "374bbb136dc969473b818583658c6f956a0c579ebf87a8b78cf947753151dcbb",
+ "series_replay": "A fresh replay of patches 0001-0024 onto base_commit b0841e8c4d156b8403dc1876c4cbd9011eb583f3 gives tree 44787074ce91e148be1b30b8434b0de6c1e49331 (sources.json candidate_tree). Patches 0001-0023 do not touch video/out/drm_common.[ch], vo_drm.c or opengl/context_drm_egl.c.",
+ "compile_proof": {
+  "platform": "native x86_64, fleet host under claim (released), throwaway ubuntu:26.10 container (gcc 15.3.0-4ubuntu1, libdrm 2.4.134, libdisplay-info 0.3.0); container, image and host directory removed afterwards; nothing installed on the host",
+  "source": "git archives of base_commit and base_commit + 0024",
+  "scope": "The four objects that include the changed code: video/out/drm_common.c, drm_atomic.c, vo_drm.c and opengl/context_drm_egl.c, with -Ddrm, -Degl-drm, -Dgbm and -Dvulkan enabled. Ubuntu 26.10 ships libplacebo 7.360, so the container copy's meson floor was lowered from 7.387 to configure; the full link against libplacebo 7.387 belongs to the package build and has not been done. Fetching upstream libplacebo 7.387 onto the fleet host was not attempted.",
+  "result": "base: 4 objects, 0 warnings; base + 0024: 4 objects, 0 warnings"
+ },
+ "protocol_check": "Opcodes and argument types used by dv-hdmi-lease and by the test compositor match wayland-protocols' staging/drm-lease/drm-lease-v1.xml as shipped in Ubuntu 26.10.",
+ "offline_tests": {
+  "command": "python3 -m unittest tests.test_dv_hdmi_lease",
+  "result": "19 tests pass (macOS host, Python 3.15). The helper runs in its own process against a fake compositor speaking wp_drm_lease_device_v1 over a real Unix socket and a file standing in for org.gnome.Mutter.DisplayConfig that enforces serial, connector presence, one primary and for-lease monitors left out of the desktop.",
+  "paths_covered": [
+   "command exits (status passed through)",
+   "command killed with SIGKILL",
+   "helper killed with SIGKILL, then restore, and then a new run restoring first",
+   "compositor ends the lease (VT switch)",
+   "television unplugged, rest of the desktop restored",
+   "command ignoring SIGTERM is killed",
+   "SIGTERM to the helper",
+   "lease refused",
+   "unknown connector",
+   "only desktop monitor",
+   "failed restore keeps the saved configuration",
+   "a second concurrent run is refused and restore leaves a live run alone",
+   "status JSON",
+   "usage error"
+  ],
+  "mutations": "Skipping the final restore failed 10 tests; dropping string padding on the wire failed 13. Both restored afterwards; 19 pass."
+ },
+ "not_done": "Nothing ran on the ROG, under Mutter, on NVIDIA or on a television. Whether nvidia-drm lets a lessee commit NV_HDMI_VSIF_METADATA and HDR_OUTPUT_METADATA, whether EGL on GBM works on a lessee descriptor on NVIDIA 615, and Mutter's real ApplyMonitorsConfig behaviour with monitors-for-lease are the first attended checks (stage S3)."
+}
