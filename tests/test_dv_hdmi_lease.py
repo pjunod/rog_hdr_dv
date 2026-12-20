@@ -144,10 +144,7 @@ class LeaseRunTests(unittest.TestCase):
     def test_the_helper_killed_leaves_a_saved_configuration_the_next_start_restores(self):
         proc = self.start("sleep")
         pid = self.wait_started(proc)
-        proc.kill()
-        proc.wait(timeout=10)
-        os.kill(pid, signal.SIGKILL)  # the orphaned player holds the helper's pipes
-        proc.communicate(timeout=10)
+        self.kill_helper(proc, pid)
         self.assertTrue(os.path.exists(self.saved()))
         self.assertEqual(self.display.read()["for_lease"], ["HDMI-A-1"])
         restore = self.helper("restore")
@@ -158,10 +155,7 @@ class LeaseRunTests(unittest.TestCase):
     def test_a_run_after_a_killed_helper_restores_first(self):
         proc = self.start("sleep")
         pid = self.wait_started(proc)
-        proc.kill()
-        proc.wait(timeout=10)
-        os.kill(pid, signal.SIGKILL)  # the orphaned player holds the helper's pipes
-        proc.communicate(timeout=10)
+        self.kill_helper(proc, pid)
         os.unlink(self.marker)
         proc = self.start("exit0")
         _, err = proc.communicate(timeout=20)
@@ -349,6 +343,17 @@ class LeaseRunTests(unittest.TestCase):
         proc.communicate(timeout=10)
         self.assertTrue(os.path.exists(self.saved()))
 
+    def kill_helper(self, proc, pid):
+        """SIGKILL the helper, then its orphaned player, which holds the
+        helper's pipes; on Linux the player has already stopped with it."""
+        proc.kill()
+        proc.wait(timeout=10)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate(timeout=10)
+
     def reset_args(self):
         script = os.path.join(self.dir, "reset.py")
         Path(script).write_text(RESET)
@@ -374,13 +379,7 @@ class LeaseRunTests(unittest.TestCase):
         proc = self.helper("run", "--connector", "HDMI-A-1", *self.reset_args(), "--",
                            sys.executable, self.child, "{lease_fd}", self.marker, "sleep")
         pid = self.wait_started(proc)
-        proc.kill()
-        proc.wait(timeout=10)
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass  # on Linux the player already stopped with the helper
-        proc.communicate(timeout=10)
+        self.kill_helper(proc, pid)
         self.assertEqual(self.resets(), [])
         restore = self.helper("restore")
         _, err = restore.communicate(timeout=20)
@@ -431,13 +430,7 @@ class LeaseRunTests(unittest.TestCase):
     def test_a_saved_file_from_the_first_format_still_restores(self):
         proc = self.start("sleep")
         pid = self.wait_started(proc)
-        proc.kill()
-        proc.wait(timeout=10)
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        proc.communicate(timeout=10)
+        self.kill_helper(proc, pid)
         Path(self.saved()).write_text(json.dumps({"version": 1, "connector": "HDMI-A-1", "pid": 1,
                                                   "layout": ORIGINAL, "properties": {}}))
         restore = self.helper("restore")
