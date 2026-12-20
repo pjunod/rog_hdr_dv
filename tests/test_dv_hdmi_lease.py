@@ -45,6 +45,16 @@ CHILD = textwrap.dedent("""
     time.sleep(60)
 """)
 
+# The reset stand-in: proves it holds a lease descriptor and records what the
+# fake Mutter state was while it ran.
+RESET = textwrap.dedent("""
+    import json, os, sys
+    os.fstat(int(sys.argv[1]))
+    with open(sys.argv[3], "a") as out:
+        state = json.load(open(sys.argv[2]))
+        out.write(json.dumps({"for_lease": state["for_lease"], "applied": len(state["applied"])}) + "\\n")
+""")
+
 ORIGINAL = [[0, 0, 1.0, 0, True, [["eDP-1", "2560x1600@240"]]],
             [2560, 0, 1.0, 0, False, [["HDMI-A-1", "3840x2160@60"]]]]
 
@@ -338,6 +348,102 @@ class LeaseRunTests(unittest.TestCase):
             self.fail("the player outlived the helper")
         proc.communicate(timeout=10)
         self.assertTrue(os.path.exists(self.saved()))
+
+    def reset_args(self):
+        script = os.path.join(self.dir, "reset.py")
+        Path(script).write_text(RESET)
+        self.reset_log = os.path.join(self.dir, "reset.log")
+        return ["--reset-command", f"{sys.executable} {script} {{lease_fd}} {self.state} {self.reset_log}"]
+
+    def resets(self):
+        if not os.path.exists(self.reset_log):
+            return []
+        return [json.loads(line) for line in Path(self.reset_log).read_text().splitlines()]
+
+    def test_the_reset_command_runs_on_a_second_lease_before_the_restore(self):
+        proc = self.helper("run", "--connector", "HDMI-A-1", *self.reset_args(), "--",
+                           sys.executable, self.child, "{lease_fd}", self.marker, "exit0")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 0, err)
+        # Still the lease configuration (one apply) when the reset ran.
+        self.assertEqual(self.resets(), [{"for_lease": ["HDMI-A-1"], "applied": 1}])
+        self.assertEqual(self.compositor.granted, ["HDMI-A-1", "HDMI-A-1"])
+        self.assert_restored()
+
+    def test_a_stale_restore_runs_the_reset_command(self):
+        proc = self.helper("run", "--connector", "HDMI-A-1", *self.reset_args(), "--",
+                           sys.executable, self.child, "{lease_fd}", self.marker, "sleep")
+        pid = self.wait_started(proc)
+        proc.kill()
+        proc.wait(timeout=10)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # on Linux the player already stopped with the helper
+        proc.communicate(timeout=10)
+        self.assertEqual(self.resets(), [])
+        restore = self.helper("restore")
+        _, err = restore.communicate(timeout=20)
+        self.assertEqual(restore.returncode, 0, err)
+        self.assertEqual(self.resets(), [{"for_lease": ["HDMI-A-1"], "applied": 1}])
+        self.assert_restored()
+
+    def test_lending_a_middle_monitor_that_splits_the_desktop_is_refused(self):
+        row = ["DP-1", "DP-2", "HDMI-A-1", "DP-3", "eDP-1"]
+        self.reset({c: ["1920x1080@60"] for c in row},
+                   [[1920 * i, 0, c == "eDP-1", [c]] for i, c in enumerate(row)])
+        proc = self.start("exit0")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, lease.EX_UNAVAILABLE)
+        self.assertIn("do not touch", err)
+        self.assertEqual(self.display.read()["applied"], [])
+
+    def test_restore_uses_the_saved_mode_not_the_preferred_one(self):
+        # The television ran 1920x1080 left of the laptop; its preferred mode is
+        # 4K, and while leased it reports no current mode.
+        self.reset({"HDMI-A-1": ["3840x2160@60", "1920x1080@60"], "eDP-1": ["2560x1600@240"]},
+                   [[0, 0, False, ["HDMI-A-1"]], [3840, 0, True, ["eDP-1"]]])
+        state = self.display.read()
+        state["monitors"]["HDMI-A-1"]["current"] = "1920x1080@60"
+        state["layout"] = [[0, 0, 1.0, 0, False, [["HDMI-A-1", "1920x1080@60"]]],
+                           [1920, 0, 1.0, 0, True, [["eDP-1", "2560x1600@240"]]]]
+        self.display.write(state)
+        original = state["layout"]
+        proc = self.start("exit0")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assert_restored(original)
+
+    def test_a_restore_mutter_keeps_refusing_is_dropped_after_three_tries(self):
+        proc = self.start("sleep")
+        pid = self.wait_started(proc)
+        state = self.display.read()
+        state["fail_apply"] = True
+        self.display.write(state)
+        os.kill(pid, signal.SIGKILL)
+        proc.communicate(timeout=20)
+        for expected in (lease.EX_TEMPFAIL, 0):
+            restore = self.helper("restore")
+            restore.communicate(timeout=10)
+        self.assertEqual(restore.returncode, lease.EX_TEMPFAIL)
+        self.assertFalse(os.path.exists(self.saved()))
+
+    def test_a_saved_file_from_the_first_format_still_restores(self):
+        proc = self.start("sleep")
+        pid = self.wait_started(proc)
+        proc.kill()
+        proc.wait(timeout=10)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate(timeout=10)
+        Path(self.saved()).write_text(json.dumps({"version": 1, "connector": "HDMI-A-1", "pid": 1,
+                                                  "layout": ORIGINAL, "properties": {}}))
+        restore = self.helper("restore")
+        _, err = restore.communicate(timeout=10)
+        self.assertEqual(restore.returncode, 0, err)
+        self.assert_restored()
 
     def test_status_reports_offered_connectors(self):
         state = self.display.read()

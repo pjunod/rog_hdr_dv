@@ -980,8 +980,8 @@
       "upstream": "https://github.com/mpv-player/mpv.git",
       "base_commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
       "base_tree": "6ac447c92aaaab6bb72b1cf91f1e401a14c9e1df",
-      "candidate_commit": "f40206e7150712fa7688b8799ff6cb94da204084",
-      "candidate_tree": "1c4d9eb27e1a5f593fad06538618821e22a9a52f",
+      "candidate_commit": "a73116eac3e85238ff264973baec128798d8b23d",
+      "candidate_tree": "98e984278fcbf204ae120d632b4c628e270e6e62",
       "patch_count": 25,
       "patch_order": [
         "0001-match-enhancement-pictures-and-validate-Wayland-signals.patch",

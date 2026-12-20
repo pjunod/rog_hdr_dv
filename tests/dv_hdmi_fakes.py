@@ -4,7 +4,8 @@ FileDisplayConfig keeps the monitor state in a JSON file so a helper running
 in another process (and killed there) and the fake compositor here share it.
 It enforces Mutter's rules the helper depends on: a matching serial, every
 connector present, a for-lease monitor left out of the desktop, one primary
-monitor, a layout whose smallest x and y are 0 and whose monitors touch, and
+monitor, a layout whose smallest x and y are 0 and whose monitors form one
+connected group, no current mode for a monitor out of the desktop, and
 per-monitor colour mode, RGB range and underscanning reset to their defaults
 when Apply omits them. Modes are named WxH@R and laid out physically.
 
@@ -81,7 +82,9 @@ class FileDisplayConfig:
         state = self.read()
         monitors = []
         for conn, info in state["monitors"].items():
-            modes = [(m, *mode_size(m), 60.0, 1.0, [1.0], {"is-current": m == info["current"],
+            # A monitor out of the desktop (for lease) has no current mode.
+            enabled = any(e[0] == conn for lm in state["layout"] for e in lm[5])
+            modes = [(m, *mode_size(m), 60.0, 1.0, [1.0], {"is-current": enabled and m == info["current"],
                                                             "is-preferred": m == info["modes"][0]})
                      for m in info["modes"]]
             props = {STATE_NAMES[k]: v for k, v in info["settings"].items()}
@@ -117,7 +120,14 @@ class FileDisplayConfig:
         for lm in logical_monitors:
             w, h = mode_size(lm[5][0][1])
             rects.append((lm[0], lm[1], lm[0] + w, lm[1] + h))
-        if len(rects) > 1 and not all(any(rects_touch(r, o) for o in rects if o is not r) for r in rects):
+        seen, todo = {0}, [0]
+        while rects and todo:
+            i = todo.pop()
+            for j, other in enumerate(rects):
+                if j not in seen and rects_touch(rects[i], other):
+                    seen.add(j)
+                    todo.append(j)
+        if len(seen) != len(rects) and rects:
             raise RuntimeError("Logical monitors not adjacent")
         for lm in logical_monitors:
             for e in lm[5]:

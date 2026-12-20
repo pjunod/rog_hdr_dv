@@ -17,10 +17,10 @@ instead of writing it. Without either option nothing changes. mpv knows
 no vendor's payload; the caller supplies it.
 ---
  DOCS/interface-changes/drm-vsif-metadata.txt |  1 +
- DOCS/man/vo.rst                              | 15 ++++
+ DOCS/man/vo.rst                              | 19 ++++
  video/out/drm_common.c                       | 93 ++++++++++++++++++++
  video/out/drm_common.h                       |  4 +
- 4 files changed, 113 insertions(+)
+ 4 files changed, 117 insertions(+)
  create mode 100644 DOCS/interface-changes/drm-vsif-metadata.txt
 
 diff --git a/DOCS/interface-changes/drm-vsif-metadata.txt b/DOCS/interface-changes/drm-vsif-metadata.txt
@@ -31,10 +31,10 @@ index 0000000..be90735
 @@ -0,0 +1 @@
 +add `--drm-vsif-metadata` and `--drm-hdr-metadata`
 diff --git a/DOCS/man/vo.rst b/DOCS/man/vo.rst
-index 64c2e2b..94ce4f0 100644
+index 64c2e2b..dab76c9 100644
 --- a/DOCS/man/vo.rst
 +++ b/DOCS/man/vo.rst
-@@ -619,6 +619,21 @@ Available video output drivers are:
+@@ -619,6 +619,25 @@ Available video output drivers are:
          when the lessor revokes it or every descriptor for it is closed.
          ``--drm-device`` is ignored. (default: -1, open a device)
  
@@ -46,6 +46,10 @@ index 64c2e2b..94ce4f0 100644
 +        attached with each HDR colour change and cleared for SDR and on exit.
 +        Only NVIDIA's driver offers a connector property for it
 +        (``NV_HDMI_VSIF_METADATA``); elsewhere mpv warns and sends nothing.
++        This option and ``--drm-hdr-metadata`` apply to the ``gpu`` and
++        ``gpu-next`` outputs with ``--gpu-context=drm`` only. The driver keeps
++        the last value after mpv exits; a process that ends without clearing
++        it (killed, or after the lease was revoked) leaves it set.
 +        (default: empty)
 +
 +    ``--drm-hdr-metadata=<yes|no>``

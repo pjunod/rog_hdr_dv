@@ -26,10 +26,13 @@ desktop. It does not put the previous configuration back when the lease ends.
    ends the lease, and applies the saved configuration again (without
    monitors that are gone) while its own configuration is still in place;
    a newer configuration from the compositor or the user is kept. Then it
-   removes the saved file.
+   removes the saved file. With --reset-command, a short second lease runs
+   that command first, such as dv-hdmi-reset to clear a vendor InfoFrame the
+   driver would otherwise keep sending under the desktop.
 
 If the helper itself is killed, the saved file remains and the next `run` or
-`restore` applies it. A restore that fails keeps the file and exits 75.
+`restore` applies it (and runs the reset command). A restore that fails keeps
+the file and exits 75; after three refusals the file is dropped.
 
 Exit status of `run`: the command's own status (128 + signal when it was
 killed), 64 usage, 69 lease or configuration unavailable (nothing changed, or
@@ -42,6 +45,7 @@ import fcntl
 import json
 import os
 import select
+import shlex
 import signal
 import socket
 import struct
@@ -385,7 +389,8 @@ class MutterDisplayConfig:
         if "layout-mode" in properties:
             props["layout-mode"] = GLib.Variant("u", properties["layout-mode"])
         logical = [(x, y, scale, transform, primary,
-                    [(e[0], e[1], {k: GLib.Variant(MONITOR_PROPERTIES[k], v) for k, v in e[2].items()})
+                    [(e[0], e[1], {k: GLib.Variant(MONITOR_PROPERTIES[k], v)
+                                   for k, v in (e[2] if len(e) > 2 else {}).items()})
                      for e in monitors])
                    for x, y, scale, transform, primary, monitors in logical_monitors]
         args = GLib.Variant("(uua(iiduba(ssa{sv}))a{sv})",
@@ -457,8 +462,8 @@ def adjacent(a, b):
 
 def settle(kept, geometry):
     """Mutter's rules for a layout: the smallest x and y are 0, one monitor is
-    primary, and each monitor touches another. Returns the layout, or None
-    when its monitors no longer touch."""
+    primary, and the monitors form one connected group through shared edges.
+    Returns the layout, or None when they do not."""
     if not kept:
         return kept
     dx = min(lm[0] for lm in kept)
@@ -468,10 +473,20 @@ def settle(kept, geometry):
         lm[1] -= dy
     if not any(lm[4] for lm in kept):
         kept[0][4] = True
-    rects = [rect(lm, geometry) for lm in kept]
-    if len(rects) > 1 and not all(any(adjacent(r, o) for o in rects if o is not r) for r in rects):
-        return None
-    return kept
+    return kept if connected([rect(lm, geometry) for lm in kept]) else None
+
+
+def connected(rects):
+    """Every rectangle reachable from the first through shared edges, as
+    Mutter's is_connected_to_all requires."""
+    seen, todo = {0}, [0]
+    while todo:
+        i = todo.pop()
+        for j, other in enumerate(rects):
+            if j not in seen and adjacent(rects[i], other):
+                seen.add(j)
+                todo.append(j)
+    return len(seen) == len(rects)
 
 
 def without(layout, keep):
@@ -554,13 +569,18 @@ def drop_state(directory):
         pass
 
 
-def restore(display, directory, log):
+RESTORE_ATTEMPTS = 3
+
+
+def restore(display, directory, log, connect=None):
     """Apply a saved configuration; True when nothing is left to restore.
 
     Only while the configuration this helper applied is still in place (the
     connector marked for lease). Once the compositor or the user has applied
     another one (Settings, a hotplug, an unplug), that newer configuration
-    stands and the saved one is dropped."""
+    stands and the saved one is dropped. Before restoring, a saved reset
+    command runs on a short second lease of the connector (see
+    dv_hdmi_reset.c). A configuration Mutter refuses three times is dropped."""
     record = load_state(directory)
     if record is None:
         return True
@@ -570,7 +590,18 @@ def restore(display, directory, log):
         if tv is None or not tv["for_lease"]:
             log("dv-hdmi-lease: the monitor configuration changed since the lease began; keeping the new one")
         else:
-            layout = restorable_layout(record["layout"], present, geometry)
+            if record.get("reset_command") and connect is not None:
+                reset(connect, record["connector"], record["reset_command"], log)
+                serial = display.get_current_state()[0]
+            saved = record["layout"]
+            names = {e[0] for lm in saved for e in lm[5]}
+            if names <= set(present):
+                # Mutter accepted this layout before the lease; the leased
+                # monitor's current mode would misstate its size now.
+                layout = saved
+            else:
+                sizes = dict(geometry["sizes"], **record.get("sizes", {}))
+                layout = restorable_layout(saved, present, dict(geometry, sizes=sizes))
             if layout is None:
                 log("dv-hdmi-lease: the saved monitors that remain do not touch; "
                     "leaving the configuration to the compositor")
@@ -579,11 +610,46 @@ def restore(display, directory, log):
             else:
                 log("dv-hdmi-lease: no saved monitor is connected; leaving the configuration to the compositor")
     except Exception as exc:  # noqa: BLE001 (any failure keeps the saved file)
-        log(f"dv-hdmi-lease: restore failed, configuration kept for the next start: {exc}")
+        record["failures"] = record.get("failures", 0) + 1
+        if record["failures"] >= RESTORE_ATTEMPTS:
+            drop_state(directory)
+            log(f"dv-hdmi-lease: restore failed {record['failures']} times ({exc}); "
+                "giving up, set the monitors in Settings")
+        else:
+            save_state(directory, record)
+            log(f"dv-hdmi-lease: restore failed, configuration kept for the next start: {exc}")
         return False
     drop_state(directory)
     log("dv-hdmi-lease: monitor configuration restored")
     return True
+
+
+def reset(connect, connector, command, log, timeout=10.0):
+    """Run command with a fresh lease of the connector; True on success."""
+    try:
+        conn = connect()
+    except WaylandError as exc:
+        log(f"dv-hdmi-lease: reset skipped: {exc}")
+        return False
+    lease = None
+    try:
+        lease, fd = request_lease(conn, connector, timeout)
+        argv = [a.replace("{lease_fd}", str(fd)) for a in command]
+        try:
+            done = subprocess.run(argv, pass_fds=(fd,), timeout=timeout,
+                                  env=dict(os.environ, DV_HDMI_LEASE_FD=str(fd)))
+        finally:
+            os.close(fd)
+        if done.returncode:
+            log(f"dv-hdmi-lease: reset command exited {done.returncode}")
+        return done.returncode == 0
+    except (LeaseUnavailable, WaylandError, OSError, subprocess.SubprocessError) as exc:
+        log(f"dv-hdmi-lease: reset failed: {exc}")
+        return False
+    finally:
+        if lease is not None:
+            end_lease(conn, lease)
+        conn.close()
 
 
 class Stop(Exception):
@@ -596,14 +662,19 @@ STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 def child_setup(mask):
     """In the forked command: restore the signal mask and, on Linux, ask for
     SIGTERM when the helper dies, because the compositor revokes the lease
-    as soon as the helper's Wayland connection closes."""
+    as soon as the helper's Wayland connection closes. Everything that loads
+    code is done here, in the parent, before the fork."""
+    parent = os.getpid()
+    prctl = None
+    if sys.platform.startswith("linux"):
+        import ctypes  # noqa: PLC0415
+        prctl = ctypes.CDLL(None, use_errno=True).prctl
+
     def setup():
         signal.pthread_sigmask(signal.SIG_SETMASK, mask)
-        if sys.platform.startswith("linux"):
-            import ctypes  # noqa: PLC0415
-            libc = ctypes.CDLL(None, use_errno=True)
-            libc.prctl(1, signal.SIGTERM, 0, 0, 0)  # PR_SET_PDEATHSIG
-            if os.getppid() == 1:
+        if prctl is not None:
+            prctl(1, signal.SIGTERM, 0, 0, 0)  # PR_SET_PDEATHSIG
+            if os.getppid() != parent:
                 os._exit(128 + signal.SIGTERM)  # the helper is already gone
     return setup
 
@@ -614,7 +685,7 @@ def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=s
     if not lock.acquire(wait=False):
         log("dv-hdmi-lease: another run holds the output")
         return EX_UNAVAILABLE
-    if not restore(display, directory, log):
+    if not restore(display, directory, log, connect):
         return EX_TEMPFAIL
 
     serial, present, layout, props, geometry = describe(display.get_current_state())
@@ -628,8 +699,9 @@ def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=s
         log(f"dv-hdmi-lease: {exc}")
         return EX_UNAVAILABLE
 
-    save_state(directory, {"version": 1, "connector": args.connector, "pid": os.getpid(),
-                           "layout": layout, "properties": props})
+    save_state(directory, {"version": 2, "connector": args.connector, "pid": os.getpid(),
+                           "layout": layout, "properties": props, "sizes": geometry["sizes"],
+                           "reset_command": shlex.split(args.reset_command) if args.reset_command else None})
     status = EX_UNAVAILABLE
     stop = {"signal": None, "armed": True}
 
@@ -645,8 +717,10 @@ def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=s
     conn = None
     lease = None
     child = None
+    applied = False
     try:
         display.apply(serial, leased, dict(props, **{"monitors-for-lease": [tuple(tv["spec"])]}))
+        applied = True
         conn = connect()
         lease, fd = request_lease(conn, args.connector, args.timeout)
         command = [a.replace("{lease_fd}", str(fd)) for a in args.command]
@@ -668,14 +742,17 @@ def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=s
         stop["armed"] = False
         if child is not None and child.returncode is None:
             status = stop_child(child, signal.SIGTERM)
-        for signo, handler in previous.items():
-            signal.signal(signo, handler)
         if conn is not None:
             if lease is not None:
                 end_lease(conn, lease)  # before the configuration changes
             conn.close()
-        if not restore(display, directory, log):
+        if not applied:
+            drop_state(directory)  # Mutter refused the lease configuration; nothing changed
+        elif not restore(display, directory, log, connect):
             status = EX_TEMPFAIL
+        # Only now: until here a further signal must not interrupt the restore.
+        for signo, handler in previous.items():
+            signal.signal(signo, handler)
     return status
 
 
@@ -743,6 +820,9 @@ def main(argv=None, display=None, connect=Connection.connect):
     p_run = sub.add_parser("run", help="lease a connector to a command, then restore the desktop")
     p_run.add_argument("--connector", required=True, help="DRM connector name, such as HDMI-A-1")
     p_run.add_argument("--timeout", type=float, default=5.0, help="seconds to wait for the lease")
+    p_run.add_argument("--reset-command", metavar="CMD",
+                       help="command run with a second lease after the player ({lease_fd} is replaced), "
+                            "such as 'dv-hdmi-reset {lease_fd}' to clear a vendor InfoFrame")
     p_run.add_argument("command", nargs=argparse.REMAINDER)
     sub.add_parser("restore", help="apply a configuration an earlier run left saved")
     sub.add_parser("status", help="print lease devices, connectors and saved state as JSON")
@@ -768,7 +848,7 @@ def main(argv=None, display=None, connect=Connection.connect):
             lock = Lock(directory)
             if not lock.acquire(wait=False):
                 return 0  # a live run owns the saved configuration
-            return 0 if restore(display, directory, lambda m: print(m, file=sys.stderr)) else EX_TEMPFAIL
+            return 0 if restore(display, directory, lambda m: print(m, file=sys.stderr), connect) else EX_TEMPFAIL
         return status(display, connect)
     except ConfigError as exc:
         print(f"dv-hdmi-lease: {exc}", file=sys.stderr)
