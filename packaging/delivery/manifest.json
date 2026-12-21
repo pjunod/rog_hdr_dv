@@ -115,6 +115,21 @@
       }
     },
     {
+      "source": "dv-hdmi-tools",
+      "project": "rog_hdr_dv",
+      "class": "built",
+      "binaries": [
+        "dv-hdmi-tools"
+      ],
+      "architectures": [
+        "amd64"
+      ],
+      "shadows_ubuntu": false,
+      "version": null,
+      "series": "packaging/dv-hdmi-tools",
+      "note": "Dolby Vision over HDMI route tools. Side-loaded for the attended television check first; published only after it passes."
+    },
+    {
       "source": "rog-apt-config",
       "project": "rog_hdr_dv",
       "class": "built",

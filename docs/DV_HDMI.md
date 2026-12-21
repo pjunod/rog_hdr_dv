@@ -108,6 +108,18 @@ What S3 decides at the television:
 - whether nvidia-drm lets a lessee set these properties, and whether a revoke or a Mutter modeset clears the vendor InfoFrame;
 - whether RGB 10-bit is accepted where the sink offers low latency over RGB/4:4:4. NVIDIA 615 has no output-format property; YCbCr 4:2:2 12-bit, the only interface every low-latency sink offers, needs driver 621.
 
+## Packages
+
+[`packaging/dv-hdmi-tools`](../packaging/dv-hdmi-tools/) builds one package, `dv-hdmi-tools`, with the four commands in `/usr/bin`. It has no service and changes nothing when installed.
+
+```sh
+packaging/dv-hdmi-tools/build.sh NEW-OUTPUT-DIR
+```
+
+The build needs the `Build-Depends` in its `debian/control`. It compiles the C tools with warnings as errors and runs the four offline test files of this page. The delivery manifest lists it with no installed version, because it follows the order mpv `+rogdv5.11` took: side-load for the attended check, publish after it passes. mpv `+rogdv5.12` (series 0001–0026) carries the lease and InfoFrame options and follows the same order.
+
+The scheduled "Ubuntu packages" workflow builds only Mutter and libdisplay-info. It never builds mpv or these tools.
+
 ## Limits
 
 - The sink model is offline and synthetic. No real television EDID has been read through it yet. The attended capture (Plurx effort E-90A3817DCA, `display-capture.sh`) saves raw EDIDs for this.
