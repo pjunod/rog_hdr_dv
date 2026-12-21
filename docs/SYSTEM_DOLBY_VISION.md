@@ -47,7 +47,9 @@ for each decoded layer. An explicit linear modifier is zero.
 The source candidate requires the updated ABI 387 SDK header. Binaries built
 with that header preserve the earlier mapping-dependent behavior on older
 ABI 387 runtimes through the optional renderer symbol. The new counters are
-unavailable with those runtimes. NVIDIA and Intel device acceptance is pending.
+unavailable with those runtimes. A [headless Intel VA-API run](../evidence/mpv-composition-report-vaapi-20261221.json)
+attested every render and read both layers' modifiers. NVIDIA and ROG acceptance
+is pending.
 
 ### One system mpv for native launchers
 

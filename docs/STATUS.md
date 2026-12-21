@@ -9,7 +9,7 @@ on native x86-64 with warnings treated as errors. With software Vulkan, the
 synthetic no-Level-1 control reported two fresh compositions and four
 dispatches with completed timing samples while the physical target was
 inactive. The renderer also passed failed-acquire and attached-but-unused
-controls. NVIDIA and Intel playback and VA-API modifier readback remain open.
+controls. On an Intel Iris Xe with VA-API, every render of three 1080p clips was attested, including the one without Level 1, and both decoded layers reported the Y-tiled modifier ([receipt](../evidence/mpv-composition-report-vaapi-20261221.json)). NVIDIA, the ROG's Arc graphics and 2160p remain open.
 No package contains this revision yet: the installed 5.11 and the unpublished 5.12 below carry the earlier patch 0021. [Renderer contract and diagnostics](SYSTEM_DOLBY_VISION.md#enhancement-layer-composition-reporting).
 
 **December 21, 2026 — Pause bursts checked on a television.**

@@ -257,8 +257,15 @@ class MpvSystemSeriesTests(unittest.TestCase):
         self.assertIn("a->acquired == b->acquired", added)
         self.assertEqual(added.count("atomic_fetch_add(&dovi_import_generations, 1) + 1"), 2)
         # A hwdec layer is acquired only when the interop maps it at render time.
-        self.assertIn("fp->import_base.acquired |= ok;", added)
-        self.assertIn("fp->import_el.acquired |= ok;", added)
+        # Its modifiers are recorded by that same successful map, never otherwise.
+        for layer, slot in (("base", "hwdec"), ("el", "el_hwdec")):
+            self.assertRegex(added, r"if \(ok\) \{\s+"
+                                    rf"fp->import_{layer}\.acquired = true;\s+"
+                                    rf"fp->import_{layer}\.drm_modifiers = p->{slot}\.mapper->drm_modifiers;\s+\}}")
+            self.assertEqual(added.count(f"fp->import_{layer}.acquired"), 1)
+            self.assertEqual(added.count(f"fp->import_{layer}.drm_modifiers"), 1)
+        self.assertIn("mapper->drm_modifiers = (struct mp_hwdec_drm_modifiers){0};", added)
+        self.assertIn("a->drm_modifiers.count == b->drm_modifiers.count", added)
         self.assertIn('{"enhancement-acquired", SUB_PROP_BOOL(e->acquired), .unavailable = !e->hwdec},', added)
         # A failed setup is never mapped.
         failed = added[added.index('.path = "failed",'):]
@@ -282,8 +289,8 @@ class MpvSystemSeriesTests(unittest.TestCase):
         self.assertIn(".unavailable = !e->mapped", added)
         self.assertIn(".unavailable = !e->source_subformat", added)
         self.assertIn("does not prove", added)
-        self.assertIn("does not report DRM format", added)
-        self.assertIn("not a count of frames without a composed enhancement layer", added)
+        self.assertIn("``...-drm-modifiers`` lists the modifiers", added)
+        self.assertIn("renderer, both counters follow the original private mapping attestation", added)
 
     def test_enhancement_layer_composition_is_a_level(self):
         text = (SERIES / LEVEL_PATCH).read_text()

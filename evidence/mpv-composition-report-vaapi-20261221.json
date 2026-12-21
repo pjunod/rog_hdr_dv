@@ -1,0 +1,115 @@
+{
+ "kind": "headless Intel VA-API runtime receipt",
+ "date_utc": "2026-12-21",
+ "candidate": {
+  "repository_commit": "8148b960117a73c6511c693b0d30f8341d0862af",
+  "mpv_sha256": "51a42d83a3edcdefac8f7ee9422590b0cd53ea20079536d25a73b5411a719c80",
+  "renderer_sha256": "02ca6d1b11cb97b6b2f44e98d0ae35ceaf236602a40983530e9cf3be5bef20b0"
+ },
+ "environment": "Intel Iris Xe (Alder Lake GT2), iHD 26.2.4, Mesa 26.2.4, headless Weston 60 Hz SDR output, private FFmpeg runtime, in a network-less container with 2 CPUs and 1400 MiB; peak memory 743 MiB",
+ "method": "mpv --hwdec=vaapi --vulkan-swap-mode=mailbox, 1080p synthetic Profile 7 clips looped for 8 s and sampled every 0.5 s through the properties, then paused with six OSD redraws",
+ "runs": {
+  "fel-plus": {
+   "clip_sha256": "79837a45752f15b48d9ffa2be9eca6245014061a8e96532464cd69072f05d09c",
+   "samples": 21,
+   "every_sample_fresh_plus_reused_equals_renders": true,
+   "display_mapping_active_in_any_sample": false,
+   "at_pause": {
+    "renders": 187,
+    "composed-fresh": 187,
+    "composed-reused": 0,
+    "composition-dispatches": 374,
+    "composition-gpu-samples": 372,
+    "composition-gpu-ns": 191694157
+   },
+   "after_paused_redraws": {
+    "renders": 193,
+    "composed-fresh": 187,
+    "composed-reused": 6,
+    "composition-dispatches": 374,
+    "composition-gpu-samples": 372,
+    "composition-gpu-ns": 191694157
+   },
+   "base_drm_modifiers": [
+    "0x0100000000000002"
+   ],
+   "enhancement_drm_modifiers": [
+    "0x0100000000000002"
+   ],
+   "base_and_enhancement_acquired": true,
+   "vo_and_decoder_drops": [
+    0,
+    0
+   ]
+  },
+  "fel-plus-l1": {
+   "clip_sha256": "3745b90f0481d20bebd34acc8502128163e82147e2c14d07db9acc253b7c7fba",
+   "samples": 21,
+   "every_sample_fresh_plus_reused_equals_renders": true,
+   "display_mapping_active_in_any_sample": false,
+   "at_pause": {
+    "renders": 187,
+    "composed-fresh": 187,
+    "composed-reused": 0,
+    "composition-dispatches": 374,
+    "composition-gpu-samples": 372,
+    "composition-gpu-ns": 172916868
+   },
+   "after_paused_redraws": {
+    "renders": 193,
+    "composed-fresh": 187,
+    "composed-reused": 6,
+    "composition-dispatches": 374,
+    "composition-gpu-samples": 372,
+    "composition-gpu-ns": 172916868
+   },
+   "base_drm_modifiers": [
+    "0x0100000000000002"
+   ],
+   "enhancement_drm_modifiers": [
+    "0x0100000000000002"
+   ],
+   "base_and_enhancement_acquired": true,
+   "vo_and_decoder_drops": [
+    0,
+    0
+   ]
+  },
+  "fel-neutral": {
+   "clip_sha256": "5e6afb16245983ab0eeb001e6bfc2f7aeaea96d0143ba43ee5d63445f4f48526",
+   "samples": 21,
+   "every_sample_fresh_plus_reused_equals_renders": true,
+   "display_mapping_active_in_any_sample": false,
+   "at_pause": {
+    "renders": 188,
+    "composed-fresh": 188,
+    "composed-reused": 0,
+    "composition-dispatches": 376,
+    "composition-gpu-samples": 374,
+    "composition-gpu-ns": 177265394
+   },
+   "after_paused_redraws": {
+    "renders": 194,
+    "composed-fresh": 188,
+    "composed-reused": 6,
+    "composition-dispatches": 376,
+    "composition-gpu-samples": 374,
+    "composition-gpu-ns": 177265394
+   },
+   "base_drm_modifiers": [
+    "0x0100000000000002"
+   ],
+   "enhancement_drm_modifiers": [
+    "0x0100000000000002"
+   ],
+   "base_and_enhancement_acquired": true,
+   "vo_and_decoder_drops": [
+    0,
+    0
+   ]
+  }
+ },
+ "modifier_meaning": "0x0100000000000002 is I915_FORMAT_MOD_Y_TILED. One modifier is listed per referenced DMA-BUF object.",
+ "fifo_control": "With --vulkan-swap-mode=fifo both the candidate and the unmodified baseline mpv and renderer stopped presenting within about a second on this headless compositor, so the stall also occurs without the candidate. Its cause was not investigated.",
+ "not_covered": "No NVIDIA device, no Arc device, no 2160p clip, no HDR output or physical display. The GPU times are diagnostics on a host under other load. Attestation says that the renderer composed the layer; picture accuracy was not measured here."
+}
