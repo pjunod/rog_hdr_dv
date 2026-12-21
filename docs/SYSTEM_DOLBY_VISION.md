@@ -348,8 +348,14 @@ to builds of `group_units.c` and `shift_audio.c`, it also checks
 multi-unit blocks and a +60 ms timestamp step. With 0022 and
 0023 the passthrough start equals the decoded start in every comparable
 case ([receipt](../evidence/mpv-truehd-mat-pts-20261219.json)). The
-receipt covers mpv only, offline, with synthetic streams. There is no
-package, HDMI output or receiver measurement yet, and the steady-state
+receipt covers mpv only, offline, with synthetic streams.
+
+The built `+rogdv5.12` package gives the same result on the FFmpeg the ROG
+uses, in a container with null outputs. TrueHD passthrough starts with
+decoded audio. The installed `+rogdv5.11`, run as the control, starts it
+20 ms late, or 38 ms at 44.1 kHz
+([package check](../evidence/mpv-rogdv512-truehd-timing-20261221.json)).
+There is no HDMI output or receiver measurement yet, and the steady-state
 offset is inferred.
 
 ### TrueHD MAT at end of stream
