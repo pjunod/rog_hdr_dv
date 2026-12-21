@@ -56,7 +56,7 @@
   "observation": "Every TrueHD failure in both builds, apart from the unpatched zero periods, was a period cut short by a multiple of 256 carrier samples, followed by a complete burst. They occurred at unrelated times, including steady playback. In three patched stall runs one cut ended the pause run 0.73 period early.",
   "source_controls": "The same fixture written by FFmpeg -f spdif and by mpv --ao=pcm contained 624 bursts at exact 15,360-frame spacing.",
   "accounting": "In four plain playbacks of the patched build with trace logging, mpv queued 2,396,160 samples in each. One recording received 3,072 fewer samples, exactly three 1,024-frame graph cycles, and had one period short by exactly 3,072 samples. The receiver saw no short cycle, so the samples were lost between mpv's queued buffers and the file.",
-  "attribution": "Unresolved. The receiver used for these runs called fwrite on its realtime thread, so it may have missed whole cycles itself; PipeWire transport loss is the other candidate. It occurred equally without patch 0024. The receiver now copies to a memory ring and writes from its main loop (reports a full ring); a rerun with it, and with a device sink and realtime scheduling, is pending."
+  "attribution": "Narrowed by the 2026-12-21 rerun: neither the receiver's disk writes nor patch 0024 causes the loss. Missed graph cycles without realtime scheduling is likely, not proven."
  },
  "receiver_note": "An ALSA file plugin over the null device was first tried as the sink. Null reports an unbounded rate range, so WirePlumber refused passthrough until audio.allowed-rates was set, and the unclocked device then recorded at twice real time with zero periods inserted. Those captures are excluded.",
  "not_covered": [
@@ -65,5 +65,37 @@
   "the full candidate series with video"
  ],
  "scanner_note": "After these runs the scanner was tightened following review: a capture with no audio burst fails, and a burst cut short by the next burst of either kind fails. The new rules only add failures, so the pass counts above are upper bounds for the current scanner. The raw captures were not kept, so the runs were not rescanned.",
- "receiver_revision": "The committed receiver differs from the one used for the runs: its realtime callback copies into a ring drained by a 10 ms main-loop timer, signals use the PipeWire loop, write, close and setup errors are checked, and the exit status is 1 if bytes were dropped. It was syntax-checked with -Wall -Wextra against the PipeWire 1.6.2 headers, not rebuilt or rerun on Linux."
+ "receiver_revision": "The committed receiver differs from the one used for the runs: its realtime callback copies into a ring drained by a 10 ms main-loop timer, signals use the PipeWire loop, write, close and setup errors are checked, and the exit status is 1 if bytes were dropped. It was built and used on Linux for the 2026-12-21 rerun.",
+ "rerun_20261221": {
+  "host_os": "Ubuntu 26.10 in a rootless container, without realtime scheduling, up to four trials at once",
+  "receiver": "tools/pw_iec61937_receiver.c as committed (memory ring, main-loop writer); 0 bytes dropped by the ring in every run",
+  "builds": "The same source trees, with a counter of gap periods added for the test, and the older audio build merged before patches 0022-0024",
+  "fixture": "12.5 s steady 500 Hz tone clips in E-AC-3 and TrueHD; seek and stall as above; two rounds, one for the older build",
+  "scan_pass": {
+   "patched": "8/8",
+   "unpatched": "5/8 (without --require-pause)",
+   "older_build": "3/4 (without --require-pause)"
+  },
+  "failures": "Every failure lost one or three whole 1,024-frame graph cycles, in E-AC-3 as well as TrueHD.",
+  "stall_idle_periods": {
+   "eac3": [
+    84,
+    83
+   ],
+   "truehd": [
+    133,
+    129
+   ]
+  },
+  "seek_idle_periods": {
+   "eac3": [
+    0,
+    0
+   ],
+   "truehd": [
+    2,
+    1
+   ]
+  }
+ }
 }

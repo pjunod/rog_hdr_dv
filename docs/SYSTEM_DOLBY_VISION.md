@@ -265,11 +265,24 @@ filled TrueHD seek gaps with zero periods. All ten patched E-AC-3 captures
 passed `--require-pause --strict-period`. Some TrueHD captures from both
 builds had a period cut short by whole 256-sample steps. The player had
 queued the missing samples, and they were lost before reaching the file on
-this non-realtime bench. The loss was exactly three graph cycles, and the
-receiver then wrote to disk on its realtime thread, so it may have missed
-those cycles itself; PipeWire is not shown to be the cause. The receiver now
-copies to a memory ring and writes from its main loop; a rerun with it is
-pending.
+this non-realtime bench. A rerun on December 21 used a receiver that copies to
+a memory ring and writes from its main loop. The ring dropped nothing, yet
+whole graph cycles were still lost in both codecs. The losses hit three of
+eight captures without the patch and one of four from an older build, and none
+of eight with it. The receiver's disk writes were therefore not the cause, and
+neither is this patch. Missed cycles without realtime scheduling is the likely
+cause, not proven.
+
+[On a Hisense television](../evidence/mpv-pause-burst-hisense-20261221.json),
+test builds with and without the patch each played one seek clip and one stall
+clip per codec from the laptop, judged by its microphone. No clip showed a tone
+dropout of 100 ms or more after the start. After a stall the tone returned 0.19
+to 0.25 seconds after the input resumed, with either build, while the patched
+build sent 86 E-AC-3 or 136 TrueHD idle periods. High-frequency sound showed no
+click or added noise. The seek clips never needed an idle period, so they show
+only that nothing else changed. The microphone was overdriven: during the
+silence it would have missed a click quieter than about the tone itself. Each
+combination was played once.
 [Runs, controls and limits](../evidence/mpv-pause-burst-linux-20261219.json).
 
 [The capture scanner](../tools/scan_iec61937.py) checks a file-sink capture

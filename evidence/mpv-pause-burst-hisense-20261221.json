@@ -1,0 +1,57 @@
+{
+ "component": "mpv-fel-system-dv",
+ "patch": "0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch",
+ "date": "2026-12-21",
+ "scope": "Measured playback from lab5 over HDMI to a Hisense television, with the owner's approval. Temporary audio-only builds; nothing was installed. No person listened.",
+ "builds": {
+  "patched_tree": "222f67921c74f73ff006afc9e8d1cb49c04c945e",
+  "control_tree": "01f879394e16e54248271dd8ea817c3c5a99cf7c",
+  "difference_from_trees": "A test-only counter of gap periods, logged off the realtime thread",
+  "control": "The same series without 0024. It includes 0022 and 0023."
+ },
+ "method": {
+  "clips": "12.5 s steady 500 Hz tone, E-AC-3 and TrueHD",
+  "seek": "2 s pause at 3 s, exact seek to 4 s at 7 s, exact seek to 9 s at 6 s",
+  "stall": "Input pipe held until 9 s after the start, so the queue runs dry near 6.3 s",
+  "order": "Shuffled builds within each clip, one trial per combination",
+  "sender": "ALSA status every 15 ms and PipeWire error counters",
+  "microphone": "The laptop's internal microphone, 48 kHz",
+  "rule": "Fixed before playback: no more sender errors or tone dips of at least 100 ms than the control, tone back no more than 0.2 s later than the control, idle periods sent only by the patched build during a stall"
+ },
+ "results": {
+  "hdmi_sender_errors": 0,
+  "tone_dips_100ms_or_more": 0,
+  "tone_to_silence_contrast_db": "17.4 to 19.4",
+  "stall": {
+   "eac3": {
+    "patched": {
+     "idle_periods": 86,
+     "tone_back_s": 0.25
+    },
+    "control": {
+     "idle_periods": 0,
+     "tone_back_s": 0.19
+    }
+   },
+   "truehd": {
+    "patched": {
+     "idle_periods": 136,
+     "tone_back_s": 0.2
+    },
+    "control": {
+     "idle_periods": 0,
+     "tone_back_s": 0.21
+    }
+   }
+  },
+  "seek_idle_periods": 0,
+  "clicks": "Loudest 2 ms bin at 5-20 kHz over the window median, patched/control: stall silence 3.0/3.3 dB (E-AC-3) and 4.5/4.2 dB (TrueHD); tone return 8.0/8.1 and 8.9/9.6 dB; after seeks 4.2-4.9/4.5-4.9 dB."
+ },
+ "limits": [
+  "The microphone clipped about 73% of samples during the tone and 10-35% in silence. Planted 1 ms clicks were reliably found after seeks from 4-7 dB below the tone, but in the stall silence and at the tone's return only at or above its level, if at all.",
+  "One trial per combination.",
+  "No seek needed an idle period, so the seek clips did not exercise the patch on the television.",
+  "The first second of each clip is excluded because the television takes 100-300 ms to acquire the stream.",
+  "The full player with video and a packaged build were not tested."
+ ]
+}
