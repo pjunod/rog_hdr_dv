@@ -64,7 +64,7 @@ one list of what is delivered. Each entry is a source package with these fields:
 - `project`: which repository owns it (`rog_hdr_dv`, `plurx`, `rog_audio`, …).
   The publisher accepts a binary only from the project its entry names.
 - `class`:
-  - `built`: CI builds it from a source pin and series in this repository.
+  - `built`: built from a source pin and series, or a packaging directory, in this repository. CI builds only Mutter and libdisplay-info today.
   - `imported`: the source is held elsewhere, and a build produced there is published as is, with its hash recorded.
 - `binaries` and `architectures`. `Multi-Arch: same` pairs (libdisplay-info, Mesa Vulkan) are checked for byte-identical shared files and always land in the same snapshot.
 - `shadows_ubuntu`: whether it replaces an Ubuntu package. Those packages get priority 1001 and a follow-Ubuntu policy (below).
@@ -243,6 +243,8 @@ binaries from their release definitions:
 | `rog_hdr_dv` | 3: Mutter, libdisplay-info, `rog-apt-config` | 24, including two kernels |
 | `plurx` | 0 | 1: `plurx-player` |
 | `rog_audio` | 0 | 1: `rog-audio-easyeffects` |
+
+`dv-hdmi-tools` (`built`) and the Jellyfin runtime were added later.
 
 Mutter and libdisplay-info are the only sources CI builds today. Everything else installed on the ROG was built by hand, so it stays `imported` until phase 4.
 

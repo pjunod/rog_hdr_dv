@@ -1,0 +1,6 @@
+dv-hdmi-tools (0.1.0) stonking; urgency=medium
+
+  * Initial package: dv-hdmi-lease, dv-sink-json, dv-vsif and dv-hdmi-reset
+    for the Dolby Vision over HDMI route (docs/DV_HDMI.md).
+
+ -- HDR Engineering <hdr-engineering@users.noreply.github.com>  Mon, 21 Dec 2026 22:00:00 +0000

@@ -1,6 +1,6 @@
 # Dolby Vision over HDMI
 
-**Status:** started 2026-12-20. The sink model (S0), the display route (S2) and the InfoFrame options (S1, as far as public sources allow) are implemented and tested offline, and the changed mpv files compile warning-free. Nothing here has run on the ROG or a television.
+**Status:** started 2026-12-20. The sink model (S0), the display route (S2) and the InfoFrame options (S1, as far as public sources allow) are implemented and tested offline, and mpv with all of them builds warning-free as a package. Nothing here has run on the ROG or a television.
 
 The owner decided on 2026-12-19 to pursue Dolby Vision over HDMI from the ROG to a television, both directly and through an AVR (Plurx effort E-90A3817DCA, rows 1 and 7). The target is TV-led Dolby Vision, where the television runs display management. Player-led low-latency Dolby Vision (LLDV) comes first, because both routes need the same display route, vendor InfoFrame and restore path, and LLDV can reuse this repository's provider for the mapping.
 
@@ -108,11 +108,23 @@ What S3 decides at the television:
 - whether nvidia-drm lets a lessee set these properties, and whether a revoke or a Mutter modeset clears the vendor InfoFrame;
 - whether RGB 10-bit is accepted where the sink offers low latency over RGB/4:4:4. NVIDIA 615 has no output-format property; YCbCr 4:2:2 12-bit, the only interface every low-latency sink offers, needs driver 621.
 
+## Packages
+
+[`packaging/dv-hdmi-tools`](../packaging/dv-hdmi-tools/) builds one package, `dv-hdmi-tools`, with the four commands in `/usr/bin`. It has no service and changes nothing when installed.
+
+```sh
+packaging/dv-hdmi-tools/build.sh NEW-OUTPUT-DIR
+```
+
+The build needs the `Build-Depends` in its `debian/control`. It compiles the C tools with warnings as errors and runs the four `tests/test_dv_hdmi_*.py` files. The delivery manifest lists it with no installed version, because it follows the order mpv `+rogdv5.11` took: side-load for the attended check, publish after it passes. mpv `+rogdv5.12` (series 0001–0026), which carries the lease and InfoFrame options, is built and follows the same order ([receipt](../evidence/mpv-rogdv512-build-20261221.json)).
+
+The scheduled "Ubuntu packages" workflow builds only Mutter and libdisplay-info. It never builds mpv or these tools.
+
 ## Limits
 
 - The sink model is offline and synthetic. No real television EDID has been read through it yet. The attended capture (Plurx effort E-90A3817DCA, `display-capture.sh`) saves raw EDIDs for this.
 - libdisplay-info names the version 1 compact 7-byte layout `unique_primaries`. The model reports it as `v1-compact` and does not interpret that flag further.
 - What each route requires of the pixels, the InfoFrame and the output format is outside S0 and S2 (S1).
 - S2 has not run under Mutter, on NVIDIA or with a television. The first attended checks are: Mutter's real response to `monitors-for-lease`; EGL on GBM on a lessee descriptor with NVIDIA 615; and whether nvidia-drm accepts `HDR_OUTPUT_METADATA` and `NV_HDMI_VSIF_METADATA` from a lessee.
-- mpv's lease option has compiled only as the four changed objects against Ubuntu's libplacebo 7.360. Linking against libplacebo 7.387 happens in the package build.
+- mpv's lease and InfoFrame options are in an unpublished `+rogdv5.12` package linked against libplacebo 7.387. They have not run on a real DRM device.
 - No Hades, CB1 or other GPL code or test vector was used. libdisplay-info is MIT.
