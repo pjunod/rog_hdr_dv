@@ -1,0 +1,35 @@
+{
+ "kind": "package build receipt",
+ "date_utc": "2026-12-21",
+ "package": "mpv 0.42.0-0ubuntu0+rogdv5.12, the full mpv-fel-system-dv series 0001-0026",
+ "candidate_tree": "e7ccd8015ca95a48b26250a0689164d233b0473e",
+ "procedure": "The +rogdv5.11 procedure (evidence/mpv-encoded-link-deadline-20261218.json): the 5.10+apt1 source package plus patches 0017-0026 as quilt patches with fuzz 0 and one changelog entry per patch, in a throwaway ubuntu:26.10 container on a native x86_64 fleet host under claim (6 GiB, 3 CPUs). dpkg-buildpackage -b with DEB_BUILD_PROFILES=\"derivative.ubuntu noudeb\". The container-only provider387 SDK input is the same reconstructed header.",
+ "sha256": {
+  "libmpv-dev_0.42.0-0ubuntu0+rogdv5.12_amd64.deb": "b646659eea545f34c3a0f8411fae5a8715a57589c1603a5f6e553d1a991abf06",
+  "libmpv2-dbgsym_0.42.0-0ubuntu0+rogdv5.12_amd64.ddeb": "bf81bb29b67da97c77e5e6feccde836487f93cb7609996f80ab751f1ff7ce5d1",
+  "libmpv2_0.42.0-0ubuntu0+rogdv5.12_amd64.deb": "d164e83ef5bf62440a7017b37c468cb0d4c10b4334d5863590aef6a0f4e2e382",
+  "mpv-dbgsym_0.42.0-0ubuntu0+rogdv5.12_amd64.ddeb": "107cfaf80649f7a8f4be21872b79dca1ee3238eae401ba729fa337c7856b0eb4",
+  "mpv_0.42.0-0ubuntu0+rogdv5.12_amd64.deb": "c2b2961479ff081a0a8553a9fb6a6146815c7a9902819590e1aadcffd4d4fa8c"
+ },
+ "compiler_warnings": 0,
+ "private_inputs_vs_5_11": "identical versions",
+ "depends_vs_5_11": "identical (mpv and libmpv2)",
+ "needed_libraries": 56,
+ "links": "libplacebo 7.387.0 (libplacebo.so.387rog1) and libdv-provider387.so.1",
+ "options_present": [
+  "--drm-lease-fd",
+  "--drm-vsif-metadata",
+  "--drm-hdr-metadata"
+ ],
+ "headless_checks": {
+  "where": "a fresh ubuntu:26.10 container with the built packages installed; no DRM device was present",
+  "vo_null": "a generated clip plays to its end, exit 0",
+  "drm_fd_not_kms": "vo=drm reports 'DRM lease fd 9 is not a KMS device.', exit 2; gpu-next also exits 2 (its message was not captured)",
+  "drm_fd_closed": "'Cannot use DRM lease fd 77: Bad file descriptor.', exit 2",
+  "vsif_malformed": "refused when options are parsed, exit 1",
+  "vsif_valid": "accepted with --drm-hdr-metadata=no and vo=null, exit 0"
+ },
+ "published": false,
+ "installed": false,
+ "not_covered": "No DRM device, lease, television, receiver or ROG was used. The source tree inside the package was not compared file by file with candidate_tree."
+}

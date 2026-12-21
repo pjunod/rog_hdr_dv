@@ -7,6 +7,8 @@
 # this stages them, their tests and debian/ as one native source tree in
 # NEW-OUTPUT-DIR, so the package build runs the same offline tests as the
 # repository. NEW-OUTPUT-DIR must not exist yet: nothing is overwritten.
+# In a container, PID 1 must reap orphans (docker run --init): one test waits
+# for an orphaned player to disappear.
 set -euo pipefail
 out=${1:?usage: build.sh NEW-OUTPUT-DIR}
 here=$(cd "$(dirname "$0")" && pwd)

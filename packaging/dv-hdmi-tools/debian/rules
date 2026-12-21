@@ -23,6 +23,8 @@ override_dh_auto_build:
 
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	# The sink tests skip themselves when this query fails; a package build must not.
+	pkg-config --static --exists --print-errors 'libdisplay-info >= 0.3.0'
 	python3 -B -m unittest discover -s tests -p 'test_dv_hdmi_*.py'
 endif
 
