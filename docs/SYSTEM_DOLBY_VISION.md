@@ -269,21 +269,27 @@ this non-realtime bench. A rerun on December 21 used a receiver that copies to
 a memory ring and writes from its main loop. The ring dropped nothing, yet
 whole graph cycles were still lost in both codecs. The losses hit three of
 eight captures without the patch and one of four from an older build, and none
-of eight with it. The receiver's disk writes were therefore not the cause, and
-neither is this patch. Missed cycles without realtime scheduling is the likely
+of eight with it. So the loss needs neither disk writes on the realtime
+thread nor this patch. Missed cycles without realtime scheduling is the likely
 cause, not proven.
+[Runs, controls and limits](../evidence/mpv-pause-burst-linux-20261219.json).
 
 [On a Hisense television](../evidence/mpv-pause-burst-hisense-20261221.json),
 test builds with and without the patch each played one seek clip and one stall
-clip per codec from the laptop, judged by its microphone. No clip showed a tone
-dropout of 100 ms or more after the start. After a stall the tone returned 0.19
-to 0.25 seconds after the input resumed, with either build, while the patched
-build sent 86 E-AC-3 or 136 TrueHD idle periods. High-frequency sound showed no
-click or added noise. The seek clips never needed an idle period, so they show
-only that nothing else changed. The microphone was overdriven: during the
-silence it would have missed a click quieter than about the tone itself. Each
-combination was played once.
-[Runs, controls and limits](../evidence/mpv-pause-burst-linux-20261219.json).
+clip per codec from the laptop, judged by its microphone. Apart from the first
+second and the deliberate pause or stall, no clip showed the tone drop by more
+than 10 dB for 100 ms or longer. After a stall, the tone returned 0.25 seconds
+after the input resumed with the patch and 0.19 without it for E-AC-3, and 0.20
+and 0.21 for TrueHD, inside the 0.2-second margin set beforehand. The patched
+build sent 86 E-AC-3 and 136 TrueHD idle periods in those stalls. The seek
+clips never needed one, so they show only that nothing else changed.
+
+No click stood out, and the stall silence was no more than 1.2 dB louder with
+the patch at 5-20 kHz. Steady noise there would have shown from about 20 dB
+below the tone. The microphone was overdriven, though: during the silence and at
+the tone's return it could not reliably detect even a planted click as loud as
+the tone. Each combination was played once, and the build without the patch
+happened to play first in every pair.
 
 [The capture scanner](../tools/scan_iec61937.py) checks a file-sink capture
 byte by byte. `--require-pause` fails any gap between two audio bursts that
@@ -298,8 +304,9 @@ python3 tools/scan_iec61937.py eac3 capture.raw --require-pause --strict-period
 
 The patch compiles warning-free on the pinned base plus the audio patches.
 A unit test feeds the scanner the exact 16-byte idle unit the patch repeats,
-between synthetic audio bursts for both formats, and it passes. A check on a
-physical receiver is still pending.
+between synthetic audio bursts for both formats, and it passes. A check on
+an AV receiver is still pending; the television check above is by microphone
+only.
 
 ### TrueHD MAT timestamps
 

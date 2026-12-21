@@ -1,0 +1,34 @@
+#!/usr/bin/make -f
+# build.sh stages this directory beside the repository's tools/ and tests/.
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+DPKG_EXPORT_BUILDFLAGS = 1
+include /usr/share/dpkg/buildflags.mk
+
+T = tools/dv_hdmi
+B = debian/build
+COMPILE = $(CC) $(CPPFLAGS) $(CFLAGS) -Wall -Wextra -Werror $(LDFLAGS)
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	mkdir -p $(B)
+	$(COMPILE) $$(pkg-config --cflags libdisplay-info) $(T)/dv_sink.c $(T)/dv_sink_json.c \
+	  -o $(B)/dv-sink-json $$(pkg-config --libs libdisplay-info) -lm
+	$(COMPILE) $$(pkg-config --cflags libdrm) $(T)/dv_hdmi_reset.c \
+	  -o $(B)/dv-hdmi-reset $$(pkg-config --libs libdrm)
+	install -m755 $(T)/dv_hdmi_lease.py $(B)/dv-hdmi-lease
+	install -m755 $(T)/dv_vsif.py $(B)/dv-vsif
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	# The sink tests skip themselves when this query fails; a package build must not.
+	pkg-config --static --exists --print-errors 'libdisplay-info >= 0.3.0'
+	python3 -B -m unittest discover -s tests -p 'test_dv_hdmi_*.py'
+endif
+
+override_dh_auto_install:
+
+# build.sh stages a fresh tree for every build.
+override_dh_auto_clean:

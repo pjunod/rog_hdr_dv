@@ -56,12 +56,12 @@
   "observation": "Every TrueHD failure in both builds, apart from the unpatched zero periods, was a period cut short by a multiple of 256 carrier samples, followed by a complete burst. They occurred at unrelated times, including steady playback. In three patched stall runs one cut ended the pause run 0.73 period early.",
   "source_controls": "The same fixture written by FFmpeg -f spdif and by mpv --ao=pcm contained 624 bursts at exact 15,360-frame spacing.",
   "accounting": "In four plain playbacks of the patched build with trace logging, mpv queued 2,396,160 samples in each. One recording received 3,072 fewer samples, exactly three 1,024-frame graph cycles, and had one period short by exactly 3,072 samples. The receiver saw no short cycle, so the samples were lost between mpv's queued buffers and the file.",
-  "attribution": "Narrowed by the 2026-12-21 rerun: neither the receiver's disk writes nor patch 0024 causes the loss. Missed graph cycles without realtime scheduling is likely, not proven."
+  "attribution": "Narrowed by the 2026-12-21 rerun: neither disk writes on the receiver's realtime thread nor patch 0024 is needed for the loss. Missed graph cycles without realtime scheduling is likely, not proven."
  },
  "receiver_note": "An ALSA file plugin over the null device was first tried as the sink. Null reports an unbounded rate range, so WirePlumber refused passthrough until audio.allowed-rates was set, and the unclocked device then recorded at twice real time with zero periods inserted. Those captures are excluded.",
  "not_covered": [
   "tools/check_dolby_seek.py needs gated pull frame counts, which a clocked receiver does not provide",
-  "receiver lock and audibility on a physical HDMI receiver or TV",
+  "receiver lock and audibility on a physical HDMI receiver or TV (partly covered later for a television: mpv-pause-burst-hisense-20261221.json)",
   "the full candidate series with video"
  ],
  "scanner_note": "After these runs the scanner was tightened following review: a capture with no audio burst fails, and a burst cut short by the next burst of either kind fails. The new rules only add failures, so the pass counts above are upper bounds for the current scanner. The raw captures were not kept, so the runs were not rescanned.",

@@ -13,15 +13,16 @@
   "clips": "12.5 s steady 500 Hz tone, E-AC-3 and TrueHD",
   "seek": "2 s pause at 3 s, exact seek to 4 s at 7 s, exact seek to 9 s at 6 s",
   "stall": "Input pipe held until 9 s after the start, so the queue runs dry near 6.3 s",
-  "order": "Shuffled builds within each clip, one trial per combination",
+  "order": "Randomised within each clip; by chance the control played first in all four pairs. One trial per combination.",
   "sender": "ALSA status every 15 ms and PipeWire error counters",
   "microphone": "The laptop's internal microphone, 48 kHz",
   "rule": "Fixed before playback: no more sender errors or tone dips of at least 100 ms than the control, tone back no more than 0.2 s later than the control, idle periods sent only by the patched build during a stall"
  },
  "results": {
-  "hdmi_sender_errors": 0,
-  "tone_dips_100ms_or_more": 0,
-  "tone_to_silence_contrast_db": "17.4 to 19.4",
+  "tone_to_silence_contrast_db": {
+   "range": "17.4 to 19.4",
+   "windows": "Median 10 ms 500 Hz level, 1-2 s after the open event, against 0.5 s after the pause to 1.2 s before the resumed event (seek) or 1.8 to 0.3 s before the refill (stall)"
+  },
   "stall": {
    "eac3": {
     "patched": {
@@ -45,10 +46,28 @@
    }
   },
   "seek_idle_periods": 0,
-  "clicks": "Loudest 2 ms bin at 5-20 kHz over the window median, patched/control: stall silence 3.0/3.3 dB (E-AC-3) and 4.5/4.2 dB (TrueHD); tone return 8.0/8.1 and 8.9/9.6 dB; after seeks 4.2-4.9/4.5-4.9 dB."
+  "clicks": "Loudest 2 ms bin at 5-20 kHz over the window median, patched/control: stall silence 3.0/3.3 dB (E-AC-3) and 4.5/4.2 dB (TrueHD); tone return 8.0/8.1 and 8.9/9.6 dB; after seeks 4.2-4.9/4.5-4.9 dB.",
+  "hdmi_sender_errors_outside_stall": 0,
+  "tone_drops_over_10db_for_100ms_or_more": 0,
+  "tone_drop_windows": "The first second and the deliberate pause or stall are excluded.",
+  "sender_note": "One E-AC-3 control seek trial logged one error on each of the two microphone capture nodes, none on the HDMI output.",
+  "steady_noise": {
+   "stall_silence_5_20khz_dbfs": {
+    "eac3": {
+     "patched": -17.8,
+     "control": -19.0
+    },
+    "truehd": {
+     "patched": -15.8,
+     "control": -15.6
+    }
+   },
+   "planted_noise_lifting_the_level_3_db": "-24 dB relative to the tone (E-AC-3), -20 dB (TrueHD)"
+  }
  },
  "limits": [
-  "The microphone clipped about 73% of samples during the tone and 10-35% in silence. Planted 1 ms clicks were reliably found after seeks from 4-7 dB below the tone, but in the stall silence and at the tone's return only at or above its level, if at all.",
+  "The microphone clipped about 82-83% (left) and 86-87% (right) of samples during the tone, and 10-35% in silence. Planted 1 ms clicks were reliably found after seeks from 4-7 dB below the tone. In the stall silence only one of four runs detected any tested level (+5 dB relative to the tone); at the tone's return two detected from +5 dB and two none up to +11 dB.",
+  "The control played first in every pair, so any drift in room noise is confounded with the build.",
   "One trial per combination.",
   "No seek needed an idle period, so the seek clips did not exercise the patch on the television.",
   "The first second of each clip is excluded because the television takes 100-300 ms to acquire the stream.",

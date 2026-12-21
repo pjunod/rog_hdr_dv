@@ -1,0 +1,29 @@
+Source: dv-hdmi-tools
+Section: video
+Priority: optional
+Maintainer: HDR Engineering <hdr-engineering@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13),
+               dh-sequence-python3,
+               libdisplay-info-dev (>= 0.3.0),
+               libdrm-dev,
+               pkgconf,
+               python3
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/pjunod/rog_hdr_dv
+
+Package: dv-hdmi-tools
+Architecture: amd64
+Depends: ${misc:Depends}, ${shlibs:Depends}, ${python3:Depends}, python3-gi, gir1.2-glib-2.0
+Description: Lease a television from GNOME for Dolby Vision over HDMI
+ Command-line tools that let a player drive an HDMI television directly and
+ put the desktop back afterwards:
+ .
+  * dv-hdmi-lease takes a connector out of the GNOME desktop, leases it to
+    one command, and restores the saved monitor configuration.
+  * dv-sink-json reads the Dolby Vision routes a sink's EDID offers.
+  * dv-vsif prints the public Dolby Vision vendor InfoFrame payloads.
+  * dv-hdmi-reset clears that InfoFrame on a leased connector.
+ .
+ Nothing runs until a command is started: the package has no service and
+ changes no display setting when it is installed.
