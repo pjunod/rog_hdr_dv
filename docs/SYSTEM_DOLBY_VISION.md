@@ -21,6 +21,34 @@ stock WebKit after the November 18 update; its current-source replacement and
 the GStreamer consumer refresh are [in recovery](UBUNTU_UPDATE_RECOVERY.md).
 This recovery does not change the installed mpv package.
 
+### Enhancement-layer composition reporting
+
+The private ABI 387 candidate reports enhancement-layer composition from the
+renderer after successful output. It preserves each composition result with
+its mixer cache entry and identifies the source frame that supplied the
+reported picture. mpv patch 0021 uses that result for
+`native-dovi-target-state` and the fresh and reused counters in
+`native-dovi-import-state`. A base-only render, a failed render, and a layer
+attached without being used do not attest composition. A privately mapped
+master whose RPU proves an exactly zero residual has a separate indicator.
+
+The mapping provider requires the current picture's Level 1 metadata to
+prepare its display grade. It deliberately declines a frame without Level 1
+and preserves the renderer's fallback. The CCM 001 renderer can reconstruct
+the picture before that decision, including when the provider declines it.
+
+The import state reports CCM 001 dispatch counts and completed GPU timer
+samples. Use differences in GPU nanoseconds and sample count over a sequence.
+A timer result can arrive after the render that submitted it, and the fused
+shader fallback remains covered by the ordinary renderer passes. For VA-API
+imports the state reports the DRM modifiers of each referenced DMA-BUF object
+for each decoded layer. An explicit linear modifier is zero.
+
+The source candidate requires the updated ABI 387 SDK header. Binaries built
+with that header preserve the earlier mapping-dependent behavior on older
+ABI 387 runtimes through the optional renderer symbol. The new counters are
+unavailable with those runtimes. NVIDIA and Intel device acceptance is pending.
+
 ### One system mpv for native launchers
 
 The system-player contract candidate is mpv `0.42.0-0ubuntu0+rogdv5.2`. It adds the read-only `native-dovi-api-1` token to the enabled-features line of `mpv --no-config --version`. A launcher can query the actual selected binary, including an explicit override, before advertising native Dolby formats. A failed or missing probe does not prevent launching that binary. `+rogdv5.2` was installed on November 11 and has since been replaced (below). [Source replay and focused IPC qualification](../evidence/mpv-system-player-contract.json).

@@ -18,6 +18,8 @@ repository owns the operating-system display work.
 > check. Nothing here is upstream yet, and no colour accuracy is claimed
 > without an optical measurement of the panel.
 
+[Dolby Vision enhancement-layer reporting](docs/SYSTEM_DOLBY_VISION.md#enhancement-layer-composition-reporting) describes the private renderer candidate, mpv diagnostics and pending GPU qualification.
+
 ## Current recovery (2026-11-20)
 
 The current-Ubuntu-source security recovery and eight-package colour/subtitle

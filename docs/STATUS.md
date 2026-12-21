@@ -1,5 +1,13 @@
 # Status — what is working and what remains
 
+**December 21, 2026 — Dolby Vision enhancement-layer reporting candidate.**
+The private ABI 387 renderer reports composition independently of display
+mapping. The paired mpv patch also reports VA-API DRM modifiers, CCM 001
+dispatch counts and completed GPU timing samples. The provider's deliberate
+fallback for frames without Level 1 stays in place. NVIDIA and Intel
+playback qualification remains open, and package pins describe the previous
+installed build. [Renderer contract and diagnostics](SYSTEM_DOLBY_VISION.md#enhancement-layer-composition-reporting).
+
 **December 20, 2026 — Dolby Vision over HDMI started.**
 The owner decided to pursue Dolby Vision from the ROG to a television, directly and through an AVR. The [staged plan](DV_HDMI.md) starts with player-led low latency. Its first stage, a sink model, reads a television's Dolby block through libdisplay-info and reports the routes it accepts and the target a player-led mapping aims for. It passes nine offline checks on synthetic EDIDs. The second stage is the display route. It lends the television output from GNOME to mpv through a DRM lease ([mpv patch 0025](../patches/mpv-fel-system-dv/0025-accept-an-inherited-DRM-lease.patch), `--drm-lease-fd`) and puts the desktop back on every exit path (`dv-hdmi-lease`). It passes 26 offline checks against a fake compositor. That includes HDR colour modes and other monitor settings across the lease, which an adversarial review found reset. [Patch 0026](../patches/mpv-fel-system-dv/0026-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch) sends a vendor InfoFrame through NVIDIA's connector property and can leave out the HDR10 metadata. `dv-vsif` writes the bytes of Dolby's InfoFrame that public sources show. The changed mpv files compile warning-free. Nothing has signalled Dolby Vision to a television yet. Nothing has run on the ROG, and no television has been read.
 
