@@ -1,7 +1,7 @@
 # Status — what is working and what remains
 
 **December 21, 2026 — TrueHD start timing checked in the built package.**
-In a container with null outputs and the ROG's FFmpeg, the unpublished mpv `+rogdv5.12` starts TrueHD passthrough together with decoded audio. The installed `+rogdv5.11` starts it 20 ms late, or 38 ms at 44.1 kHz ([receipt](../evidence/mpv-rogdv512-truehd-timing-20261221.json)). Timing at a receiver is still unmeasured.
+In a container with null outputs and the ROG's FFmpeg, the unpublished mpv `+rogdv5.12` starts TrueHD passthrough together with decoded audio. From the beginning of a file, the installed `+rogdv5.11` starts it 20 ms late, or 38 ms at 44.1 kHz ([receipt](../evidence/mpv-rogdv512-truehd-timing-20261221.json)). Timing at a receiver is still unmeasured.
 
 **December 21, 2026 — Pause bursts checked on a television.**
 Audio-only test builds with and without [patch 0024](SYSTEM_DOLBY_VISION.md#pause-bursts-in-dolby-carrier-gaps) played E-AC-3 and TrueHD to a Hisense television. The laptop microphone found no tone dropout of 100 ms or more with either build. After a stall the tone returned within 0.06 s of the build without the patch, and no click or loud steady noise was detected. The microphone was overdriven, so clicks during a stall are not ruled out, and each combination was played once ([evidence](../evidence/mpv-pause-burst-hisense-20261221.json)).
