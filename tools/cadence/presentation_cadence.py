@@ -1223,6 +1223,61 @@ def parse_uapi_modes(text):
     return modes
 
 
+def active_crtc(capture):
+    """The CRTC id (string) driving the panel in a capture, or None.
+
+    CRTC object ids are assigned at driver load and may differ between
+    kernels, so the id is read from the capture's own i915_display_info.
+    The panel is the only output on the traced card (the external connector
+    is on another GPU). None when no CRTC, or more than one, is active: the
+    caller must then treat the VRR state as unknown.
+    """
+    for key in ("before", "after"):
+        modes = parse_uapi_modes((capture.get(key) or {}).get("i915_display_info")) or {}
+        active = [crtc for crtc, mode in modes.items() if mode["active"] == "yes"]
+        if active:
+            return active[0] if len(active) == 1 else None
+    return None
+
+
+def longest_on(samples, crtc):
+    """Seconds spanned by the longest unbroken row of VRR_ENABLED=1 samples."""
+    longest, start = 0.0, None
+    for sample in samples:
+        if any(str(c) == crtc and value == 1 for c, value in sample[1:]):
+            start = sample[0] if start is None else start
+            longest = max(longest, sample[0] - start)
+        else:
+            start = None
+    return round(longest, 3)
+
+
+def vrr_validity(capture, min_on_s=None):
+    """Whether a fullscreen run ever showed VRR_ENABLED=1 on the panel's CRTC.
+
+    With MIN_ON_S (the matrix preflight) VRR must also be off in the first
+    sample, taken before the player starts, and then stay on for that long.
+    """
+    samples = capture.get("vrr_samples", [])
+    crtc = active_crtc(capture)
+    on = crtc is not None and any(str(c) == crtc and value == 1
+                                  for sample in samples for c, value in sample[1:])
+    doc = {"expect_vrr": True, "crtc": None if crtc is None else int(crtc),
+           "samples": len(samples), "valid": on}
+    if crtc is None:
+        doc["reason"] = "the panel's CRTC could not be identified from i915_display_info"
+    elif not on:
+        doc["reason"] = f"fullscreen run never showed VRR_ENABLED=1 on CRTC {crtc}"
+    elif min_on_s is not None:
+        doc["longest_on_s"] = longest_on(samples, crtc)
+        if any(str(c) == crtc and value == 1 for c, value in samples[0][1:]):
+            doc.update(valid=False, reason="VRR was already on before the player started")
+        elif doc["longest_on_s"] < min_on_s:
+            doc.update(valid=False, reason=f"VRR stayed on for {doc['longest_on_s']} s, "
+                                           f"less than {min_on_s} s")
+    return doc
+
+
 def file_identity(path):
     """sha256 and size of PATH; a missing or unreadable file is recorded as such."""
     path = Path(path)
@@ -1505,7 +1560,20 @@ def main(argv=None):
     lcmp.add_argument("before")
     lcmp.add_argument("after")
     lcmp.add_argument("--journal", help="text file; any non-empty line fails")
+    val = sub.add_parser("validity", help="did a fullscreen run engage VRR on the panel")
+    val.add_argument("capture", help="capture.json from the capture command")
+    val.add_argument("--min-on-seconds", type=float,
+                     help="also require VRR off at first, then on without a break for this long")
     args = parser.parse_args(argv)
+    if args.command == "validity":
+        try:
+            with open(args.capture) as handle:
+                document = json.load(handle)
+        except (OSError, ValueError):
+            document = {}
+        result = vrr_validity(document, args.min_on_seconds)
+        print(json.dumps(result))
+        return 0 if result["valid"] else 1
     if args.command == "lifecycle":
         if args.lifecycle_command == "snapshot":
             with open(args.output, "w") as handle:

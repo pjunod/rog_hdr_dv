@@ -126,6 +126,8 @@ class CellGates(unittest.TestCase):
         unchecked = run("x-win-24")
         unchecked["vrr"] = {"fraction_on": 0.0, "window_fraction_on": None}
         self.assertEqual(mg.gate_v(unchecked, "win", 36)["verdict"], "unchecked")
+        unchecked["vrr"]["unknown"] = True   # sampled, but the state could not be read
+        self.assertEqual(mg.gate_v(unchecked, "win", 36)["verdict"], "fail")
         whole_only = run("x-fs-24")
         whole_only["vrr"] = {"fraction_on": 1.0}      # whole-capture value is not gated
         self.assertEqual(mg.gate_v(whole_only, "fs", 81)["verdict"], "fail")
@@ -288,6 +290,66 @@ class Window1bRates(unittest.TestCase):
         result, _ = self.run_script({"H7_VOS": "wlshm gpu"})
         self.assertEqual(result.returncode, 2)
         self.assertIn("unknown H7_VOS entry: gpu", result.stdout)
+
+
+class Window1bPreflight(unittest.TestCase):
+    """One short run must engage VRR before the first measured cell starts."""
+
+    # Stands in for run-one.sh: records the label, writes a capture.
+    STUB = """#!/bin/sh
+mkdir -p "runs/$1"
+echo "$1" >> logs/labels.txt
+printf '%s' "$STUB_CAPTURE" > "runs/$1/capture.json"
+printf '{"player_rc": %s}' "$STUB_RC" > "runs/$1/run.json"
+printf '{"verdict": "%s"}' "$STUB_LIFE" > "runs/$1/lifecycle.json"
+"""
+
+    def run_script(self, on_s, rc=0, life="pass"):
+        info = ('[CRTC:201:pipe A]:\n\tuapi: enable=yes, active=yes, mode="2560x1600": 240\n')
+        capture = json.dumps({"before": {"i915_display_info": info},
+                              "vrr_samples": [[t / 2, [201, int(2 < t / 2 <= 2.5 + on_s)]]
+                                              for t in range(32)]})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("tools", "bin", "fixtures/hdr10-standard"):
+                (root / name).mkdir(parents=True)
+            for name in ("window-1b.sh", "presentation_cadence.py"):
+                shutil.copy(ROOT / "tools/cadence" / name, root / "tools" / name)
+            (root / "tools/stub.sh").write_text(self.STUB)
+            for command in ("sudo", "gdbus"):  # never touch the host from a test
+                (root / "bin" / command).write_text("#!/bin/sh\nexit 0\n")
+                (root / "bin" / command).chmod(0o755)
+            (root / "fixtures/hdr10-standard/cadence-hdr10-24-1920x1080-660s.mp4").touch()
+            (root / "fixtures/page-24.html").touch()
+            env = {"PATH": f"{root / 'bin'}:{os.environ.get('PATH', '')}", "HOME": tmp,
+                   "RATES": "24", "GAP": "0", "RUN_ONE": "tools/stub.sh",
+                   "STUB_CAPTURE": capture, "STUB_RC": str(rc), "STUB_LIFE": life}
+            result = subprocess.run(["sh", str(root / "tools/window-1b.sh")], cwd=tmp, env=env,
+                                    capture_output=True, text=True, timeout=60)
+            labels = (root / "logs/labels.txt").read_text().split()
+            cells = sorted(p.name for p in (root / "runs").iterdir())
+            kept = (root / "logs/window-1b-preflight/capture.json").exists()
+        return result, labels, cells, kept
+
+    def test_refuses_the_matrix(self):
+        cases = {"did not keep VRR on": [dict(on_s=-1), dict(on_s=0), dict(on_s=3)],
+                 "changed the display state": [dict(on_s=9, life="fail")],
+                 "player or its capture failed": [dict(on_s=9, rc=1)]}
+        for message, runs in cases.items():
+            for arguments in runs:
+                with self.subTest(arguments):
+                    result, labels, cells, kept = self.run_script(**arguments)
+                    self.assertEqual(result.returncode, 3, result.stderr)
+                    self.assertIn(message, result.stdout)
+                    self.assertEqual((labels, cells, kept), (["preflight-fs-24"], [], True))
+
+    def test_runs_the_matrix_when_vrr_engages(self):
+        result, labels, cells, kept = self.run_script(on_s=9)
+        self.assertIn("WINDOW-1B-DONE", result.stdout)
+        self.assertEqual(labels[0], "preflight-fs-24")
+        self.assertNotIn("preflight-fs-24", cells)   # not a matrix cell
+        self.assertEqual(len(cells), 11)             # h3, two h7, four players x two modes
+        self.assertTrue(kept)
 
 
 if __name__ == "__main__":

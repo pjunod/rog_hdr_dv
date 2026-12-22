@@ -25,7 +25,9 @@ before the player and ends after it; `vrr.window_fraction_on` covers only
 the samples between the first and last presentation of the analysed window
 (`vrr.window_source` says whose: the client's wp_presentation times when
 the compositor announced CLOCK_MONOTONIC, otherwise the trace's flips, both
-on the capture's monotonic clock). The `client` section
+on the capture's monotonic clock). `vrr.unknown` is true when the capture
+cannot show the state: the panel's CRTC was not identified, or samples were
+unreadable and none showed VRR on; gate V then fails. The `client` section
 (per-source-frame wp_presentation feedback) keeps the period-referenced and
 fixed-refresh fields in CLIENT_KEEP besides KEEP; gates read that section,
 not `flips`, which a compositor may split into several flips per frame.
@@ -70,19 +72,26 @@ def rate_of(label):
 CLOCK_MONOTONIC = 1
 
 
-def vrr_summary(capture, crtc="152", window=None, window_source=None):
-    """VRR_ENABLED on `crtc` over the capture and over `window` (first, last)."""
+def vrr_summary(capture, window=None, window_source=None):
+    """VRR_ENABLED on the panel's CRTC over the capture and over `window` (first, last)."""
     samples = capture.get("vrr_samples", [])
+    crtc = cadence.active_crtc(capture)
     states = [dict((str(c), v) for c, v in sample[1:]).get(crtc) for sample in samples]
     changes = [s for i, s in enumerate(states) if i == 0 or s != states[i - 1]]
-    out = {"sequence": changes, "fraction_on": round(states.count(1) / len(states), 3)
+    out = {"crtc": None if crtc is None else int(crtc), "sequence": changes, "fraction_on": round(states.count(1) / len(states), 3)
            if states else None, "window_fraction_on": None, "window_samples": 0,
            "window_source": None}
+    out["unknown"] = crtc is None
+    if crtc is None:  # unknown is not "off"
+        out["fraction_on"] = None
+        return out
     if window and None not in window:
         inside = [state for sample, state in zip(samples, states)
                   if window[0] <= sample[0] <= window[1]]
         out.update(window_samples=len(inside), window_source=window_source,
                    window_fraction_on=round(inside.count(1) / len(inside), 3) if inside else None)
+        if None in inside and 1 not in inside:  # an unreadable sample does not show "off"
+            out.update(unknown=True, window_fraction_on=None)
     return out
 
 
