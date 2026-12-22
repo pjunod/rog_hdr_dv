@@ -94,10 +94,17 @@ plurx() { # LABEL MODE RATE [EXTRA mpv options...]  (PLURX_SECS, when set, overr
 F24=$F/cadence-hdr10-24-1920x1080-660s.mp4
 run preflight-fs-24 10 mpv --no-config --fs --no-terminal --vo=dmabuf-wayland --hwdec=vaapi --length=10 "$F24"
 mv runs/preflight-fs-24 "$PREFLIGHT"
-if ! python3 tools/presentation_cadence.py validity "$PREFLIGHT/capture.json"; then
-  echo "refusing to start the matrix: the preflight did not engage VRR on the panel (see $PREFLIGHT)"
-  exit 3
-fi
+refuse() { echo "refusing to start the matrix: $1 (see $PREFLIGHT)"; exit 3; }
+PRE=$(python3 -c 'import json,sys
+d = sys.argv[1]
+print(json.load(open(d + "/run.json"))["player_rc"], json.load(open(d + "/lifecycle.json"))["verdict"])' "$PREFLIGHT" 2>/dev/null)
+case $PRE in
+  "0 pass") ;;
+  "0 "*) refuse "the preflight changed the display state or logged a page-flip error" ;;
+  *) refuse "the preflight player or its capture failed" ;;
+esac
+python3 tools/presentation_cadence.py validity "$PREFLIGHT/capture.json" --min-on-seconds 7 \
+  || refuse "the preflight did not keep VRR on"
 
 # H3: do the on-screen display or the pointer cause extra flips?
 plurx h3-osd-fs-24 fs 24 --osd-level=3 '--osd-msg3=cadence ${playback-time} ${estimated-vf-fps} ${avsync}'

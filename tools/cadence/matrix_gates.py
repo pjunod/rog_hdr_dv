@@ -20,7 +20,8 @@ their first presentation. --fs-window and --win-window here (defaults 81 and
 
 V (validity)
   fs: vrr.window_fraction_on >= 0.95 (absent: fail). win:
-  vrr.window_fraction_on == 0 (absent: unchecked). window_fraction_on counts
+  vrr.window_fraction_on == 0 (absent: unchecked; vrr.unknown true: fail).
+  window_fraction_on counts
   only the VRR samples inside the analysed window, not the whole capture,
   which starts before the player and ends after it.
   lifecycle verdict "pass" (absent: unchecked); validity.valid not false;
@@ -167,6 +168,8 @@ def gate_v(run, mode, intended_window=None):
     vrr = (run.get("vrr") or {}).get("window_fraction_on")
     if mode == "fs":
         vrr_v = "fail" if vrr is None or vrr < FS_VRR_MIN else "pass"
+    elif (run.get("vrr") or {}).get("unknown"):
+        vrr_v = "fail"  # sampled, but the capture cannot show that VRR was off
     else:
         vrr_v = "unchecked" if vrr is None else ("pass" if vrr == 0 else "fail")
     lifecycle = (run.get("lifecycle") or {}).get("verdict")

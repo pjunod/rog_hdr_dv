@@ -292,6 +292,16 @@ class AnalysedWindowVrr(unittest.TestCase):
         self.assertIsNone(vrr["crtc"])
         self.assertIsNone(vrr["fraction_on"])
         self.assertIsNone(vrr["window_fraction_on"])
+        self.assertTrue(vrr["unknown"])
+
+    def test_unreadable_samples_are_not_reported_as_off(self):
+        def summary(*samples):
+            return sr.vrr_summary({"before": display_info(), "vrr_samples": list(samples)},
+                                  window=(0.0, 3.0))
+        lost = summary([1.0, [152, 0]], [2.0])
+        self.assertEqual((lost["unknown"], lost["window_fraction_on"]), (True, None))
+        off = summary([1.0, [152, 0]], [2.0, [152, 0]])
+        self.assertEqual((off["unknown"], off["window_fraction_on"]), (False, 0.0))
 
     def test_flips_window_without_monotonic_presentation_clock(self):
         doc, _ = self.run_receipt("")

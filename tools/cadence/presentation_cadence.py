@@ -1240,8 +1240,24 @@ def active_crtc(capture):
     return None
 
 
-def vrr_validity(capture):
-    """Whether a fullscreen run ever showed VRR_ENABLED=1 on the panel's CRTC."""
+def longest_on(samples, crtc):
+    """Seconds spanned by the longest unbroken row of VRR_ENABLED=1 samples."""
+    longest, start = 0.0, None
+    for sample in samples:
+        if any(str(c) == crtc and value == 1 for c, value in sample[1:]):
+            start = sample[0] if start is None else start
+            longest = max(longest, sample[0] - start)
+        else:
+            start = None
+    return round(longest, 3)
+
+
+def vrr_validity(capture, min_on_s=None):
+    """Whether a fullscreen run ever showed VRR_ENABLED=1 on the panel's CRTC.
+
+    With MIN_ON_S (the matrix preflight) VRR must also be off in the first
+    sample, taken before the player starts, and then stay on for that long.
+    """
     samples = capture.get("vrr_samples", [])
     crtc = active_crtc(capture)
     on = crtc is not None and any(str(c) == crtc and value == 1
@@ -1252,6 +1268,13 @@ def vrr_validity(capture):
         doc["reason"] = "the panel's CRTC could not be identified from i915_display_info"
     elif not on:
         doc["reason"] = f"fullscreen run never showed VRR_ENABLED=1 on CRTC {crtc}"
+    elif min_on_s is not None:
+        doc["longest_on_s"] = longest_on(samples, crtc)
+        if any(str(c) == crtc and value == 1 for c, value in samples[0][1:]):
+            doc.update(valid=False, reason="VRR was already on before the player started")
+        elif doc["longest_on_s"] < min_on_s:
+            doc.update(valid=False, reason=f"VRR stayed on for {doc['longest_on_s']} s, "
+                                           f"less than {min_on_s} s")
     return doc
 
 
@@ -1539,6 +1562,8 @@ def main(argv=None):
     lcmp.add_argument("--journal", help="text file; any non-empty line fails")
     val = sub.add_parser("validity", help="did a fullscreen run engage VRR on the panel")
     val.add_argument("capture", help="capture.json from the capture command")
+    val.add_argument("--min-on-seconds", type=float,
+                     help="also require VRR off at first, then on without a break for this long")
     args = parser.parse_args(argv)
     if args.command == "validity":
         try:
@@ -1546,7 +1571,7 @@ def main(argv=None):
                 document = json.load(handle)
         except (OSError, ValueError):
             document = {}
-        result = vrr_validity(document)
+        result = vrr_validity(document, args.min_on_seconds)
         print(json.dumps(result))
         return 0 if result["valid"] else 1
     if args.command == "lifecycle":
