@@ -14,6 +14,15 @@ OEM components.
   `COPYING.LIB` and affected file headers.
 - The vendored Wayland colour-management protocol XML retains its upstream
   MIT notice; its source and digest are pinned beside the probe.
+- libplacebo patch 0004 in `patches/libplacebo-fel-system-dv` adds
+  `src/fel_compose.h`, imported from the owner's Plurx project, and
+  `src/fel_compose_rpu.h`. Both keep their
+  `SPDX-License-Identifier: Apache-2.0` notices. The copy of `fel_compose.h`
+  is modified and does not match the digest of the original named in its header. The owner approved publishing them under that licence on 2026-12-21. Apache-2.0
+  is compatible with LGPL version 3 but not with version 2.1, so a libplacebo
+  binary built with this patch relies on libplacebo's "or later" option. Such a
+  binary is under LGPL version 3 terms and cannot be combined with programs
+  licensed under GPL version 2 only.
 - Ubuntu packaging changes retain their source package's copyright/licensing
   declarations, including notices carried by the patch series.
 

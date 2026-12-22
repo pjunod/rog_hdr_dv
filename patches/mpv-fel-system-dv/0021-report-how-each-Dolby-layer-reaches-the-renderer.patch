@@ -3,48 +3,86 @@ From: Claude Agent <claude-agent@invalid>
 Date: Fri, 18 Dec 2026 18:11:36 -0500
 Subject: [PATCH] feat(mpv): report how each Dolby layer reaches the renderer
 
-Linux presentation qualification needs to know whether the base and
-enhancement layers are mapped from decoder surfaces or copied from system
-memory, and whether a presented enhancement-layer composition was made in
-that render or reused from the renderer's cache. native-dovi-target-state
-reports neither, and its generation has target semantics of its own.
-
-Add the read-only native-dovi-import-state for gpu-next. map_frame keeps
-with each frame how it set up each layer: the path (hwdec interop with its
-driver name, upload, failed setup, or none), the decoder format and hardware
-subformat, and for mapped layers the mapped format and size. The hwdec
-acquire callbacks mark a layer acquired once the interop maps it, so an
-attached but uncomposed enhancement layer is not reported as mapped. After
-each successful render the record becomes that of the frame covering the
-presented instant, or none if the render presented no frame; a video
-reconfiguration clears it. A process-wide generation changes with the
-record. Each render that presented a frame counts itself, and that frame's
-composition as fresh when dovi_map attested it in this render or reused when
-an earlier render did. The property notifies only on video reconfiguration;
-clients read it on demand and difference the monotonic counters within one
-generation. The per-frame cost is two small struct copies per map and a
-compare plus up to three increments per render. The record does not claim
-zero-copy past the mapping, and does not report DRM format modifiers.
+Retain the original per-layer import reporting. Attest composition from the renderer output and record its completed GPU timing and dispatches. Report the DRM modifiers of successfully imported VA-API objects.
 ---
- DOCS/man/input.rst      | 44 ++++++++++++++++++++
- player/command.c        | 50 +++++++++++++++++++++-
- video/out/vo.h          | 23 +++++++++++
- video/out/vo_gpu_next.c | 92 +++++++++++++++++++++++++++++++++++++++--
- 4 files changed, 204 insertions(+), 5 deletions(-)
+ DOCS/man/input.rst            | 100 ++++++++++++++------
+ player/command.c              |  77 +++++++++++++++-
+ video/hwdec.h                 |   6 ++
+ video/out/gpu/hwdec.c         |   1 +
+ video/out/gpu/hwdec.h         |   3 +
+ video/out/hwdec/hwdec_vaapi.c |  14 ++-
+ video/out/vo.h                |  28 ++++++
+ video/out/vo_gpu_next.c       | 168 ++++++++++++++++++++++++++++++----
+ 8 files changed, 348 insertions(+), 49 deletions(-)
 
 diff --git a/DOCS/man/input.rst b/DOCS/man/input.rst
-index a3328e4..65d8801 100644
+index a3328e4..5cde1d9 100644
 --- a/DOCS/man/input.rst
 +++ b/DOCS/man/input.rst
-@@ -3941,6 +3941,50 @@ Property list
+@@ -3905,33 +3905,26 @@ Property list
+     physical-target eligibility or its display revision changes. Notifications
+     follow those transitions, including paused redraws.
+ 
+-    ``enhancement-layer-composed`` is a level, not an event. It is true while
+-    the frame covering the presented instant (the latest frame at or before it)
+-    was, when the renderer last read it for presentation, privately mapped on
+-    the physical path with a decoded Dolby Vision enhancement layer composed
+-    into its master. It is false for a frame mapped without one or not
+-    privately mapped, after a failed or blank render, after a frame-queue reset
+-    (a seek, a new file or a queue refill) until a composed frame is presented,
+-    and on every generation change; it implies ``active``. A redraw that reuses
+-    the renderer's cached frame keeps that frame's value, including while
+-    paused after interpolation. When the renderer reads a frame without mapping
+-    it, every frame of that render not yet attested is treated as not composed,
+-    which can under-report next to such a frame. Each change sends a
+-    notification. A frame whose RPU enables an exactly zero residual (zero
+-    dead-zone slope and threshold, as in a minimal enhancement layer) counts as
+-    composed, since the base-layer reshape then is the complete reconstruction.
+-
+-    ``enhancement-layer-nlq-active`` is a level with the same frame, timing,
+-    clearing and notification rules. It is true while
+-    ``enhancement-layer-composed`` is true, the frame has an enhancement layer
+-    attached, and libplacebo's mapping of the frame's Dolby Vision metadata
+-    marked its non-linear quantization (NLQ) active: the conditions under which
+-    the renderer samples the layer's residual (a full enhancement layer). It is
+-    false for a composed frame whose NLQ libplacebo treats as the identity
+-    (zero offset, slope and threshold, and a unit maximum: a minimal
+-    enhancement layer), for one composed without an attached layer, and whenever
+-    ``enhancement-layer-composed`` is false. It reports one frame at a time; a
+-    title can mix both kinds.
++    With the renderer composition report, ``enhancement-layer-composed``
++    describes the current picture's successful enhancement-layer composition
++    independently of display mapping. It is also true for a picture whose RPU
++    proves an exactly zero residual, as in a minimal enhancement layer;
++    ``enhancement-layer-zero-residual`` is then true. A render that bypasses the
++    Dolby mapper entirely, for example for an ICC profile or a source shader,
++    does not classify such a picture and reads false. For a mix, the level follows the
++    frame covering the presented instant or, if its contribution was negligible,
++    the frame that contributed most. A single-frame render reports its selected
++    source. The renderer retains the level for a cached
++    picture and clears it for a blank or failed render. Queue resets and target
++    generation changes clear the level until the next render. Changes notify
++    observers. ``enhancement-layer-nlq-active`` follows the same frame and is
++    true when the composition used active non-linear quantization.
++    ``enhancement-layer-zero-residual`` identifies a reconstruction whose RPU
++    proves an exactly zero enhancement residual.
++
++    With an older renderer, the original mapping-dependent composition and
++    NLQ levels remain available. That composition level includes privately
++    mapped reconstructions with exactly zero residual.
+ 
+     Active eligibility alone does not prove that a picture was Dolby mapped.
+     A client reporting successful mapping must also match the generation in
+@@ -3941,6 +3934,59 @@ Property list
      mapping, even when the generation is unchanged. ``video-target-params`` continues to describe the encoded
      video signal and can differ from the physical display target.
  
 +``native-dovi-import-state``
 +    Read-only record of how the ``gpu-next`` renderer received the base and
 +    enhancement layers of the frame covering the presented instant (the latest
-+    frame at or before it), as of the last successful render, with render
-+    counters. Other outputs report this property unavailable.
++    frame at or before it or, if the renderer skipped that one as negligible,
++    the frame that contributed most), as of the last successful render, with
++    render counters. Other outputs report this property unavailable.
 +
 +    ``base-path`` and ``enhancement-path`` are ``hwdec`` (the decoder surface
 +    was mapped through the interop named by ``base-hwdec`` or
@@ -57,11 +95,15 @@ index a3328e4..65d8801 100644
 +    the planes the renderer samples and ``...-width`` and ``...-height`` its
 +    size. Fields that do not apply are unavailable. The path says how the
 +    layer was set up for the renderer. For ``hwdec``, ``...-acquired`` is
-+    true once the renderer mapped that frame's surface through the interop;
-+    the renderer acquires an enhancement layer only when it composes it, so
-+    an attached but unused layer reads ``hwdec`` with ``acquired`` false.
-+    ``hwdec`` does not prove that no later pass copies the picture, and it
-+    does not report DRM format modifiers. After a video reconfiguration, and
++    true once the renderer mapped that frame's surface through the interop.
++    An attached layer can read ``hwdec`` with ``acquired`` false.
++    Acquisition can precede composition and does not prove it succeeded.
++    For successful VA-API imports, ``...-drm-modifiers`` lists the modifiers
++    of the imported DMA-BUF objects in export-descriptor order, once per
++    referenced object. Each is a hexadecimal string preserving all 64 bits.
++    ``0x0000000000000000`` is linear. The field is unavailable when no modifier
++    list was captured. The hardware path can still include subsequent copies.
++    After a video reconfiguration, and
 +    after a successful render that presented no frame, both layers read
 +    ``none``; the first renders after a reconfiguration can still present
 +    frames of the previous video, which then repopulate the record.
@@ -70,31 +112,51 @@ index a3328e4..65d8801 100644
 +    layer record changes. The property notifies only on video
 +    reconfiguration; read it on demand and compare ``generation``.
 +
-+    ``renders`` counts successful renders that presented a frame, including
-+    redraws of the same frame (OSD changes, pause, resize). Of those,
-+    ``composed-fresh`` counts renders whose presented frame was privately
-+    mapped on the physical path with its enhancement layer composed in that
-+    render, and ``composed-reused`` those that presented such a composition
-+    from an earlier render through the renderer's cache. These follow
-+    ``native-dovi-target-state``'s ``enhancement-layer-composed``: composition
-+    on any other path is not counted, and ``renders`` minus both counters is
-+    not a count of frames without a composed enhancement layer. A reused
-+    composition can come from a render that failed for another frame. The
-+    counters only increase for the life of the video output; they restart when
-+    the output is re-created, so compare differences within one
-+    ``generation`` sequence of the same output.
++    ``renders`` counts successful renders of a frame, including redraws.
++    ``composed-fresh`` counts renders that composed the reported picture's
++    enhancement layer in that call. ``composed-reused`` counts those that
++    reused an earlier composition from the renderer's cache. Neither counts a
++    picture that needed no composition because its residual is zero. With an older
++    renderer, both counters follow the original private mapping attestation.
++
++    ``composition-last-dispatches`` is the number of CCM 001 dispatches
++    submitted in the latest render. ``composition-dispatches`` is the running
++    total, including screenshots and work submitted before a failed render or
++    fallback.
++    ``composition-gpu-ns`` is the total time for the completed GPU samples
++    counted by ``composition-gpu-samples``. Timer results arrive asynchronously
++    and may be unavailable. A sample belongs to a completed dispatch and can
++    arrive in a later render. Fused shader composition is timed as part of
++    the ordinary render passes. These counters restart with the video output.
++
 +
  ``vo-passes``
      Contains introspection about the VO's active render passes and their
      execution times. Not implemented by all VOs.
 diff --git a/player/command.c b/player/command.c
-index 22c8c51..9bba05d 100644
+index 22c8c51..da5f16d 100644
 --- a/player/command.c
 +++ b/player/command.c
-@@ -3057,6 +3057,52 @@ static int mp_property_native_dovi_target_state(void *ctx, struct m_property *pr
+@@ -3052,11 +3052,84 @@ static int mp_property_native_dovi_target_state(void *ctx, struct m_property *pr
+         {"generation", SUB_PROP_INT64(state.generation)},
+         {"enhancement-layer-composed", SUB_PROP_BOOL(state.enhancement_layer_composed)},
+         {"enhancement-layer-nlq-active", SUB_PROP_BOOL(state.enhancement_layer_nlq_active)},
++        {"enhancement-layer-zero-residual", SUB_PROP_BOOL(state.enhancement_layer_zero_residual)},
+         {0}
+     };
      return m_property_read_sub(props, action, arg);
  }
  
++static void format_drm_modifiers(const struct mp_hwdec_drm_modifiers *modifiers,
++                                 char text[MP_MAX_PLANES][19], char **strings)
++{
++    for (int i = 0; i < modifiers->count; i++) {
++        snprintf(text[i], sizeof(text[i]), "0x%016" PRIx64, modifiers->values[i]);
++        strings[i] = text[i];
++    }
++    strings[modifiers->count] = NULL;
++}
++
 +static int mp_property_native_dovi_import_state(void *ctx, struct m_property *prop,
 +                                                 int action, void *arg)
 +{
@@ -106,6 +168,10 @@ index 22c8c51..9bba05d 100644
 +
 +    const struct voctrl_native_dovi_layer_import *b = &s.base, *e = &s.enhancement;
 +    char bsrc[16], bsub[16], bmap[16], esrc[16], esub[16], emap[16];
++    char bmod_text[MP_MAX_PLANES][19], emod_text[MP_MAX_PLANES][19];
++    char *bmods[MP_MAX_PLANES + 1], *emods[MP_MAX_PLANES + 1];
++    format_drm_modifiers(&b->drm_modifiers, bmod_text, bmods);
++    format_drm_modifiers(&e->drm_modifiers, emod_text, emods);
 +#define IMGFMT_NAME(buf, fmt) mp_imgfmt_to_name_buf(buf, sizeof(buf), fmt)
 +    // Absent fields are unavailable, never zero or empty.
 +    struct m_sub_property props[] = {
@@ -113,6 +179,14 @@ index 22c8c51..9bba05d 100644
 +        {"renders", SUB_PROP_INT64(s.renders)},
 +        {"composed-fresh", SUB_PROP_INT64(s.composed_fresh)},
 +        {"composed-reused", SUB_PROP_INT64(s.composed_reused)},
++        {"composition-last-dispatches", SUB_PROP_INT64(s.composition_last_dispatches),
++         .unavailable = !s.composition_report},
++        {"composition-dispatches", SUB_PROP_INT64(s.composition_dispatches),
++         .unavailable = !s.composition_report},
++        {"composition-gpu-ns", SUB_PROP_INT64(s.composition_gpu_ns),
++         .unavailable = !s.composition_gpu_samples},
++        {"composition-gpu-samples", SUB_PROP_INT64(s.composition_gpu_samples),
++         .unavailable = !s.composition_report},
 +        {"base-path", SUB_PROP_STR(b->path ? b->path : "none")},
 +        {"base-hwdec", SUB_PROP_STR(b->hwdec ? b->hwdec : ""), .unavailable = !b->hwdec},
 +        {"base-source-format", SUB_PROP_STR(IMGFMT_NAME(bsrc, b->source_format)),
@@ -135,6 +209,10 @@ index 22c8c51..9bba05d 100644
 +        {"enhancement-height", SUB_PROP_INT(e->h), .unavailable = !e->mapped},
 +        {"base-acquired", SUB_PROP_BOOL(b->acquired), .unavailable = !b->hwdec},
 +        {"enhancement-acquired", SUB_PROP_BOOL(e->acquired), .unavailable = !e->hwdec},
++        {"base-drm-modifiers", SUB_PROP_STRING_LIST(bmods),
++         .unavailable = !b->drm_modifiers.count},
++        {"enhancement-drm-modifiers", SUB_PROP_STRING_LIST(emods),
++         .unavailable = !e->drm_modifiers.count},
 +        {0}
 +    };
 +#undef IMGFMT_NAME
@@ -144,7 +222,7 @@ index 22c8c51..9bba05d 100644
  static void get_frame_perf(struct mpv_node *node, struct mp_frame_perf *perf)
  {
      for (int i = 0; i < perf->count; i++) {
-@@ -4809,6 +4855,7 @@ static const struct m_property mp_properties_base[] = {
+@@ -4809,6 +4882,7 @@ static const struct m_property mp_properties_base[] = {
      // Video
      {"video-target-params", mp_property_tgt_imgparams},
      {"native-dovi-target-state", mp_property_native_dovi_target_state},
@@ -152,7 +230,7 @@ index 22c8c51..9bba05d 100644
      {"video-out-params", mp_property_vo_imgparams},
      {"video-dec-params", mp_property_dec_imgparams},
      {"video-params", mp_property_vd_imgparams},
-@@ -4970,7 +5017,8 @@ static const char *const *const mp_event_property_change[] = {
+@@ -4970,7 +5044,8 @@ static const char *const *const mp_event_property_change[] = {
        "video-format", "video-codec", "video-bitrate", "dwidth", "dheight",
        "width", "height", "container-fps", "aspect", "aspect-name", "vo-configured", "current-vo",
        "video-dec-params", "osd-dimensions", "hwdec", "hwdec-current", "hwdec-interop",
@@ -162,11 +240,101 @@ index 22c8c51..9bba05d 100644
      E(MPV_EVENT_AUDIO_RECONFIG, "audio-format", "audio-codec", "audio-bitrate",
        "samplerate", "channels", "audio", "volume", "volume-gain", "mute",
        "current-ao", "audio-codec-name", "audio-params", "track-list", "current-tracks",
+diff --git a/video/hwdec.h b/video/hwdec.h
+index 6b62eb8..672da5f 100644
+--- a/video/hwdec.h
++++ b/video/hwdec.h
+@@ -15,6 +15,12 @@ struct mp_conversion_filter {
+     char **args;
+ };
+ 
++// Format modifiers of DMA-BUF objects used by a successful surface import.
++struct mp_hwdec_drm_modifiers {
++    int count;
++    uint64_t values[MP_MAX_PLANES];
++};
++
+ struct mp_hwdec_ctx {
+     const char *driver_name; // NULL if unknown/not loaded
+ 
+diff --git a/video/out/gpu/hwdec.c b/video/out/gpu/hwdec.c
+index 7212078..abbfa83 100644
+--- a/video/out/gpu/hwdec.c
++++ b/video/out/gpu/hwdec.c
+@@ -163,6 +163,7 @@ void ra_hwdec_mapper_unmap(struct ra_hwdec_mapper *mapper)
+ 
+     // Clean up after the image if the mapper didn't already
+     mp_image_unrefp(&mapper->src);
++    mapper->drm_modifiers = (struct mp_hwdec_drm_modifiers){0};
+ }
+ 
+ int ra_hwdec_mapper_map(struct ra_hwdec_mapper *mapper, struct mp_image *img)
+diff --git a/video/out/gpu/hwdec.h b/video/out/gpu/hwdec.h
+index ea29b0d..57ba474 100644
+--- a/video/out/gpu/hwdec.h
++++ b/video/out/gpu/hwdec.h
+@@ -71,6 +71,9 @@ struct ra_hwdec_mapper {
+     // The common code won't mess with these, so you can e.g. set them in the
+     // .init() callback.
+     struct ra_tex *tex[4];
++
++    // Optional descriptor metadata for the mapped surface.
++    struct mp_hwdec_drm_modifiers drm_modifiers;
+ };
+ 
+ // This can be used to map frames of a specific hw format as GL textures.
+diff --git a/video/out/hwdec/hwdec_vaapi.c b/video/out/hwdec/hwdec_vaapi.c
+index 45ecd53..571e146 100644
+--- a/video/out/hwdec/hwdec_vaapi.c
++++ b/video/out/hwdec/hwdec_vaapi.c
+@@ -326,6 +326,7 @@ static int mapper_map(struct ra_hwdec_mapper *mapper)
+     // We use AVDRMFrameDescriptor to store the dmabuf so we need to copy the
+     // values over.
+     int num_returned_planes = 0;
++    unsigned int referenced_objects = 0;
+     p->desc.nb_layers = desc.num_layers;
+     p->desc.nb_objects = desc.num_objects;
+     for (int i = 0; i < desc.num_layers; i++) {
+@@ -333,7 +334,10 @@ static int mapper_map(struct ra_hwdec_mapper *mapper)
+         p->desc.layers[i].nb_planes = desc.layers[i].num_planes;
+         for (int j = 0; j < desc.layers[i].num_planes; j++)
+         {
+-            p->desc.layers[i].planes[j].object_index = desc.layers[i].object_index[j];
++            uint32_t object = desc.layers[i].object_index[j];
++            p->desc.layers[i].planes[j].object_index = object;
++            if (object < MP_ARRAY_SIZE(desc.objects))
++                referenced_objects |= 1u << object;
+             p->desc.layers[i].planes[j].offset = desc.layers[i].offset[j];
+             p->desc.layers[i].planes[j].pitch = desc.layers[i].pitch[j];
+         }
+@@ -362,6 +366,14 @@ static int mapper_map(struct ra_hwdec_mapper *mapper)
+                                              p_owner->probing_formats))
+         goto err;
+ 
++    // Report each imported object once, in export-descriptor order. Multiple
++    // planes can refer to the same object and unused objects can be exported.
++    struct mp_hwdec_drm_modifiers *modifiers = &mapper->drm_modifiers;
++    for (int i = 0; i < desc.num_objects; i++) {
++        if (referenced_objects & (1u << i))
++            modifiers->values[modifiers->count++] = desc.objects[i].drm_format_modifier;
++    }
++
+     if (desc.fourcc == VA_FOURCC_YV12)
+         MPSWAP(struct ra_tex*, mapper->tex[1], mapper->tex[2]);
+ 
 diff --git a/video/out/vo.h b/video/out/vo.h
-index 073de29..39e2305 100644
+index 073de29..1839823 100644
 --- a/video/out/vo.h
 +++ b/video/out/vo.h
-@@ -85,6 +85,7 @@ enum mp_voctrl {
+@@ -26,6 +26,7 @@
+ #include <inttypes.h>
+ #include <stdbool.h>
+ 
++#include "video/hwdec.h"
+ #include "video/img_format.h"
+ #include "common/common.h"
+ #include "options/options.h"
+@@ -85,6 +86,7 @@ enum mp_voctrl {
  
      VOCTRL_PERFORMANCE_DATA,            // struct voctrl_performance_data*
      VOCTRL_NATIVE_DOVI_TARGET_STATE,    // struct voctrl_native_dovi_target_state*
@@ -174,10 +342,13 @@ index 073de29..39e2305 100644
  
      VOCTRL_SET_CURSOR_VISIBILITY,       // bool*
  
-@@ -165,6 +166,28 @@ struct voctrl_native_dovi_target_state {
+@@ -163,6 +165,32 @@ struct voctrl_native_dovi_target_state {
+     uint64_t generation;
+     bool enhancement_layer_composed;
      bool enhancement_layer_nlq_active;
- };
- 
++    bool enhancement_layer_zero_residual;
++};
++
 +// How the renderer received one layer of a frame it rendered.
 +struct voctrl_native_dovi_layer_import {
 +    const char *path;     // "hwdec", "upload", "failed" (setup failed), or NULL (no layer)
@@ -188,6 +359,7 @@ index 073de29..39e2305 100644
 +    int source_subformat; // underlying format of a hardware surface, or 0
 +    int mapped_format;    // format of the planes the renderer samples (IMGFMT_*)
 +    int w, h;
++    struct mp_hwdec_drm_modifiers drm_modifiers;
 +};
 +
 +// VOCTRL_NATIVE_DOVI_IMPORT_STATE
@@ -195,16 +367,16 @@ index 073de29..39e2305 100644
 +    uint64_t generation; // process-wide; changes whenever either layer record changes
 +    struct voctrl_native_dovi_layer_import base, enhancement;
 +    // Monotonic for the life of the VO: successful renders of a frame, and those
-+    // whose presented frame had its enhancement layer composed on the private
-+    // physical path in that render or reused from an earlier render.
++    // whose presented frame had its layer composed now or reused from cache.
 +    uint64_t renders, composed_fresh, composed_reused;
-+};
-+
- // VOCTRL_PERFORMANCE_DATA
- #define VO_PERF_SAMPLE_COUNT 256
++    bool composition_report;
++    uint64_t composition_last_dispatches, composition_dispatches;
++    uint64_t composition_gpu_ns, composition_gpu_samples;
+ };
  
+ // VOCTRL_PERFORMANCE_DATA
 diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
-index 4f907e3..b23ea7b 100644
+index 4f907e3..32f8f4b 100644
 --- a/video/out/vo_gpu_next.c
 +++ b/video/out/vo_gpu_next.c
 @@ -18,6 +18,7 @@
@@ -215,7 +387,27 @@ index 4f907e3..b23ea7b 100644
  #include <time.h>
  
  #include <libplacebo/colorspace.h>
-@@ -166,6 +167,8 @@ struct priv {
+@@ -33,6 +34,7 @@
+ #endif
+ #pragma weak dv_provider387_map_v2
+ #pragma weak dv_provider387_last_target_strategy
++#pragma weak pl_rog387_renderer_dovi_composition_v1
+ #include <libplacebo/shaders/lut.h>
+ #include <libplacebo/shaders/icc.h>
+ #include <libplacebo/utils/libav.h>
+@@ -156,16 +158,16 @@ struct priv {
+     float dovi_transport_gain, dovi_reference, dovi_encoding_min, dovi_encoding_max;
+     uint64_t dovi_physical_generation, dovi_render_generation, dovi_map_calls;
+     bool dovi_physical_active, dovi_display_signal_valid, dovi_physical_logged;
+-    // Whether the presented picture's reference frame was privately mapped on
+-    // the physical path with its enhancement layer composed
+-    // (native-dovi-target-state's enhancement-layer-composed).
++    // Whether the renderer composed the presented picture's enhancement layer.
+     bool dovi_el_composed;
+     // Whether that frame's composition used libplacebo's active NLQ mapping
+     // (native-dovi-target-state's enhancement-layer-nlq-active).
+-    bool dovi_el_nlq_active;
++    bool dovi_el_nlq_active, dovi_zero_residual;
      // The frames of the render in progress, so dovi_map can find its frame,
      // and that render's serial.
      const struct pl_frame_mix *dovi_mix;
@@ -224,7 +416,7 @@ index 4f907e3..b23ea7b 100644
      uint64_t dovi_render_serial;
      pl_renderer rr;
      pl_queue queue;
-@@ -631,6 +634,8 @@ struct frame_priv {
+@@ -631,6 +633,8 @@ struct frame_priv {
      // (non-identity) NLQ, so the composed residual came from the layer.
      bool dovi_el_nlq_active;
      uint64_t dovi_el_serial; // the render that last recorded it
@@ -233,7 +425,7 @@ index 4f907e3..b23ea7b 100644
      // Optional Dolby Vision FEL.
      struct ra_hwdec *el_hwdec;
      pl_tex el_tex[4];
-@@ -912,8 +917,10 @@ static bool hwdec_acquire(pl_gpu gpu, struct pl_frame *frame)
+@@ -912,8 +916,13 @@ static bool hwdec_acquire(pl_gpu gpu, struct pl_frame *frame)
      struct mp_image *mpi = frame->user_data;
      struct frame_priv *fp = mpi->priv;
      struct priv *p = fp->vo->priv;
@@ -241,12 +433,15 @@ index 4f907e3..b23ea7b 100644
 -           slot_acquire(p, &p->hwdec, mpi, mpi, frame);
 +    bool ok = slot_reconfig(p, &p->hwdec, fp->hwdec, &mpi->params) &&
 +              slot_acquire(p, &p->hwdec, mpi, mpi, frame);
-+    fp->import_base.acquired |= ok;
++    if (ok) {
++        fp->import_base.acquired = true;
++        fp->import_base.drm_modifiers = p->hwdec.mapper->drm_modifiers;
++    }
 +    return ok;
  }
  
  static void hwdec_release(pl_gpu gpu, struct pl_frame *frame)
-@@ -931,8 +938,11 @@ static bool hwdec_acquire_el(pl_gpu gpu, struct pl_frame *frame)
+@@ -931,8 +940,13 @@ static bool hwdec_acquire_el(pl_gpu gpu, struct pl_frame *frame)
      struct frame_priv *fp = bl_mpi->priv;
      struct priv *p = fp->vo->priv;
      // The EL image belongs to the BL queue entry, which therefore owns the slot.
@@ -254,13 +449,15 @@ index 4f907e3..b23ea7b 100644
 -           slot_acquire(p, &p->el_hwdec, bl_mpi, el_mpi, frame);
 +    bool ok = slot_reconfig(p, &p->el_hwdec, fp->el_hwdec, &el_mpi->params) &&
 +              slot_acquire(p, &p->el_hwdec, bl_mpi, el_mpi, frame);
-+    // The renderer acquires the layer only when it composes it (active NLQ).
-+    fp->import_el.acquired |= ok;
++    if (ok) {
++        fp->import_el.acquired = true;
++        fp->import_el.drm_modifiers = p->el_hwdec.mapper->drm_modifiers;
++    }
 +    return ok;
  }
  
  static void hwdec_release_el(pl_gpu gpu, struct pl_frame *frame)
-@@ -1037,6 +1047,47 @@ static bool upload_planes_sw(struct vo *vo, pl_gpu gpu, struct mp_image *mpi,
+@@ -1037,6 +1051,50 @@ static bool upload_planes_sw(struct vo *vo, pl_gpu gpu, struct mp_image *mpi,
      return true;
  }
  
@@ -274,7 +471,10 @@ index 4f907e3..b23ea7b 100644
 +           a->acquired == b->acquired &&
 +           a->source_format == b->source_format &&
 +           a->source_subformat == b->source_subformat &&
-+           a->mapped_format == b->mapped_format && a->w == b->w && a->h == b->h;
++           a->mapped_format == b->mapped_format && a->w == b->w && a->h == b->h &&
++           a->drm_modifiers.count == b->drm_modifiers.count &&
++           memcmp(a->drm_modifiers.values, b->drm_modifiers.values,
++                  a->drm_modifiers.count * sizeof(a->drm_modifiers.values[0])) == 0;
 +}
 +
 +static void set_import_record(struct priv *p,
@@ -308,7 +508,7 @@ index 4f907e3..b23ea7b 100644
  static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src,
                        struct pl_frame *frame)
  {
-@@ -1123,6 +1174,8 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
+@@ -1123,6 +1181,8 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
          }
          p->sw_upload_perf = timer_pool_measure(p->sw_upload_timer);
      }
@@ -317,7 +517,7 @@ index 4f907e3..b23ea7b 100644
  
      // Update chroma location, must be done after initializing planes
      pl_frame_set_chroma_location(frame, par.chroma_location);
-@@ -1161,7 +1214,13 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
+@@ -1161,7 +1221,13 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
          if (el_ok) {
              pl_frame_set_chroma_location(&fp->el_frame, el_par.chroma_location);
              frame->enhancement_layer = &fp->el_frame;
@@ -331,22 +531,116 @@ index 4f907e3..b23ea7b 100644
              MP_WARN(vo, "Failed setting up enhancement layer; "
                      "rendering base layer only.\n");
          }
-@@ -2094,6 +2153,23 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+@@ -1277,7 +1343,7 @@ static void update_dovi_physical_target(struct priv *p, struct vo *vo,
+         dv_provider387_reset(p->dovi_provider);
+         p->dovi_render_generation++;
+         p->dovi_display_signal_valid = p->dovi_physical_logged = false;
+-        p->dovi_el_composed = p->dovi_el_nlq_active = false;
++        p->dovi_el_composed = p->dovi_el_nlq_active = p->dovi_zero_residual = false;
+     }
+     p->dovi_physical_active = active;
+     p->dovi_physical_generation = generation;
+@@ -1288,13 +1354,15 @@ static void update_dovi_physical_target(struct priv *p, struct vo *vo,
+ // Publish the levels of native-dovi-target-state's enhancement-layer-composed
+ // and enhancement-layer-nlq-active. The second implies the first.
+ static void set_dovi_el_composed(struct priv *p, struct vo *vo, bool composed,
+-                                 bool nlq_active)
++                                 bool nlq_active, bool zero_residual)
+ {
+     nlq_active = composed && nlq_active;
+-    if (composed == p->dovi_el_composed && nlq_active == p->dovi_el_nlq_active)
++    if (composed == p->dovi_el_composed && nlq_active == p->dovi_el_nlq_active &&
++        zero_residual == p->dovi_zero_residual)
+         return;
+     p->dovi_el_composed = composed;
+     p->dovi_el_nlq_active = nlq_active;
++    p->dovi_zero_residual = zero_residual;
+     vo_event(vo, VO_EVENT_WIN_STATE);
+ }
+ 
+@@ -1710,7 +1778,7 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+             // next successful private map logs its record again.
+             p->dovi_physical_logged = false;
+             // Nothing from the new source has been mapped yet.
+-            set_dovi_el_composed(p, vo, false, false);
++            set_dovi_el_composed(p, vo, false, false, false);
+             p->last_pts = 0.0;
+             p->last_id = 0;
+             p->want_reset = false;
+@@ -2004,7 +2072,7 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+         switch (pl_queue_update(p->queue, &mix, &qparams)) {
+         case PL_QUEUE_ERR:
+             MP_ERR(vo, "Failed updating frames!\n");
+-            set_dovi_el_composed(p, vo, false, false);
++            set_dovi_el_composed(p, vo, false, false, false);
+             goto done;
+         case PL_QUEUE_EOF:
+             abort(); // we never signal EOF
+@@ -2077,23 +2145,66 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+     // Render frame
+     stats_time_start(p->stats, "render");
+     uint64_t map_calls_before = p->dovi_map_calls;
+-    p->dovi_mix = &mix;
++    p->dovi_mix = pl_renderer_dovi_composition_v1 ? NULL : &mix;
+     p->dovi_render_serial++;
+     bool render_ok = pl_render_image_mix(p->rr, &mix, &target, &params);
+     p->dovi_mix = NULL;
+     stats_time_end(p->stats, "render");
+-    // The level follows the frame covering the presented instant. A failed or
+-    // blank render presents no composed picture; a frame the renderer did not
+-    // read as Dolby Vision (dovi_reset, or no RPU) stays unattested.
++    struct pl_dovi_composition_report_v1 composition = {
++        .struct_size = sizeof(composition),
++    };
++    bool reported = pl_renderer_dovi_composition_v1 &&
++                    pl_renderer_dovi_composition_v1(p->rr, &composition);
++    if (reported) {
++        p->import.composition_report = true;
++        p->import.composition_last_dispatches = composition.dispatch_count;
++        p->import.composition_dispatches += composition.dispatch_count;
++        p->import.composition_gpu_ns = composition.gpu_time_ns;
++        p->import.composition_gpu_samples = composition.gpu_sample_count;
++    }
+     const struct pl_frame *covering = render_ok ? dovi_covering_frame(&mix) : NULL;
++    for (int i = 0; render_ok && reported && composition.frame_user_data &&
++                    i < mix.num_frames; i++) {
++        if (mix.frames[i]->user_data == composition.frame_user_data) {
++            covering = mix.frames[i];
++            break;
++        }
++    }
+     const struct frame_priv *covering_fp = covering
+         ? ((const struct mp_image *) covering->user_data)->priv : NULL;
+-    set_dovi_el_composed(p, vo, covering_fp && covering_fp->dovi_el_composed,
+-                         covering_fp && covering_fp->dovi_el_nlq_active);
++    uint32_t flags = covering && covering->user_data == composition.frame_user_data
++                   ? composition.flags : 0;
++    // The level includes a picture whose residual is provably zero: its base
++    // layer is the full reconstruction, whether or not the mapper accepts it.
++    // The counters below count actual compositions.
++    bool zero_residual = reported && (flags & PL_DOVI_COMPOSITION_ZERO_RESIDUAL);
++    bool counted = reported ? flags & PL_DOVI_COMPOSITION_COMPOSED
++                            : covering_fp && covering_fp->dovi_el_composed;
++    bool composed = counted || zero_residual;
++    bool nlq = reported ? flags & PL_DOVI_COMPOSITION_NLQ_ACTIVE
++                       : covering_fp && covering_fp->dovi_el_nlq_active;
++    set_dovi_el_composed(p, vo, composed, nlq, zero_residual);
+     if (!render_ok) {
          MP_ERR(vo, "Failed rendering frame!\n");
          goto done;
      }
 +    // Publish the presented frame's layer records after a successful render;
 +    // a render that presented no frame reports no layers and is not counted.
-+    // A frame dovi_map attested in this render was composed now; one attested
-+    // by an earlier render was reused from the renderer's cache.
 +    if (!covering_fp) {
 +        set_import_record(p, &(struct voctrl_native_dovi_layer_import){0},
 +                          &(struct voctrl_native_dovi_layer_import){0});
 +    } else {
 +        set_import_record(p, &covering_fp->import_base, &covering_fp->import_el);
 +        p->import.renders++;
-+        if (covering_fp->dovi_el_composed) {
-+            if (covering_fp->dovi_el_serial == p->dovi_render_serial)
++        if (counted) {
++            bool fresh = reported ? flags & PL_DOVI_COMPOSITION_FRESH
++                                  : covering_fp->dovi_el_serial == p->dovi_render_serial;
++            if (fresh)
 +                p->import.composed_fresh++;
 +            else
 +                p->import.composed_reused++;
@@ -355,7 +649,7 @@ index 4f907e3..b23ea7b 100644
      // A mixer cache hit presents the same signal without calling dovi_map.
      // Preserve the actual successful display envelope, including fallback.
      p->dovi_last_signal = target.color;
-@@ -2202,6 +2278,9 @@ static int reconfig(struct vo *vo, struct mp_image_params *params)
+@@ -2202,6 +2313,9 @@ static int reconfig(struct vo *vo, struct mp_image_params *params)
          return -1;
  
      resize(vo);
@@ -365,7 +659,29 @@ index 4f907e3..b23ea7b 100644
      mp_mutex_lock(&vo->params_mutex);
      vo->target_params = NULL;
      mp_mutex_unlock(&vo->params_mutex);
-@@ -2589,6 +2668,10 @@ static int control(struct vo *vo, uint32_t request, void *data)
+@@ -2445,7 +2559,15 @@ static void video_screenshot(struct vo *vo, struct voctrl_screenshot *args)
+         image.num_overlays = 0;
+     }
+ 
+-    if (!pl_render_image(p->rr, &image, &target, &params)) {
++    bool captured = pl_render_image(p->rr, &image, &target, &params);
++    // The renderer's timer totals include this capture, so count its passes too.
++    struct pl_dovi_composition_report_v1 composition = {
++        .struct_size = sizeof(composition),
++    };
++    if (pl_renderer_dovi_composition_v1 &&
++        pl_renderer_dovi_composition_v1(p->rr, &composition))
++        p->import.composition_dispatches += composition.dispatch_count;
++    if (!captured) {
+         MP_ERR(vo, "Failed rendering frame!\n");
+         goto done;
+     }
+@@ -2585,10 +2707,15 @@ static int control(struct vo *vo, uint32_t request, void *data)
+             .generation = p->dovi_render_generation,
+             .enhancement_layer_composed = p->dovi_el_composed,
+             .enhancement_layer_nlq_active = p->dovi_el_nlq_active,
++            .enhancement_layer_zero_residual = p->dovi_zero_residual,
+         };
          return VO_TRUE;
      }
  
@@ -376,7 +692,7 @@ index 4f907e3..b23ea7b 100644
      case VOCTRL_PERFORMANCE_DATA: {
          struct voctrl_performance_data *perf = data;
          copy_frame_info_to_mp(&p->perf_fresh, &perf->fresh, &p->hwdec.perf, &p->sw_upload_perf);
-@@ -2902,6 +2985,7 @@ static int preinit(struct vo *vo)
+@@ -2902,6 +3029,7 @@ static int preinit(struct vo *vo)
      p->global = vo->global;
      p->log = vo->log;
      p->stats = stats_ctx_create(p, vo->global, "vo/gpu-next");

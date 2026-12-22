@@ -1,0 +1,377 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex Agent <codex@invalid>
+Date: Mon, 21 Dec 2026 15:18:24 -0500
+Subject: [PATCH] renderer: expose Dolby Vision enhancement composition reports
+
+---
+ src/dispatch.c                     |  15 +++++
+ src/dispatch.h                     |   7 ++
+ src/include/libplacebo/namespace.h |   1 +
+ src/include/libplacebo/renderer.h  |  36 ++++++++++
+ src/renderer.c                     | 105 ++++++++++++++++++++++++++---
+ 5 files changed, 156 insertions(+), 8 deletions(-)
+
+diff --git a/src/dispatch.c b/src/dispatch.c
+index 4bae988..7afabe4 100644
+--- a/src/dispatch.c
++++ b/src/dispatch.c
+@@ -46,6 +46,7 @@ struct pl_dispatch_t {
+ 
+     void (*info_callback)(void *, const struct pl_dispatch_info *);
+     void *info_priv;
++    struct pl_dispatch_stats stats;
+ 
+     PL_ARRAY(pl_shader) shaders;                // to avoid re-allocations
+     PL_ARRAY(struct pass *) passes;             // compiled passes
+@@ -1155,12 +1156,26 @@ static void translate_compute_shader(pl_dispatch dp, pl_shader sh,
+     sh->output = PL_SHADER_SIG_NONE;
+ }
+ 
++struct pl_dispatch_stats pl_dispatch_get_stats(pl_dispatch dp)
++{
++    if (!dp)
++        return (struct pl_dispatch_stats) {0};
++
++    pl_mutex_lock(&dp->lock);
++    struct pl_dispatch_stats stats = dp->stats;
++    pl_mutex_unlock(&dp->lock);
++    return stats;
++}
++
+ static void run_pass(pl_dispatch dp, pl_shader sh, struct pass *pass)
+ {
+     pl_shader_info shader = &sh->info->info;
+     pl_pass_run(dp->gpu, &pass->run_params);
++    dp->stats.count++;
+ 
+     for (uint64_t ts; (ts = pl_timer_query(dp->gpu, pass->timer));) {
++        dp->stats.gpu_time_ns += ts;
++        dp->stats.gpu_sample_count++;
+         PL_TRACE(dp, "Spent %.3f ms on shader: %s", ts / 1e6, shader->description);
+ 
+         uint64_t old = pass->samples[pass->ts_idx];
+diff --git a/src/dispatch.h b/src/dispatch.h
+index 66c10f6..242bec8 100644
+--- a/src/dispatch.h
++++ b/src/dispatch.h
+@@ -29,3 +29,10 @@ pl_shader pl_dispatch_begin_ex(pl_dispatch dp, bool unique);
+ //
+ // This is a private API because it's sort of clunky/stateful.
+ void pl_dispatch_mark_dynamic(pl_dispatch dp, bool dynamic);
++
++struct pl_dispatch_stats {
++    uint64_t count, gpu_time_ns, gpu_sample_count;
++};
++
++// Stats for private, purpose-specific dispatchers. No timers are waited on.
++struct pl_dispatch_stats pl_dispatch_get_stats(pl_dispatch dp);
+diff --git a/src/include/libplacebo/namespace.h b/src/include/libplacebo/namespace.h
+index b6523e3..2c124fb 100644
+--- a/src/include/libplacebo/namespace.h
++++ b/src/include/libplacebo/namespace.h
+@@ -365,6 +365,7 @@
+ #define pl_renderer_create pl_rog387_renderer_create
+ #define pl_renderer_destroy pl_rog387_renderer_destroy
+ #define pl_renderer_flush_cache pl_rog387_renderer_flush_cache
++#define pl_renderer_dovi_composition_v1 pl_rog387_renderer_dovi_composition_v1
+ #define pl_renderer_get_errors pl_rog387_renderer_get_errors
+ #define pl_renderer_get_hdr_metadata pl_rog387_renderer_get_hdr_metadata
+ #define pl_renderer_load pl_rog387_renderer_load
+diff --git a/src/include/libplacebo/renderer.h b/src/include/libplacebo/renderer.h
+index 7e5b261..c81fd6a 100644
+--- a/src/include/libplacebo/renderer.h
++++ b/src/include/libplacebo/renderer.h
+@@ -73,6 +73,42 @@ PL_API void pl_renderer_destroy(pl_renderer *rr);
+ // Returns current renderer state, see pl_render_errors.
+ PL_API struct pl_render_errors pl_renderer_get_errors(pl_renderer rr);
+ 
++enum pl_dovi_composition_flags {
++    PL_DOVI_COMPOSITION_COMPOSED       = 1u << 0,
++    PL_DOVI_COMPOSITION_FRESH          = 1u << 1,
++    PL_DOVI_COMPOSITION_NLQ_ACTIVE     = 1u << 2,
++    PL_DOVI_COMPOSITION_ZERO_RESIDUAL   = 1u << 3,
++};
++
++struct pl_dovi_composition_report_v1 {
++    uint32_t struct_size;
++    uint32_t flags;
++    void *frame_user_data;
++    uint64_t dispatch_count;
++    uint64_t gpu_time_ns;
++    uint64_t gpu_sample_count;
++};
++
++// Read after pl_render_image or pl_render_image_mix on the renderer thread.
++// Initialize struct_size to sizeof(*report). A mismatched size returns false.
++// frame_user_data identifies the frame at the current mix instant or, if its
++// weight was negligible and it was skipped, the frame that contributed most to
++// the picture. For a single image it is the actual source. Compare it with the
++// caller's frame identity before consuming the flags. A blank or failed render
++// has no contributor and no flags.
++// FRESH describes reconstruction in this call, as opposed to cache reuse.
++// ZERO_RESIDUAL describes a master whose RPU proves an exactly zero residual,
++// so that it needed no physical EL sampling. It is distinct from COMPOSED and
++// keeps the MEL classification available, including when dovi_map declines the
++// frame. It is determined only for renders that call dovi_map.
++// dispatch_count counts the CCM 001 passes submitted in the last call,
++// including work abandoned on failure or fallback. The GPU fields are the
++// renderer-lifetime totals for completed CCM 001 timestamp samples collected
++// during dispatch. Samples may lag submission or be unavailable. Neither the
++// count nor time attributes the general fused EL shader to a separate pass.
++PL_API bool pl_renderer_dovi_composition_v1(pl_renderer rr,
++                                            struct pl_dovi_composition_report_v1 *report);
++
+ // Clears errors state of renderer. If `errors` is NULL, all render errors will
+ // be cleared. Otherwise only selected errors/hooks will be cleared.
+ // If `PL_RENDER_ERR_HOOKS` is set and `num_disabled_hooks` is 0, clear all hooks.
+diff --git a/src/renderer.c b/src/renderer.c
+index 9ebd64a..a3ca141 100644
+--- a/src/renderer.c
++++ b/src/renderer.c
+@@ -42,6 +42,7 @@ struct cached_frame {
+     pl_rect2df crop;
+     pl_tex tex;
+     int comps;
++    uint32_t dovi_composition;
+     bool evict; // for garbage collection
+ };
+ 
+@@ -98,6 +99,11 @@ struct pl_renderer_t {
+     int prev_dither;
+     bool dovi_override_warned;
+     bool dovi_residual_warned;
++
++    // Last render's covering contribution, independent of display mapping.
++    void *dovi_composition_frame;
++    uint32_t dovi_composition;
++    uint64_t dovi_dispatch_base;
+ #if defined(PL_HAVE_DOVI) && defined(PL_HAVE_LIBDOVI)
+     struct fel_compose_gpu fel_compose;
+ #endif
+@@ -425,6 +431,7 @@ struct pass_state {
+     bool dovi_mapped; // already target-referred; encoding conversion only
+     bool dovi_fatal; // provider failures must never become mixer fallback
+     bool dovi_full_read; // restored crop requires explicit texture sampling
++    uint32_t dovi_composition;
+ 
+     // Map of acquired frames
+     struct {
+@@ -570,6 +577,7 @@ static pl_tex _img_tex(struct pass_state *pass, struct img *img, pl_debug_tag ta
+         memset(pass->fbofmt, 0, sizeof(pass->fbofmt));
+         pl_dispatch_abort(rr->dp, &img->sh);
+         rr->errors |= PL_RENDER_ERR_FBO;
++        pass->dovi_composition = 0;
+         return img->err_tex;
+     }
+ 
+@@ -591,6 +599,7 @@ static pl_tex _img_tex(struct pass_state *pass, struct img *img, pl_debug_tag ta
+         rr->errors |= err_enum;
+         img->sh = pl_dispatch_begin(rr->dp);
+         img->tex = err_tex;
++        pass->dovi_composition = 0;
+         return img->tex;
+     }
+ 
+@@ -1979,6 +1988,8 @@ static bool pass_read_image(struct pass_state *pass)
+         image = &composed_view;
+         src_ref = 0;
+         enhancement_layer_composed = true;
++        pass->dovi_composition = PL_DOVI_COMPOSITION_COMPOSED |
++                                 PL_DOVI_COMPOSITION_NLQ_ACTIVE;
+     }
+ #endif
+     struct plane_state planes[4];
+@@ -2420,6 +2431,10 @@ static bool pass_read_image(struct pass_state *pass)
+             .color_adjustment  = map_dovi ? NULL : params->color_adjustment,
+             .enhancement_layer = el_sh,
+         ));
++        if (el_sh && !pl_shader_is_failed(sh)) {
++            pass->dovi_composition = PL_DOVI_COMPOSITION_COMPOSED |
++                                     PL_DOVI_COMPOSITION_NLQ_ACTIVE;
++        }
+         pl_dispatch_abort(rr->dp, &el_sh);
+     }
+ 
+@@ -2433,10 +2448,11 @@ static bool pass_read_image(struct pass_state *pass)
+         }
+         // A provably zero residual needs no enhancement layer to reconstruct
+         // the master, whether or not one was supplied or sampled.
++        bool zero_residual = false;
+         if (!enhancement_layer_composed) {
+ #ifdef PL_HAVE_LIBDOVI
+-            enhancement_layer_composed =
+-                dovi_rpu_residual_is_zero(image->dovi_rpu, image->dovi_rpu_size);
++            zero_residual = dovi_rpu_residual_is_zero(image->dovi_rpu, image->dovi_rpu_size);
++            enhancement_layer_composed = zero_residual;
+ #else
+             if (!rr->dovi_residual_warned) {
+                 PL_WARN(rr, "Built without libdovi: cannot recognize a zero Dolby "
+@@ -2459,6 +2475,10 @@ static bool pass_read_image(struct pass_state *pass)
+             pass->dovi_fatal = true;
+             return false;
+         }
++        // The provider may decline the frame. Rendering then continues from
++        // the same reconstructed master, so its classification still holds.
++        if (zero_residual)
++            pass->dovi_composition = PL_DOVI_COMPOSITION_ZERO_RESIDUAL;
+         // Consume the provider-owned texture immediately into a renderer FBO.
+         // This keeps mixer-cache entries independent of provider scratch reuse.
+         if (mapped_status > 0) {
+@@ -4142,9 +4162,26 @@ fix_params(struct pl_render_params *out, const struct pl_render_params *params)
+     return out;
+ }
+ 
+-bool pl_render_image(pl_renderer rr, const struct pl_frame *pimage,
+-                     const struct pl_frame *ptarget,
+-                     const struct pl_render_params *params)
++static struct pl_dispatch_stats dovi_dispatch_stats(pl_renderer rr)
++{
++#if defined(PL_HAVE_DOVI) && defined(PL_HAVE_LIBDOVI)
++    return pl_dispatch_get_stats(rr->fel_compose.dispatch);
++#else
++    (void) rr;
++    return (struct pl_dispatch_stats) {0};
++#endif
++}
++
++static void begin_dovi_report(pl_renderer rr)
++{
++    rr->dovi_composition_frame = NULL;
++    rr->dovi_composition = 0;
++    rr->dovi_dispatch_base = dovi_dispatch_stats(rr).count;
++}
++
++static bool render_image(pl_renderer rr, const struct pl_frame *pimage,
++                         const struct pl_frame *ptarget,
++                         const struct pl_render_params *params)
+ {
+     struct pl_render_params fixed;
+     params = fix_params(&fixed, params);
+@@ -4178,6 +4215,9 @@ bool pl_render_image(pl_renderer rr, const struct pl_frame *pimage,
+     if (!pass_output_target(&pass))
+         goto error;
+ 
++    rr->dovi_composition_frame = pimage->user_data;
++    if (pass.dovi_composition)
++        rr->dovi_composition = pass.dovi_composition | PL_DOVI_COMPOSITION_FRESH;
+     pass_uninit(&pass);
+     return true;
+ 
+@@ -4187,6 +4227,14 @@ error:
+     return false;
+ }
+ 
++bool pl_render_image(pl_renderer rr, const struct pl_frame *pimage,
++                     const struct pl_frame *ptarget,
++                     const struct pl_render_params *params)
++{
++    begin_dovi_report(rr);
++    return render_image(rr, pimage, ptarget, params);
++}
++
+ const struct pl_frame *pl_frame_mix_current(const struct pl_frame_mix *mix)
+ {
+     const struct pl_frame *cur = NULL;
+@@ -4327,8 +4375,9 @@ bool pl_render_image_mix(pl_renderer rr, const struct pl_frame_mix *images,
+                          const struct pl_frame *ptarget,
+                          const struct pl_render_params *params)
+ {
++    begin_dovi_report(rr);
+     if (!images->num_frames)
+-        return pl_render_image(rr, NULL, ptarget, params);
++        return render_image(rr, NULL, ptarget, params);
+ 
+     struct pl_render_params fixed;
+     params = fix_params(&fixed, params);
+@@ -4341,6 +4390,12 @@ bool pl_render_image_mix(pl_renderer rr, const struct pl_frame_mix *images,
+         require(images->timestamps[i] <= images->timestamps[i+1]);
+ 
+     const struct pl_frame *refimg = pl_frame_mix_nearest(images);
++    const struct pl_frame *current = pl_frame_mix_current(images);
++    if (!current)
++        current = images->frames[0];
++    void *composition_frame = NULL;
++    uint32_t composition = 0;
++    float composition_weight = 0.0f; // INFINITY once `current` contributed
+     struct pass_state pass = {
+         .rr = rr,
+         .params = params,
+@@ -4601,6 +4656,7 @@ retry:
+             f->color = inter_pass.img.color;
+             f->repr = inter_pass.img.repr;
+             f->comps = inter_pass.img.comps;
++            f->dovi_composition = inter_pass.dovi_composition;
+             f->profile = target->profile;
+             // fall through
+ 
+@@ -4616,10 +4672,22 @@ inter_pass_released:
+                 pass_uninit(&pass);
+                 return false;
+             }
+-            if (!ok)
++            if (!ok) {
++                pl_tex_destroy(rr->gpu, &f->tex);
+                 goto fail;
++            }
+         }
+ 
++        // Report the current frame. If its contribution was negligible and it
++        // was skipped, report the frame contributing most of the picture.
++        bool is_current = img == (single_frame ? refimg : current);
++        if (weight != 0.0f && (is_current || fabsf(weight) > composition_weight)) {
++            composition_weight = is_current ? INFINITY : fabsf(weight);
++            composition_frame = img->user_data;
++            composition = f->dovi_composition;
++            if (composition && !can_reuse)
++                composition |= PL_DOVI_COMPOSITION_FRESH;
++        }
+         pl_assert(fidx < MAX_MIX_FRAMES);
+         frames[fidx] = *f;
+         weights[fidx] = weight;
+@@ -4735,9 +4803,12 @@ inter_pass_released:
+         pl_shader_color_map_ex(sh, NULL, pl_color_map_args(mix_csp, pass.img.color));
+     }
+ 
++    pass.dovi_composition = composition;
+     if (!pass_output_target(&pass))
+         goto fallback;
+ 
++    rr->dovi_composition_frame = composition_frame;
++    rr->dovi_composition = pass.dovi_composition;
+     pass_uninit(&pass);
+     return true;
+ 
+@@ -4748,7 +4819,7 @@ fail:
+ 
+ fallback:
+     pass_uninit(&pass);
+-    return pl_render_image(rr, refimg, ptarget, params);
++    return render_image(rr, refimg, ptarget, params);
+ 
+ error: // for parameter validation failures
+     return false;
+@@ -4944,6 +5015,24 @@ void pl_frame_clear_rgba(pl_gpu gpu, const struct pl_frame *frame,
+     }
+ }
+ 
++bool pl_renderer_dovi_composition_v1(pl_renderer rr,
++                                     struct pl_dovi_composition_report_v1 *report)
++{
++    if (!rr || !report || report->struct_size != sizeof(*report))
++        return false;
++
++    struct pl_dispatch_stats stats = dovi_dispatch_stats(rr);
++    *report = (struct pl_dovi_composition_report_v1) {
++        .struct_size = sizeof(*report),
++        .flags = rr->dovi_composition,
++        .frame_user_data = rr->dovi_composition_frame,
++        .dispatch_count = stats.count - rr->dovi_dispatch_base,
++        .gpu_time_ns = stats.gpu_time_ns,
++        .gpu_sample_count = stats.gpu_sample_count,
++    };
++    return true;
++}
++
+ struct pl_render_errors pl_renderer_get_errors(pl_renderer rr)
+ {
+     return (struct pl_render_errors) {

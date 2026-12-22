@@ -400,12 +400,14 @@ f36eaeae1b95e3f959f56439be8348dcbd496175264d80d9cd302f7887ef2c8e  patches/ubuntu
 9d1d233f7dd59562526dd96af0d85d418e0e23b01d186704cceceebb243ff047  patches/ubuntu-ffmpeg-system-dv/0019-publish-no-strict-metadata-for-a-picture-without-its-RPU.patch
 0c3b0763ba3cfc6458e3578c6b2f7af588d0b49219c0170f3134ff60ae20b31d  patches/ubuntu-gst-plugins-base-rpu/0007-debian-target-Ubuntu-1.28.7-1ubuntu0.3.patch
 d55b7b9be924d7cfc2fd71f940f4f079f99a2b2a50bddd82e14365f6b6a5a3ad  patches/ubuntu-gst-plugins-good-dovi/0011-debian-target-Ubuntu-1.28.7-1ubuntu0.2.patch
-243f09bddc6055498e67bb021521cf6eb3779e6deadc45594962b107eba6ca82  patches/mpv-fel-system-dv/0021-report-how-each-Dolby-layer-reaches-the-renderer.patch
+9e60dbb189acc709e6f471449d4d57a152695f4278a36c0e7d66bdd7a5c6ed90  patches/mpv-fel-system-dv/0021-report-how-each-Dolby-layer-reaches-the-renderer.patch
 5a8c63f28ed7d9f34a5140e44c996517e17d00b6153f381bb1b9ccf50e23aeb3  patches/mpv-fel-system-dv/0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch
 5ad9fb1089b2c7645560111f2788824a6e2a3df42d6d6ae6f05c72c29336f9d5  patches/mpv-fel-system-dv/0022-give-each-TrueHD-MAT-burst-the-time-of-its-first-access-unit.patch
 01690a5f42bc0b9b0756f94fac4d9592ee4b2b85e5654d303ed7870eeac37179  patches/mpv-fel-system-dv/0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch
 42856c1fa47a3f3294b323ab35873db3c841680253a5ea08acb3b0d6b1115c37  patches/mpv-fel-system-dv/0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch
 864a7fe3005ac9fac1a3e481b629771ee0245d13d889c280584d4ac895d363a8  patches/mpv-fel-system-dv/0025-accept-an-inherited-DRM-lease.patch
 0895596cd5429af7a6f84735fa2aef61ab543eb32e2617213d8d20746e7e8d41  patches/mpv-fel-system-dv/0026-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch
-ef8e20c0df61e501ce30f92d95784d0f4881039c8cfca9230094527e51d5f4ac  patches/mpv-fel-system-dv/0027-wait-for-a-late-enhancement-frame.patch
+9d98c831ada20e7ef144a95aa4353ab3c9e69a377ccd88651cf23b2e886014e5  patches/libplacebo-fel-system-dv/0004-compose-admitted-native-fel-masters-with-ccm001.patch
+fafc571c368a421985afa648f1ac4d562356f7121f0debeef9f9ac9b1c6885bd  patches/libplacebo-fel-system-dv/0005-expose-dolby-vision-enhancement-composition-reports.patch
+6e54c9769041f9fc75a0dd500b371ab766aa48d05feaf489bb59e78e745b1863  patches/mpv-fel-system-dv/0027-wait-for-a-late-enhancement-frame.patch
 2f3dc195e23a6d73bc85e2e686cc50d18e026ffcb3b873ed54f7145487f70092  patches/mpv-fel-system-dv/0028-pair-enhancement-layers-by-picture.patch

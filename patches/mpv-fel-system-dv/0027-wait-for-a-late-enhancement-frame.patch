@@ -1,4 +1,4 @@
-From 37b1567e00360a9db4cf7a0b86e4b4b39d6b1d6d Mon Sep 17 00:00:00 2001
+From 43e09b9f58e2fbe999d4ab83f1cae230dd8b7679 Mon Sep 17 00:00:00 2001
 From: Claude Agent <claude-agent@invalid>
 Date: Mon, 21 Dec 2026 18:18:43 -0500
 Subject: [PATCH] filters: wait for a late enhancement frame instead of
@@ -48,10 +48,10 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  11 files changed, 116 insertions(+), 17 deletions(-)
 
 diff --git a/DOCS/man/input.rst b/DOCS/man/input.rst
-index 65d8801..a0e3aae 100644
+index 88209e3..82e53f5 100644
 --- a/DOCS/man/input.rst
 +++ b/DOCS/man/input.rst
-@@ -3941,6 +3941,20 @@ Property list
+@@ -3929,6 +3929,20 @@ Property list
      mapping, even when the generation is unchanged. ``video-target-params`` continues to describe the encoded
      video signal and can differ from the physical display target.
  
@@ -222,11 +222,11 @@ index a9c0227..fd55548 100644
 +struct mp_decoder_wrapper;
 +struct mp_decoder_wrapper *mp_output_chain_get_el_decoder(struct mp_output_chain *p);
 diff --git a/player/command.c b/player/command.c
-index 9bba05d..b1b1905 100644
+index da5f16d..8fc9c69 100644
 --- a/player/command.c
 +++ b/player/command.c
-@@ -3057,6 +3057,23 @@ static int mp_property_native_dovi_target_state(void *ctx, struct m_property *pr
-     return m_property_read_sub(props, action, arg);
+@@ -3068,6 +3068,23 @@ static void format_drm_modifiers(const struct mp_hwdec_drm_modifiers *modifiers,
+     strings[modifiers->count] = NULL;
  }
  
 +static int mp_property_enhancement_layer_missing(void *ctx, struct m_property *prop,
@@ -249,7 +249,7 @@ index 9bba05d..b1b1905 100644
  static int mp_property_native_dovi_import_state(void *ctx, struct m_property *prop,
                                                   int action, void *arg)
  {
-@@ -4856,6 +4873,7 @@ static const struct m_property mp_properties_base[] = {
+@@ -4883,6 +4900,7 @@ static const struct m_property mp_properties_base[] = {
      {"video-target-params", mp_property_tgt_imgparams},
      {"native-dovi-target-state", mp_property_native_dovi_target_state},
      {"native-dovi-import-state", mp_property_native_dovi_import_state},
