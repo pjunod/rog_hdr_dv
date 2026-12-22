@@ -5,21 +5,21 @@ Subject: [PATCH] feat(mpv): report how each Dolby layer reaches the renderer
 
 Retain the original per-layer import reporting. Attest composition from the renderer output and record its completed GPU timing and dispatches. Report the DRM modifiers of successfully imported VA-API objects.
 ---
- DOCS/man/input.rst            |  92 ++++++++++++++------
- player/command.c              |  77 ++++++++++++++++-
+ DOCS/man/input.rst            | 100 ++++++++++++++------
+ player/command.c              |  77 +++++++++++++++-
  video/hwdec.h                 |   6 ++
  video/out/gpu/hwdec.c         |   1 +
  video/out/gpu/hwdec.h         |   3 +
- video/out/hwdec/hwdec_vaapi.c |  14 +++-
- video/out/vo.h                |  28 +++++++
- video/out/vo_gpu_next.c       | 154 +++++++++++++++++++++++++++++-----
- 8 files changed, 327 insertions(+), 48 deletions(-)
+ video/out/hwdec/hwdec_vaapi.c |  14 ++-
+ video/out/vo.h                |  28 ++++++
+ video/out/vo_gpu_next.c       | 168 ++++++++++++++++++++++++++++++----
+ 8 files changed, 348 insertions(+), 49 deletions(-)
 
 diff --git a/DOCS/man/input.rst b/DOCS/man/input.rst
-index a3328e4..88209e3 100644
+index a3328e4..5cde1d9 100644
 --- a/DOCS/man/input.rst
 +++ b/DOCS/man/input.rst
-@@ -3905,33 +3905,21 @@ Property list
+@@ -3905,33 +3905,26 @@ Property list
      physical-target eligibility or its display revision changes. Notifications
      follow those transitions, including paused redraws.
  
@@ -52,15 +52,20 @@ index a3328e4..88209e3 100644
 -    title can mix both kinds.
 +    With the renderer composition report, ``enhancement-layer-composed``
 +    describes the current picture's successful enhancement-layer composition
-+    independently of display mapping. For a mix, the level follows the
-+    contributing frame covering the presented instant. A single-frame render
-+    reports its selected source. The renderer retains the level for a cached
++    independently of display mapping. It is also true for a picture whose RPU
++    proves an exactly zero residual, as in a minimal enhancement layer;
++    ``enhancement-layer-zero-residual`` is then true. A render that bypasses the
++    Dolby mapper entirely, for example for an ICC profile or a source shader,
++    does not classify such a picture and reads false. For a mix, the level follows the
++    frame covering the presented instant or, if its contribution was negligible,
++    the frame that contributed most. A single-frame render reports its selected
++    source. The renderer retains the level for a cached
 +    picture and clears it for a blank or failed render. Queue resets and target
 +    generation changes clear the level until the next render. Changes notify
 +    observers. ``enhancement-layer-nlq-active`` follows the same frame and is
 +    true when the composition used active non-linear quantization.
-+    ``enhancement-layer-zero-residual`` identifies a privately mapped
-+    reconstruction whose RPU proves an exactly zero enhancement residual.
++    ``enhancement-layer-zero-residual`` identifies a reconstruction whose RPU
++    proves an exactly zero enhancement residual.
 +
 +    With an older renderer, the original mapping-dependent composition and
 +    NLQ levels remain available. That composition level includes privately
@@ -68,15 +73,16 @@ index a3328e4..88209e3 100644
  
      Active eligibility alone does not prove that a picture was Dolby mapped.
      A client reporting successful mapping must also match the generation in
-@@ -3941,6 +3929,56 @@ Property list
+@@ -3941,6 +3934,59 @@ Property list
      mapping, even when the generation is unchanged. ``video-target-params`` continues to describe the encoded
      video signal and can differ from the physical display target.
  
 +``native-dovi-import-state``
 +    Read-only record of how the ``gpu-next`` renderer received the base and
 +    enhancement layers of the frame covering the presented instant (the latest
-+    frame at or before it), as of the last successful render, with render
-+    counters. Other outputs report this property unavailable.
++    frame at or before it or, if the renderer skipped that one as negligible,
++    the frame that contributed most), as of the last successful render, with
++    render counters. Other outputs report this property unavailable.
 +
 +    ``base-path`` and ``enhancement-path`` are ``hwdec`` (the decoder surface
 +    was mapped through the interop named by ``base-hwdec`` or
@@ -109,12 +115,14 @@ index a3328e4..88209e3 100644
 +    ``renders`` counts successful renders of a frame, including redraws.
 +    ``composed-fresh`` counts renders that composed the reported picture's
 +    enhancement layer in that call. ``composed-reused`` counts those that
-+    reused an earlier composition from the renderer's cache. With an older
++    reused an earlier composition from the renderer's cache. Neither counts a
++    picture that needed no composition because its residual is zero. With an older
 +    renderer, both counters follow the original private mapping attestation.
 +
 +    ``composition-last-dispatches`` is the number of CCM 001 dispatches
 +    submitted in the latest render. ``composition-dispatches`` is the running
-+    total, including work submitted before a failed render or fallback.
++    total, including screenshots and work submitted before a failed render or
++    fallback.
 +    ``composition-gpu-ns`` is the total time for the completed GPU samples
 +    counted by ``composition-gpu-samples``. Timer results arrive asynchronously
 +    and may be unavailable. A sample belongs to a completed dispatch and can
@@ -368,7 +376,7 @@ index 073de29..1839823 100644
  
  // VOCTRL_PERFORMANCE_DATA
 diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
-index 4f907e3..f7f1778 100644
+index 4f907e3..32f8f4b 100644
 --- a/video/out/vo_gpu_next.c
 +++ b/video/out/vo_gpu_next.c
 @@ -18,6 +18,7 @@
@@ -568,7 +576,7 @@ index 4f907e3..f7f1778 100644
              goto done;
          case PL_QUEUE_EOF:
              abort(); // we never signal EOF
-@@ -2077,23 +2145,62 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+@@ -2077,23 +2145,66 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
      // Render frame
      stats_time_start(p->stats, "render");
      uint64_t map_calls_before = p->dovi_map_calls;
@@ -607,11 +615,15 @@ index 4f907e3..f7f1778 100644
 -                         covering_fp && covering_fp->dovi_el_nlq_active);
 +    uint32_t flags = covering && covering->user_data == composition.frame_user_data
 +                   ? composition.flags : 0;
-+    bool composed = reported ? flags & PL_DOVI_COMPOSITION_COMPOSED
++    // The level includes a picture whose residual is provably zero: its base
++    // layer is the full reconstruction, whether or not the mapper accepts it.
++    // The counters below count actual compositions.
++    bool zero_residual = reported && (flags & PL_DOVI_COMPOSITION_ZERO_RESIDUAL);
++    bool counted = reported ? flags & PL_DOVI_COMPOSITION_COMPOSED
 +                            : covering_fp && covering_fp->dovi_el_composed;
++    bool composed = counted || zero_residual;
 +    bool nlq = reported ? flags & PL_DOVI_COMPOSITION_NLQ_ACTIVE
 +                       : covering_fp && covering_fp->dovi_el_nlq_active;
-+    bool zero_residual = reported && (flags & PL_DOVI_COMPOSITION_ZERO_RESIDUAL);
 +    set_dovi_el_composed(p, vo, composed, nlq, zero_residual);
      if (!render_ok) {
          MP_ERR(vo, "Failed rendering frame!\n");
@@ -625,7 +637,7 @@ index 4f907e3..f7f1778 100644
 +    } else {
 +        set_import_record(p, &covering_fp->import_base, &covering_fp->import_el);
 +        p->import.renders++;
-+        if (composed) {
++        if (counted) {
 +            bool fresh = reported ? flags & PL_DOVI_COMPOSITION_FRESH
 +                                  : covering_fp->dovi_el_serial == p->dovi_render_serial;
 +            if (fresh)
@@ -637,7 +649,7 @@ index 4f907e3..f7f1778 100644
      // A mixer cache hit presents the same signal without calling dovi_map.
      // Preserve the actual successful display envelope, including fallback.
      p->dovi_last_signal = target.color;
-@@ -2202,6 +2309,9 @@ static int reconfig(struct vo *vo, struct mp_image_params *params)
+@@ -2202,6 +2313,9 @@ static int reconfig(struct vo *vo, struct mp_image_params *params)
          return -1;
  
      resize(vo);
@@ -647,7 +659,24 @@ index 4f907e3..f7f1778 100644
      mp_mutex_lock(&vo->params_mutex);
      vo->target_params = NULL;
      mp_mutex_unlock(&vo->params_mutex);
-@@ -2585,10 +2695,15 @@ static int control(struct vo *vo, uint32_t request, void *data)
+@@ -2445,7 +2559,15 @@ static void video_screenshot(struct vo *vo, struct voctrl_screenshot *args)
+         image.num_overlays = 0;
+     }
+ 
+-    if (!pl_render_image(p->rr, &image, &target, &params)) {
++    bool captured = pl_render_image(p->rr, &image, &target, &params);
++    // The renderer's timer totals include this capture, so count its passes too.
++    struct pl_dovi_composition_report_v1 composition = {
++        .struct_size = sizeof(composition),
++    };
++    if (pl_renderer_dovi_composition_v1 &&
++        pl_renderer_dovi_composition_v1(p->rr, &composition))
++        p->import.composition_dispatches += composition.dispatch_count;
++    if (!captured) {
+         MP_ERR(vo, "Failed rendering frame!\n");
+         goto done;
+     }
+@@ -2585,10 +2707,15 @@ static int control(struct vo *vo, uint32_t request, void *data)
              .generation = p->dovi_render_generation,
              .enhancement_layer_composed = p->dovi_el_composed,
              .enhancement_layer_nlq_active = p->dovi_el_nlq_active,
@@ -663,7 +692,7 @@ index 4f907e3..f7f1778 100644
      case VOCTRL_PERFORMANCE_DATA: {
          struct voctrl_performance_data *perf = data;
          copy_frame_info_to_mp(&p->perf_fresh, &perf->fresh, &p->hwdec.perf, &p->sw_upload_perf);
-@@ -2902,6 +3017,7 @@ static int preinit(struct vo *vo)
+@@ -2902,6 +3029,7 @@ static int preinit(struct vo *vo)
      p->global = vo->global;
      p->log = vo->log;
      p->stats = stats_ctx_create(p, vo->global, "vo/gpu-next");

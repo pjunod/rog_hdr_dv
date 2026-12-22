@@ -150,5 +150,160 @@
   },
   "incomplete": "The headless Weston process crashed with a segmentation fault after fel-plus, so fel-plus-l1 and fel-neutral did not run. The cause was not investigated."
  },
- "not_covered": "No 2160p clip, HDR output, desktop session or physical display. Arc has one clip only. NVDEC imports do not report DRM modifiers. The GPU times are diagnostics on a host under other load. Attestation says that the renderer composed the layer; picture accuracy was not measured here."
+ "not_covered": "No 2160p clip, HDR output, desktop session or physical display. No run had display mapping active, and the older-renderer fallback was not run. The Arc attempt used the build before the review corrections. The Weston crash has no retained crash report. Arc has one clip only. NVDEC imports do not report DRM modifiers. The GPU times are diagnostics on a host under other load. Attestation says that the renderer composed the layer; picture accuracy was not measured here.",
+ "review_fix_recheck": {
+  "date_utc": "2026-12-22",
+  "mpv_sha256": "0fca7661147c483df8431b30fb6bd4ecf231b6503d1579ef760464a1f7f7fec8",
+  "renderer_sha256": "d84b0e78ea12116c8b8b7688765fdda2754e2fec82b4120111a6760925f56abf",
+  "source": "libplacebo-fel-system-dv patches 0001-0005, tree a1bf5cf754c38a8011ee90d683d14f5490e5255b; mpv-fel-system-dv patches 0001-0027, tree 916d736d56837e38e8712bd1bb4592dea8094a9b. Both built without compiler warnings, with VA-API and CUDA support.",
+  "reason": "The review before merging changed libplacebo patch 0005 and mpv patch 0021 (see the same section of the Intel receipt). All runs were repeated on the same RTX 4080 with the corrected series.",
+  "layers": "In the full-layer runs both layers were acquired from NVDEC in every sample. In the minimal-layer run only the base layer was: the renderer has no residual to sample, so it never maps the enhancement picture.",
+  "peak_memory_mib": 262,
+  "runs": {
+   "fel-plus": {
+    "samples_with_a_report": 20,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      true
+     ],
+     "enhancement-layer-zero-residual": [
+      false
+     ]
+    },
+    "final_counters": {
+     "renders": 175,
+     "composed-fresh": 169,
+     "composed-reused": 6,
+     "composition-dispatches": 338,
+     "composition-gpu-samples": 336
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "every_sample_fresh_plus_reused_equals_renders": true,
+    "every_sample_two_dispatches_per_fresh_composition": true
+   },
+   "fel-plus-l1": {
+    "samples_with_a_report": 20,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      true
+     ],
+     "enhancement-layer-zero-residual": [
+      false
+     ]
+    },
+    "final_counters": {
+     "renders": 175,
+     "composed-fresh": 169,
+     "composed-reused": 6,
+     "composition-dispatches": 338,
+     "composition-gpu-samples": 336
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "every_sample_fresh_plus_reused_equals_renders": true,
+    "every_sample_two_dispatches_per_fresh_composition": true
+   },
+   "fel-neutral": {
+    "samples_with_a_report": 20,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      true
+     ],
+     "enhancement-layer-zero-residual": [
+      false
+     ]
+    },
+    "final_counters": {
+     "renders": 178,
+     "composed-fresh": 172,
+     "composed-reused": 6,
+     "composition-dispatches": 344,
+     "composition-gpu-samples": 342
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "every_sample_fresh_plus_reused_equals_renders": true,
+    "every_sample_two_dispatches_per_fresh_composition": true
+   }
+  },
+  "interpolation": {
+   "options": "--interpolation --video-sync=display-resample, clip fel-plus",
+   "corrected": {
+    "samples_with_a_report": 20,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      true
+     ],
+     "enhancement-layer-zero-residual": [
+      false
+     ]
+    },
+    "final_counters": {
+     "renders": 9763,
+     "composed-fresh": 1303,
+     "composed-reused": 8460,
+     "composition-dispatches": 7810,
+     "composition-gpu-samples": 7808
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "renders_without_an_attested_composition": 0
+   }
+  },
+  "minimal_layer": {
+   "what": "fel-plus with every RPU converted by libdovi to a minimal enhancement layer (exactly zero residual) and repackaged; synthetic, no Level 1. Its picture needs no composition, so the counters stay at zero while the level reads composed with a zero residual.",
+   "clip_sha256": "e60f123e2531be756443683f724964d5796a59b2beb4501143bc09d81734df13",
+   "corrected": {
+    "samples_with_a_report": 20,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      false
+     ],
+     "enhancement-layer-zero-residual": [
+      true
+     ]
+    },
+    "final_counters": {
+     "renders": 181,
+     "composed-fresh": 0,
+     "composed-reused": 0,
+     "composition-dispatches": 0,
+     "composition-gpu-samples": 0
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ]
+   }
+  }
+ }
 }

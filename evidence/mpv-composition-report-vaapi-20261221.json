@@ -111,7 +111,7 @@
  },
  "modifier_meaning": "0x0100000000000002 is I915_FORMAT_MOD_Y_TILED. One modifier is listed per referenced DMA-BUF object.",
  "fifo_control": "With --vulkan-swap-mode=fifo both the candidate and the unmodified baseline mpv and renderer stopped presenting within about a second on this headless compositor, so the stall also occurs without the candidate. Its cause was not investigated.",
- "not_covered": "No NVIDIA device, no Arc device, no 2160p clip, no HDR output or physical display. The GPU times are diagnostics on a host under other load. Attestation says that the renderer composed the layer; picture accuracy was not measured here.",
+ "not_covered": "No NVIDIA device, no Arc device, no 2160p clip, no HDR output or physical display. No run had display mapping active, so a mapped minimal layer was not exercised, and the minimal-layer clip is synthetic. The fallback for an older renderer without the report was not run. A render that bypasses the Dolby mapper, for example for an ICC profile, does not classify a minimal layer. The software-Vulkan probe and the baseline's fifo stall have no published raw output. The GPU times are diagnostics on a host under other load. Attestation says that the renderer composed the layer; picture accuracy was not measured here.",
  "merged_series_recheck": {
   "date_utc": "2026-12-22",
   "mpv_sha256": "ecafcd7b6c279c7915c00f9ad0d6c160c7c10367156097e2a014cc88a3468cc3",
@@ -168,5 +168,274 @@
     ]
    }
   }
+ },
+ "review_fix_recheck": {
+  "date_utc": "2026-12-22",
+  "mpv_sha256": "0fca7661147c483df8431b30fb6bd4ecf231b6503d1579ef760464a1f7f7fec8",
+  "renderer_sha256": "d84b0e78ea12116c8b8b7688765fdda2754e2fec82b4120111a6760925f56abf",
+  "source": "libplacebo-fel-system-dv patches 0001-0005, tree a1bf5cf754c38a8011ee90d683d14f5490e5255b; mpv-fel-system-dv patches 0001-0027, tree 916d736d56837e38e8712bd1bb4592dea8094a9b. Both built without compiler warnings, with VA-API and CUDA support.",
+  "reason": "The review before merging found that an interpolated picture could go unreported when the current frame's share was negligible, that screenshots added GPU timer samples without their dispatches, and that a zero-residual picture no longer read as composed. Patches 0005 and 0021 changed, so the runs were repeated on the same Iris Xe. The runs marked before_the_correction use the merged_series_recheck build.",
+  "runs": {
+   "fel-plus": {
+    "samples_with_a_report": 21,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      true
+     ],
+     "enhancement-layer-zero-residual": [
+      false
+     ]
+    },
+    "final_counters": {
+     "renders": 190,
+     "composed-fresh": 184,
+     "composed-reused": 6,
+     "composition-dispatches": 368,
+     "composition-gpu-samples": 366
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "every_sample_fresh_plus_reused_equals_renders": true,
+    "every_sample_two_dispatches_per_fresh_composition": true
+   },
+   "fel-plus-l1": {
+    "samples_with_a_report": 21,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      true
+     ],
+     "enhancement-layer-zero-residual": [
+      false
+     ]
+    },
+    "final_counters": {
+     "renders": 194,
+     "composed-fresh": 188,
+     "composed-reused": 6,
+     "composition-dispatches": 376,
+     "composition-gpu-samples": 374
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "every_sample_fresh_plus_reused_equals_renders": true,
+    "every_sample_two_dispatches_per_fresh_composition": true
+   },
+   "fel-neutral": {
+    "samples_with_a_report": 21,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      true
+     ],
+     "enhancement-layer-zero-residual": [
+      false
+     ]
+    },
+    "final_counters": {
+     "renders": 194,
+     "composed-fresh": 188,
+     "composed-reused": 6,
+     "composition-dispatches": 376,
+     "composition-gpu-samples": 374
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "every_sample_fresh_plus_reused_equals_renders": true,
+    "every_sample_two_dispatches_per_fresh_composition": true
+   }
+  },
+  "minimal_layer": {
+   "what": "fel-plus with every RPU converted by libdovi to a minimal enhancement layer (exactly zero residual) and repackaged; synthetic, no Level 1. Its picture needs no composition, so the counters stay at zero while the level reads composed with a zero residual.",
+   "clip_sha256": "e60f123e2531be756443683f724964d5796a59b2beb4501143bc09d81734df13",
+   "corrected": {
+    "samples_with_a_report": 21,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      false
+     ],
+     "enhancement-layer-zero-residual": [
+      true
+     ]
+    },
+    "final_counters": {
+     "renders": 195,
+     "composed-fresh": 0,
+     "composed-reused": 0,
+     "composition-dispatches": 0,
+     "composition-gpu-samples": 0
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ]
+   },
+   "corrected_clip_with_level_1": {
+    "clip_sha256": "1ffc6951418a1009a48f8c06d4d8c9e932399c749b7edead09b0370a25398853",
+    "samples_with_a_report": 21,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      false
+     ],
+     "enhancement-layer-zero-residual": [
+      true
+     ]
+    },
+    "final_counters": {
+     "renders": 196,
+     "composed-fresh": 0,
+     "composed-reused": 0,
+     "composition-dispatches": 0,
+     "composition-gpu-samples": 0
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ]
+   },
+   "before_the_correction": {
+    "samples_with_a_report": 21,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      false
+     ],
+     "enhancement-layer-nlq-active": [
+      false
+     ],
+     "enhancement-layer-zero-residual": [
+      false
+     ]
+    },
+    "final_counters": {
+     "renders": 196,
+     "composed-fresh": 0,
+     "composed-reused": 0,
+     "composition-dispatches": 0,
+     "composition-gpu-samples": 0
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ]
+   }
+  },
+  "interpolation": {
+   "options": "--interpolation --video-sync=display-resample, clip fel-plus",
+   "corrected": {
+    "samples_with_a_report": 21,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      true
+     ],
+     "enhancement-layer-zero-residual": [
+      false
+     ]
+    },
+    "final_counters": {
+     "renders": 2314,
+     "composed-fresh": 310,
+     "composed-reused": 2004,
+     "composition-dispatches": 1850,
+     "composition-gpu-samples": 1848
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "renders_without_an_attested_composition": 0
+   },
+   "before_the_correction": {
+    "samples_with_a_report": 21,
+    "display_mapping_active_in_any_sample": false,
+    "values_read_in_all_samples": {
+     "enhancement-layer-composed": [
+      true
+     ],
+     "enhancement-layer-nlq-active": [
+      true
+     ],
+     "enhancement-layer-zero-residual": [
+      false
+     ]
+    },
+    "final_counters": {
+     "renders": 2407,
+     "composed-fresh": 95,
+     "composed-reused": 1975,
+     "composition-dispatches": 1926,
+     "composition-gpu-samples": 1924
+    },
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "renders_without_an_attested_composition": 337
+   }
+  },
+  "screenshots": {
+   "method": "Eight screenshots of one paused frame, then a redraw. Samples must not exceed dispatches.",
+   "corrected": {
+    "before": {
+     "renders": 43,
+     "composed-fresh": 43,
+     "composed-reused": 0,
+     "composition-dispatches": 86,
+     "composition-gpu-samples": 84
+    },
+    "after_eight_screenshots": {
+     "renders": 45,
+     "composed-fresh": 43,
+     "composed-reused": 2,
+     "composition-dispatches": 102,
+     "composition-gpu-samples": 100
+    }
+   },
+   "before_the_correction": {
+    "before": {
+     "renders": 43,
+     "composed-fresh": 43,
+     "composed-reused": 0,
+     "composition-dispatches": 86,
+     "composition-gpu-samples": 84
+    },
+    "after_eight_screenshots": {
+     "renders": 45,
+     "composed-fresh": 43,
+     "composed-reused": 2,
+     "composition-dispatches": 86,
+     "composition-gpu-samples": 100
+    }
+   }
+  },
+  "software_vulkan_probe": "A renderer probe on lavapipe mixed two frames whose current frame covered 0.05% of the refresh. The corrected renderer reported the other frame, which supplied the picture; the earlier one reported none. When both contributed, both versions reported the current frame. For a minimal-layer RPU whose mapping was declined, the corrected renderer reported a zero residual and the earlier one nothing; with mapping bypassed, or with a damaged RPU, neither did. The earlier single-image, unused-layer and failed-acquire cases still pass."
  }
 }
