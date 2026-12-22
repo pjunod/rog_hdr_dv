@@ -407,3 +407,4 @@ d55b7b9be924d7cfc2fd71f940f4f079f99a2b2a50bddd82e14365f6b6a5a3ad  patches/ubuntu
 42856c1fa47a3f3294b323ab35873db3c841680253a5ea08acb3b0d6b1115c37  patches/mpv-fel-system-dv/0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch
 864a7fe3005ac9fac1a3e481b629771ee0245d13d889c280584d4ac895d363a8  patches/mpv-fel-system-dv/0025-accept-an-inherited-DRM-lease.patch
 0895596cd5429af7a6f84735fa2aef61ab543eb32e2617213d8d20746e7e8d41  patches/mpv-fel-system-dv/0026-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch
+ef8e20c0df61e501ce30f92d95784d0f4881039c8cfca9230094527e51d5f4ac  patches/mpv-fel-system-dv/0027-wait-for-a-late-enhancement-frame.patch

@@ -1,5 +1,8 @@
 # Status — what is working and what remains
 
+**December 21, 2026 — FEL pictures shown without their enhancement layer.**
+The installed mpv (5.11) can show a picture without its enhancement layer when that layer is decoded late, mostly just after a seek. It did so in 8 of 16 library titles, in runs of 8 seeks each. [Patch 0027](FEL_LAYER_PAIRING.md#on-real-titles) gives the seek target to both layers' decoders, waits for a late enhancement picture, and reports any picture shown without one. A local build with it lost none on the same titles and seeks. This was untimed software decoding without audio on a shared host. No package is published, and the check on the ROG is pending.
+
 **December 21, 2026 — TrueHD start timing checked in the built package.**
 In a container with null outputs and the ROG's FFmpeg, the unpublished mpv `+rogdv5.12` starts TrueHD passthrough together with decoded audio. From the beginning of a file, the installed `+rogdv5.11` starts it 20 ms late, or 38 ms at 44.1 kHz ([receipt](../evidence/mpv-rogdv512-truehd-timing-20261221.json)). Timing at a receiver is still unmeasured.
 
