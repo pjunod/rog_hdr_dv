@@ -2,7 +2,8 @@
  * The player binary stays unmodified. Only HEVC decoders are traced.
  * An AU's identity is a hash of its enhancement-layer slice NAL: the base
  * packet carries it wrapped (type 63), the enhancement packet unwrapped. It
- * does not depend on timestamps. Output goes to $PICTURE_TRACE.
+ * does not depend on timestamps. The shim borrows AVPacket.opaque and gives the
+ * player's own value back on the frame; S lines end with that value. Output goes to $PICTURE_TRACE.
  * $ENHANCEMENT_DELAY_US slows the enhancement decoder by that much per packet,
  * which makes a late enhancement picture certain instead of a matter of load. */
 #define _GNU_SOURCE
@@ -16,7 +17,8 @@
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static FILE *out;
-static struct { AVCodecContext *c; int64_t n; } tab[64];
+enum { KEEP = 512 };  /* more packets than a decoder ever holds */
+static struct { AVCodecContext *c; int64_t n; void *own[KEEP]; } tab[64];
 
 #define REAL(name) ({ \
     static __typeof__(&name) real_##name; \
@@ -99,6 +101,7 @@ int avcodec_send_packet(AVCodecContext *c, const AVPacket *k)
     pthread_mutex_lock(&lock);
     int s = slot(c);
     int64_t n = tab[s].n + 1;
+    tab[s].own[n % KEEP] = k->opaque;
     pthread_mutex_unlock(&lock);
     q->opaque = (void *)(intptr_t)n;
     int r = REAL(avcodec_send_packet)(c, q);
@@ -107,8 +110,9 @@ int avcodec_send_packet(AVCodecContext *c, const AVPacket *k)
         uint64_t id = identity(k, &wrapped);
         pthread_mutex_lock(&lock);
         tab[s].n = n;
-        fprintf(log_file(), "S %d %lld %lld %lld %d %016llx %d\n", s, (long long)n,
-                (long long)k->pts, (long long)k->dts, wrapped, (unsigned long long)id, k->size);
+        fprintf(log_file(), "S %d %lld %lld %lld %d %016llx %d %llx\n", s, (long long)n,
+                (long long)k->pts, (long long)k->dts, wrapped, (unsigned long long)id, k->size,
+                (unsigned long long)(uintptr_t)k->opaque);
         pthread_mutex_unlock(&lock);
         const char *delay = getenv("ENHANCEMENT_DELAY_US");
         if (delay && !wrapped)
@@ -123,8 +127,11 @@ int avcodec_receive_frame(AVCodecContext *c, AVFrame *f)
     int r = REAL(avcodec_receive_frame)(c, f);
     if (r >= 0 && c->codec_id == AV_CODEC_ID_HEVC) {
         pthread_mutex_lock(&lock);
-        fprintf(log_file(), "R %d %lld %lld %s\n", slot(c), (long long)(intptr_t)f->opaque,
+        int s = slot(c);
+        int64_t n = (intptr_t)f->opaque;
+        fprintf(log_file(), "R %d %lld %lld %s\n", s, (long long)n,
                 (long long)f->pts, av_get_pix_fmt_name(f->format));
+        f->opaque = n > 0 ? tab[s].own[n % KEEP] : NULL;
         fflush(out);
         pthread_mutex_unlock(&lock);
     }

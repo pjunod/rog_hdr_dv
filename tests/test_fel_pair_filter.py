@@ -8,9 +8,9 @@ equal the candidate tree's file, compiles them unmodified against the minimal
 mpv declarations in tests/fel_pair_filter, and runs it over dual-layer frame
 sequences whose picture identity is known. See docs/FEL_LAYER_PAIRING.md.
 
-The expected table records what the filter does today, wrong pairs included
-(effort E-9B11A1F45D). A fix that pairs by picture identity changes those rows
-to zero wrong pairs; any other change to a row is a behaviour change to review.
+The filter must never compose two different pictures (effort E-9B11A1F45D). The
+expected table records what else it does; a change to a row is a behaviour
+change to review.
 """
 
 import hashlib
@@ -29,6 +29,7 @@ HERE = ROOT / "tests/fel_pair_filter"
 SERIES = ROOT / "patches/mpv-fel-system-dv"
 FILTER = "filters/f_enhancement_pair.c"
 HEADER = "filters/f_enhancement_pair.h"
+AU_ID = "demux/au_id.h"  # New in the series: how mpv builds picture identities.
 
 BASE_COMMIT = "b0841e8c4d156b8403dc1876c4cbd9011eb583f3"
 UPSTREAM_SHA256 = {
@@ -36,32 +37,48 @@ UPSTREAM_SHA256 = {
     "f_enhancement_pair.h": "a8babd423c326498a6942347dd92897705f88928084cc9afd43ccd0a020e6447",
 }
 CANDIDATE_SHA256 = {
-    "f_enhancement_pair.c": "85863e90954a37860b2a53d446ab16537619f49f020fff1d4d5db89f586693b3",
-    "f_enhancement_pair.h": "e9b71dfa96e877f72782e7454c695d5da38eecd8b5810161eaed4903d07c59ce",
+    "f_enhancement_pair.c": "f7515eb3d7309bd835131f6a9467484663973191fe6c75924ac733a5d9a2ee82",
+    "f_enhancement_pair.h": "4b3f33bd7b5c3a469a069c8aeddfa2d86392094a1748b4c12221c2b9ee2097aa",
+    "au_id.h": "45eb843cf4e39e5ddf6313fdb90dccfcd157ea30575a5882dc967cbb397c9751",
 }
 FILTER_PATCHES = ["0001-match-enhancement-pictures-and-validate-Wayland-signals.patch",
-                  "0027-wait-for-a-late-enhancement-frame.patch"]
+                  "0027-wait-for-a-late-enhancement-frame.patch",
+                  "0028-pair-enhancement-layers-by-picture.patch"]
 
 # exact, wrong, base-only, enhancement frames dropped as older than the base;
-# then why each base picture went out alone: enhancement EOF, a newer
-# enhancement picture, a full queue. The untimed rows depend on the frame rate
-# mpv guesses timestamps from (25 fps fallback, or the stream's rate).
+# then why each base picture went out alone: enhancement EOF, an enhancement
+# decoder that went past it, a picture that cannot be identified.
 EXPECTED = {
     "aligned": (6, 0, 0, 0, (0, 0, 0)),
     "enhancement_late_within_queue": (8, 0, 0, 0, (0, 0, 0)),
     "enhancement_late_beyond_queue": (11, 0, 0, 0, (0, 0, 0)),
     "enhancement_restarts_far_behind_base": (8, 0, 0, 9, (0, 0, 0)),
     "base_skips_to_seek_target": (10, 0, 0, 4, (0, 0, 0)),
-    "equal_timestamps_on_different_pictures": (3, 2, 0, 0, (0, 0, 0)),
-    "enhancement_without_timestamps": (4, 0, 2, 1, (0, 2, 0)),
-    "enhancement_without_timestamps_one_lost": (1, 3, 2, 1, (1, 1, 0)),
-    "enhancement_without_timestamps_23976": (1, 0, 5, 4, (0, 5, 0)),
-    "enhancement_without_timestamps_one_lost_23976": (1, 0, 5, 4, (1, 4, 0)),
+    "equal_timestamps_on_different_pictures": (4, 0, 1, 1, (0, 1, 0)),
+    "enhancement_without_timestamps": (6, 0, 0, 0, (0, 0, 0)),
+    "enhancement_without_timestamps_one_lost": (5, 0, 1, 0, (0, 1, 0)),
+    "enhancement_without_timestamps_23976": (6, 0, 0, 0, (0, 0, 0)),
+    "enhancement_without_timestamps_one_lost_23976": (5, 0, 1, 0, (0, 1, 0)),
     "enhancement_picture_lost": (4, 0, 1, 0, (0, 1, 0)),
     "enhancement_starts_later": (3, 0, 2, 0, (0, 2, 0)),
     "seek": (5, 0, 0, 0, (0, 0, 0)),
     "base_ends_first": (3, 0, 1, 0, (1, 0, 0)),
     "base_and_enhancement_interleave_in_bursts": (8, 0, 0, 0, (0, 0, 0)),
+    "repeated_timestamp_and_enhancement_lost": (4, 0, 1, 0, (0, 1, 0)),
+    "base_picture_lost": (4, 0, 0, 1, (0, 0, 0)),
+    "enhancement_disjoint_from_base": (2, 0, 8, 0, (0, 8, 0)),
+    "two_tracks": (4, 0, 1, 0, (0, 1, 0)),
+    "two_tracks_enhancement_without_timestamps": (0, 0, 3, 3, (0, 0, 3)),
+    "two_tracks_base_without_timestamps": (0, 0, 3, 0, (0, 0, 3)),
+    "two_tracks_one_enhancement_timestamp_missing": (3, 0, 1, 1, (0, 1, 0)),
+    "disc_clip_reuses_timestamps": (6, 0, 6, 0, (0, 6, 0)),
+    "decoders_return_no_identity": (0, 0, 4, 0, (0, 0, 4)),
+    "two_tracks_long_enhancement_without_timestamps": (0, 0, 11, 11, (0, 0, 11)),
+    "two_tracks_unidentified_pictures_in_both_layers": (2, 0, 1, 2, (0, 0, 1)),
+    "two_tracks_queue_full_behind_unidentified_enhancement": (2, 0, 0, 8, (0, 0, 0)),
+    "enhancement_ends_on_orphan": (1, 0, 2, 0, (2, 0, 0)),
+    "orphan_enhancement_with_late_timestamp": (8, 0, 0, 1, (0, 0, 0)),
+    "both_heads_without_partner": (4, 0, 1, 1, (0, 1, 0)),
 }
 
 
@@ -86,7 +103,8 @@ class SeriesSourceTests(unittest.TestCase):
         entry = next(i for i in sources["series"] if i["component"] == "mpv-fel-system-dv")
         self.assertEqual(entry["base_commit"], BASE_COMMIT,
                          "the series moved base: refetch upstream and update the digests")
-        for path, expected in ((FILTER, FILTER_PATCHES), (HEADER, FILTER_PATCHES[1:])):
+        for path, expected in ((FILTER, FILTER_PATCHES), (HEADER, FILTER_PATCHES[1:]),
+                               (AU_ID, FILTER_PATCHES[2:])):
             touching = [n for n in series_names() if file_hunks((SERIES / n).read_text(), path)]
             self.assertEqual(touching, expected)
 
@@ -114,13 +132,15 @@ class PairFilterTests(unittest.TestCase):
         for name in FILTER_PATCHES:
             text = (SERIES / name).read_text()
             diff = cls.work / "filter.diff"
-            diff.write_text("".join(file_hunks(text, p) or "" for p in (FILTER, HEADER)))
+            diff.write_text("".join(file_hunks(text, p) or "" for p in (FILTER, HEADER, AU_ID)))
             subprocess.run(["git", "apply", "-p1", str(diff)], cwd=tree, check=True)
-        cls.source = {Path(p).name: sha256((tree / p).read_bytes()) for p in (FILTER, HEADER)}
+        cls.source = {Path(p).name: sha256((tree / p).read_bytes()) for p in (FILTER, HEADER, AU_ID)}
         build = cls.work / "build"
         build.mkdir()
         shutil.copy(tree / FILTER, build)
         shutil.copy(tree / HEADER, build)
+        (build / "demux").mkdir()
+        shutil.copy(tree / AU_ID, build / "demux")
         for stub in (HERE / "filters").glob("*.h"):
             shutil.copy(stub, build)
         runner = cls.work / "run_pair_filter"
@@ -149,6 +169,7 @@ class PairFilterTests(unittest.TestCase):
         self.assertEqual(self.leaked, 0)
         for name, r in self.results.items():
             with self.subTest(name):
+                self.assertEqual(r["wrong_pairs"], 0)
                 self.assertTrue(r["eof"])
                 self.assertFalse(r["failed"])
                 self.assertEqual(r["unreported"], 0)
@@ -169,7 +190,11 @@ class PairFilterTests(unittest.TestCase):
                                   r["dropped_enhancement"]), (exact, wrong, base_only, dropped))
                 self.assertEqual((r["alone_after_enhancement_eof"],
                                   r["alone_before_newer_enhancement"],
-                                  r["alone_on_full_queue"]), alone)
+                                  r["alone_without_identity"]), alone)
+
+    def test_a_later_pair_settles_the_pictures_before_it(self):
+        # Without waiting for the queues to fill.
+        self.assertLessEqual(self.results["both_heads_without_partner"]["peak_base_queue"], 2)
 
 
 if __name__ == "__main__":
