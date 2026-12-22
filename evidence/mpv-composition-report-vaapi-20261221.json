@@ -111,7 +111,6 @@
  },
  "modifier_meaning": "0x0100000000000002 is I915_FORMAT_MOD_Y_TILED. One modifier is listed per referenced DMA-BUF object.",
  "fifo_control": "With --vulkan-swap-mode=fifo both the candidate and the unmodified baseline mpv and renderer stopped presenting within about a second on this headless compositor, so the stall also occurs without the candidate. Its cause was not investigated.",
- "not_covered": "No NVIDIA device, no Arc device, no 2160p clip, no HDR output or physical display. No run had display mapping active, so a mapped minimal layer was not exercised, and the minimal-layer clip is synthetic. The fallback for an older renderer without the report was not run. A render that bypasses the Dolby mapper, for example for an ICC profile, does not classify a minimal layer. The software-Vulkan probe and the baseline's fifo stall have no published raw output. The GPU times are diagnostics on a host under other load. Attestation says that the renderer composed the layer; picture accuracy was not measured here.",
  "merged_series_recheck": {
   "date_utc": "2026-12-22",
   "mpv_sha256": "ecafcd7b6c279c7915c00f9ad0d6c160c7c10367156097e2a014cc88a3468cc3",
@@ -437,5 +436,89 @@
    }
   },
   "software_vulkan_probe": "A renderer probe on lavapipe mixed two frames whose current frame covered 0.05% of the refresh. The corrected renderer reported the other frame, which supplied the picture; the earlier one reported none. When both contributed, both versions reported the current frame. For a minimal-layer RPU whose mapping was declined, the corrected renderer reported a zero residual and the earlier one nothing; with mapping bypassed, or with a damaged RPU, neither did. The earlier single-image, unused-layer and failed-acquire cases still pass."
- }
+ },
+ "series_0001_0028_recheck": {
+  "date_utc": "2026-12-22",
+  "mpv_sha256": "1aaf9d88054b2434fa555d9a78d5ed6b32bc2e2480a355d33619655b4a21cf2c",
+  "renderer_sha256": "d84b0e78ea12116c8b8b7688765fdda2754e2fec82b4120111a6760925f56abf",
+  "source": "mpv-fel-system-dv patches 0001-0028, tree c83fd245ce0ec44c16359cc6b63d2205d5b29b9d, built without compiler warnings; the renderer is the one from review_fix_recheck.",
+  "reason": "Patch 0028, which pairs the two layers by picture, reached main after the runs above.",
+  "runs": {
+   "fel-plus": {
+    "renders": 190,
+    "composed-fresh": 184,
+    "composed-reused": 6,
+    "composition-dispatches": 368,
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "enhancement-layer-composed_in_every_sample": true,
+    "renders_without_an_attested_composition": 0
+   },
+   "fel-plus-l1": {
+    "renders": 193,
+    "composed-fresh": 187,
+    "composed-reused": 6,
+    "composition-dispatches": 374,
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "enhancement-layer-composed_in_every_sample": true,
+    "renders_without_an_attested_composition": 0
+   },
+   "fel-neutral": {
+    "renders": 194,
+    "composed-fresh": 188,
+    "composed-reused": 6,
+    "composition-dispatches": 376,
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "enhancement-layer-composed_in_every_sample": true,
+    "renders_without_an_attested_composition": 0
+   }
+  },
+  "interpolation": {
+   "renders": 2561,
+   "composed-fresh": 343,
+   "composed-reused": 2218,
+   "composition-dispatches": 2048,
+   "vo_and_decoder_drops": [
+    0,
+    0
+   ],
+   "enhancement-layer-composed_in_every_sample": true,
+   "renders_without_an_attested_composition": 0
+  },
+  "minimal_layer": {
+   "mel-plus": {
+    "renders": 195,
+    "composed-fresh": 0,
+    "composed-reused": 0,
+    "composition-dispatches": 0,
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "enhancement-layer-composed_in_every_sample": true,
+    "enhancement-layer-zero-residual_in_every_sample": true
+   },
+   "mel-plus-l1": {
+    "renders": 195,
+    "composed-fresh": 0,
+    "composed-reused": 0,
+    "composition-dispatches": 0,
+    "vo_and_decoder_drops": [
+     0,
+     0
+    ],
+    "enhancement-layer-composed_in_every_sample": true,
+    "enhancement-layer-zero-residual_in_every_sample": true
+   }
+  }
+ },
+ "not_covered": "No NVIDIA device, no Arc device, no 2160p clip, no HDR output or physical display. No run had display mapping active, so a mapped minimal layer was not exercised, and the minimal-layer clip is synthetic. The fallback for an older renderer without the report was not run. A render that bypasses the Dolby mapper, for example for an ICC profile, does not classify a minimal layer. The software-Vulkan probe and the baseline's fifo stall have no published raw output. The GPU times are diagnostics on a host under other load. Attestation says that the renderer composed the layer; picture accuracy was not measured here. Patches 0001-0028 together were run only on this Intel device."
 }

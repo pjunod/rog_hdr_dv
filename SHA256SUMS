@@ -410,3 +410,4 @@ d55b7b9be924d7cfc2fd71f940f4f079f99a2b2a50bddd82e14365f6b6a5a3ad  patches/ubuntu
 9d98c831ada20e7ef144a95aa4353ab3c9e69a377ccd88651cf23b2e886014e5  patches/libplacebo-fel-system-dv/0004-compose-admitted-native-fel-masters-with-ccm001.patch
 fafc571c368a421985afa648f1ac4d562356f7121f0debeef9f9ac9b1c6885bd  patches/libplacebo-fel-system-dv/0005-expose-dolby-vision-enhancement-composition-reports.patch
 6e54c9769041f9fc75a0dd500b371ab766aa48d05feaf489bb59e78e745b1863  patches/mpv-fel-system-dv/0027-wait-for-a-late-enhancement-frame.patch
+2f3dc195e23a6d73bc85e2e686cc50d18e026ffcb3b873ed54f7145487f70092  patches/mpv-fel-system-dv/0028-pair-enhancement-layers-by-picture.patch

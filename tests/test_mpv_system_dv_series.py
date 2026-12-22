@@ -28,6 +28,7 @@ MAT_RATE_PATCH = "0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch"
 LEASE_PATCH = "0025-accept-an-inherited-DRM-lease.patch"
 VSIF_PATCH = "0026-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch"
 LATE_ENHANCEMENT_PATCH = "0027-wait-for-a-late-enhancement-frame.patch"
+PICTURE_IDENTITY_PATCH = "0028-pair-enhancement-layers-by-picture.patch"
 PAUSE_FILL_PATCH = "0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch"
 
 
@@ -41,13 +42,13 @@ class MpvSystemSeriesTests(unittest.TestCase):
         names = (SERIES / "series").read_text().split()
         self.assertEqual(names, entry()["patch_order"])
         self.assertEqual(len(names), entry()["patch_count"])
-        self.assertEqual(names[-19:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
+        self.assertEqual(names[-20:], [WAYLAND_PATCH, RECORD_PATCH, LEVEL_PATCH, NLQ_PATCH,
                                      PIPEWIRE_PATCH, PIPEWIRE_LINK_LOSS_PATCH, TRUEHD_EOF_PATCH,
                                      PCM_FALLBACK_POLICY_PATCH, ENCODED_LINK_DEADLINE_PATCH,
                                      DOLBY_SEEK_PATCH, DOLBY_RT_PATCH,
                                      DOLBY_ALIGN_PATCH, IMPORT_PATCH, MAT_PTS_PATCH,
                                      MAT_RATE_PATCH, PAUSE_FILL_PATCH, LEASE_PATCH, VSIF_PATCH,
-                                     LATE_ENHANCEMENT_PATCH])
+                                     LATE_ENHANCEMENT_PATCH, PICTURE_IDENTITY_PATCH])
         self.assertEqual(sorted(names), sorted(p.name for p in SERIES.glob("*.patch")))
         sums = dict(line.split("  ", 1)[::-1] for line in (ROOT / "SHA256SUMS").read_text().splitlines() if line)
         for name in names:
