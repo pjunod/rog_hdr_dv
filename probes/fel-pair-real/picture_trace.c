@@ -2,12 +2,15 @@
  * The player binary stays unmodified. Only HEVC decoders are traced.
  * An AU's identity is a hash of its enhancement-layer slice NAL: the base
  * packet carries it wrapped (type 63), the enhancement packet unwrapped. It
- * does not depend on timestamps. Output goes to $PICTURE_TRACE. */
+ * does not depend on timestamps. Output goes to $PICTURE_TRACE.
+ * $ENHANCEMENT_DELAY_US slows the enhancement decoder by that much per packet,
+ * which makes a late enhancement picture certain instead of a matter of load. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <libavcodec/avcodec.h>
 #include <libavutil/pixdesc.h>
 
@@ -107,6 +110,9 @@ int avcodec_send_packet(AVCodecContext *c, const AVPacket *k)
         fprintf(log_file(), "S %d %lld %lld %lld %d %016llx %d\n", s, (long long)n,
                 (long long)k->pts, (long long)k->dts, wrapped, (unsigned long long)id, k->size);
         pthread_mutex_unlock(&lock);
+        const char *delay = getenv("ENHANCEMENT_DELAY_US");
+        if (delay && !wrapped)
+            usleep((useconds_t)atoi(delay));
     }
     av_packet_free(&q);
     return r;

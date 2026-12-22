@@ -55,6 +55,19 @@ def analyze(trace, log):
     text = "\n".join(log)
     for why in ("el_eof", "el_newer", "queue_full"):
         out["base_only_" + why] = len(re.findall(r"emitting BL \S+ alone \(" + why, text))
+    # A precise seek discards what comes before its target; the rest is shown.
+    target = None
+    for line in log:
+        m = re.search(r"hr-seek, skipping to (\S+)", line)
+        if m:
+            target = float(m[1])
+        elif "queuing seek to" in line:
+            target = None
+        m = re.search(r"emitting BL (\S+) alone", line)
+        if m:
+            shown = target is None or float(m[1]) >= target - 0.005
+            out["base_only_shown" if shown else "base_only_before_target"] += 1
+    out["base_only_warnings"] = text.count("Showing base layer only")
     out["stale_el_dropped"] = text.count("dropping stale EL")
     out["seeks_done"] = max(0, text.count("RESTART ") - 1)
     out["made_up_pts"] = text.count("No video PTS")

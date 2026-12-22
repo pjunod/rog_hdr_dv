@@ -1,5 +1,8 @@
 # Status — what is working and what remains
 
+**December 21, 2026 — FEL pictures lost after a seek.**
+The installed mpv (5.11) can show a picture without its enhancement layer after a seek. It did so in 8 of 16 library titles, within 8 seeks each. [Patch 0027](FEL_LAYER_PAIRING.md#on-real-titles) gives the seek target to both layers' decoders, waits for a late enhancement picture, and reports any picture shown without one. A local build with it lost none on the same titles and seeks. This was software decoding on a shared host. No package is published, and the check on the ROG is pending.
+
 **December 21, 2026 — Pause bursts checked on a television.**
 Audio-only test builds with and without [patch 0024](SYSTEM_DOLBY_VISION.md#pause-bursts-in-dolby-carrier-gaps) played E-AC-3 and TrueHD to a Hisense television. The laptop microphone found no tone dropout of 100 ms or more with either build. After a stall the tone returned within 0.06 s of the build without the patch, and no click or loud steady noise was detected. The microphone was overdriven, so clicks during a stall are not ruled out, and each combination was played once ([evidence](../evidence/mpv-pause-burst-hisense-20261221.json)).
 
