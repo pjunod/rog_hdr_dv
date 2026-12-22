@@ -116,7 +116,7 @@ What S3 decides at the television:
 packaging/dv-hdmi-tools/build.sh NEW-OUTPUT-DIR
 ```
 
-The build needs the `Build-Depends` in its `debian/control`. It compiles the C tools with warnings as errors and runs the four `tests/test_dv_hdmi_*.py` files. The delivery manifest lists it with no installed version, because it follows the order mpv `+rogdv5.11` took: side-load for the attended check, publish after it passes. mpv `+rogdv5.12` (series 0001–0026), which carries the lease and InfoFrame options, is built and follows the same order ([receipt](../evidence/mpv-rogdv512-build-20261221.json)).
+The build needs the `Build-Depends` in its `debian/control`. It compiles the C tools with warnings as errors and runs the four `tests/test_dv_hdmi_*.py` files. The delivery manifest lists it with no installed version, because it follows the order mpv `+rogdv5.11` took: side-load for the attended check, publish after it passes. mpv's lease and InfoFrame options were built in `+rogdv5.12` ([receipt](../evidence/mpv-rogdv512-build-20261221.json)) and published in `+rogdv5.13` before the attended check, by the owner's decision ([receipt](../evidence/mpv-rogdv513-publish-20261222.json)).
 
 The scheduled "Ubuntu packages" workflow builds only Mutter and libdisplay-info. It never builds mpv or these tools.
 
@@ -126,5 +126,5 @@ The scheduled "Ubuntu packages" workflow builds only Mutter and libdisplay-info.
 - libdisplay-info names the version 1 compact 7-byte layout `unique_primaries`. The model reports it as `v1-compact` and does not interpret that flag further.
 - What each route requires of the pixels, the InfoFrame and the output format is outside S0 and S2 (S1).
 - S2 has not run under Mutter, on NVIDIA or with a television. The first attended checks are: Mutter's real response to `monitors-for-lease`; EGL on GBM on a lessee descriptor with NVIDIA 615; and whether nvidia-drm accepts `HDR_OUTPUT_METADATA` and `NV_HDMI_VSIF_METADATA` from a lessee.
-- mpv's lease and InfoFrame options are in an unpublished `+rogdv5.12` package linked against libplacebo 7.387. They have not run on a real DRM device.
+- mpv's lease and InfoFrame options are in the published `+rogdv5.13` package, linked against libplacebo 7.387. They have not run on a real DRM device.
 - No Hades, CB1 or other GPL code or test vector was used. libdisplay-info is MIT.
