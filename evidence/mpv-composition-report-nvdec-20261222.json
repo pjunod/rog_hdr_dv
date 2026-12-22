@@ -1,0 +1,154 @@
+{
+ "kind": "headless NVIDIA NVDEC runtime receipt",
+ "date_utc": "2026-12-22",
+ "candidate": {
+  "repository_commit": "8148b960117a73c6511c693b0d30f8341d0862af",
+  "mpv_sha256": "f6d5cb8d8e70082ed728e45035a4e2c4b8e693e1f8bc8c9055933eb1711b6f0a",
+  "renderer_sha256": "02ca6d1b11cb97b6b2f44e98d0ae35ceaf236602a40983530e9cf3be5bef20b0",
+  "difference_from_the_intel_receipt": "The mpv in mpv-composition-report-vaapi-20261221.json was built without CUDA support and cannot use NVDEC. This one is built from the same patched source with -Dcuda-hwaccel=enabled -Dcuda-interop=enabled added; the generated configuration differs only in the three CUDA/ffnvcodec switches and the option and feature strings. The renderer library is byte-identical."
+ },
+ "environment": "NVIDIA GeForce RTX 4080 Laptop GPU, driver 620.73.04, headless Weston 16 rendering on the same GPU, SDR output, private FFmpeg runtime, unprivileged scope capped at 2 GiB and 2 CPUs; peak memory 558 MiB for the NVIDIA runs. CI work was running on the host.",
+ "method": "mpv --hwdec=nvdec --vulkan-swap-mode=mailbox, the same 1080p synthetic Profile 7 clips as the Intel receipt, looped for 8 s and sampled every 0.5 s through the properties, then paused with six OSD redraws",
+ "runs": {
+  "fel-plus": {
+   "clip_sha256": "79837a45752f15b48d9ffa2be9eca6245014061a8e96532464cd69072f05d09c",
+   "samples_with_a_report": 20,
+   "every_sample_fresh_plus_reused_equals_renders": true,
+   "every_sample_two_dispatches_per_fresh_composition": true,
+   "display_mapping_active_in_any_sample": false,
+   "hwdec_current": [
+    "nvdec"
+   ],
+   "both_layers_acquired_from_hardware_frames_in_every_sample": true,
+   "at_pause": {
+    "renders": 164,
+    "composed-fresh": 164,
+    "composed-reused": 0,
+    "composition-dispatches": 328,
+    "composition-gpu-samples": 326,
+    "composition-gpu-ns": 9321056
+   },
+   "after_paused_redraws": {
+    "renders": 170,
+    "composed-fresh": 165,
+    "composed-reused": 5,
+    "composition-dispatches": 330,
+    "composition-gpu-samples": 328,
+    "composition-gpu-ns": 9381088
+   },
+   "vo_and_decoder_drops": [
+    0,
+    0
+   ]
+  },
+  "fel-plus-l1": {
+   "clip_sha256": "3745b90f0481d20bebd34acc8502128163e82147e2c14d07db9acc253b7c7fba",
+   "samples_with_a_report": 20,
+   "every_sample_fresh_plus_reused_equals_renders": true,
+   "every_sample_two_dispatches_per_fresh_composition": true,
+   "display_mapping_active_in_any_sample": false,
+   "hwdec_current": [
+    "nvdec"
+   ],
+   "both_layers_acquired_from_hardware_frames_in_every_sample": true,
+   "at_pause": {
+    "renders": 170,
+    "composed-fresh": 170,
+    "composed-reused": 0,
+    "composition-dispatches": 340,
+    "composition-gpu-samples": 338,
+    "composition-gpu-ns": 9629760
+   },
+   "after_paused_redraws": {
+    "renders": 176,
+    "composed-fresh": 170,
+    "composed-reused": 6,
+    "composition-dispatches": 340,
+    "composition-gpu-samples": 338,
+    "composition-gpu-ns": 9629760
+   },
+   "vo_and_decoder_drops": [
+    0,
+    0
+   ]
+  },
+  "fel-neutral": {
+   "clip_sha256": "5e6afb16245983ab0eeb001e6bfc2f7aeaea96d0143ba43ee5d63445f4f48526",
+   "samples_with_a_report": 20,
+   "every_sample_fresh_plus_reused_equals_renders": true,
+   "every_sample_two_dispatches_per_fresh_composition": true,
+   "display_mapping_active_in_any_sample": false,
+   "hwdec_current": [
+    "nvdec"
+   ],
+   "both_layers_acquired_from_hardware_frames_in_every_sample": true,
+   "at_pause": {
+    "renders": 172,
+    "composed-fresh": 172,
+    "composed-reused": 0,
+    "composition-dispatches": 344,
+    "composition-gpu-samples": 342,
+    "composition-gpu-ns": 9620128
+   },
+   "after_paused_redraws": {
+    "renders": 178,
+    "composed-fresh": 172,
+    "composed-reused": 6,
+    "composition-dispatches": 344,
+    "composition-gpu-samples": 342,
+    "composition-gpu-ns": 9620128
+   },
+   "vo_and_decoder_drops": [
+    0,
+    0
+   ]
+  }
+ },
+ "check_changed_after_the_run": "The check used during the run required no fresh composition while paused and failed fel-plus, which composed once more on its first paused redraw. The dispatch count rose by two with it, so the composition took place and was reported correctly. mpv keeps a composed frame for reuse only when it is drawn while paused; in fel-plus no frame was drawn between the pause and the first redraw, and the log shows the cache texture being created at that redraw. The check now allows one fresh composition while paused and requires two dispatches per fresh composition in every sample. All three clips pass it, and the Intel results of the earlier receipt still pass.",
+ "controls": {
+  "software_decode": "The build without CUDA fell back to software decoding on this host. Its renders were attested, but the check rejects the run because neither layer came from NVDEC.",
+  "installed_player": "In the same setup the installed mpv 0.42.0-0ubuntu0+rogdv5.11 acquired both layers through NVDEC and reported 0 of 174 fel-plus renders as composed. This is the false negative that the renderer report corrects."
+ },
+ "arc_attempt": {
+  "environment": "Intel Arc Graphics (Meteor Lake) on the same host, VA-API, same mpv binary, headless Weston 16 on that GPU",
+  "fel-plus": {
+   "clip_sha256": "79837a45752f15b48d9ffa2be9eca6245014061a8e96532464cd69072f05d09c",
+   "samples_with_a_report": 21,
+   "every_sample_fresh_plus_reused_equals_renders": true,
+   "every_sample_two_dispatches_per_fresh_composition": true,
+   "display_mapping_active_in_any_sample": false,
+   "hwdec_current": [
+    "vaapi"
+   ],
+   "both_layers_acquired_from_hardware_frames_in_every_sample": true,
+   "at_pause": {
+    "renders": 182,
+    "composed-fresh": 182,
+    "composed-reused": 0,
+    "composition-dispatches": 364,
+    "composition-gpu-samples": 362,
+    "composition-gpu-ns": 127864686
+   },
+   "after_paused_redraws": {
+    "renders": 188,
+    "composed-fresh": 182,
+    "composed-reused": 6,
+    "composition-dispatches": 364,
+    "composition-gpu-samples": 362,
+    "composition-gpu-ns": 127864686
+   },
+   "vo_and_decoder_drops": [
+    0,
+    0
+   ],
+   "base_drm_modifiers": [
+    "0x0100000000000009"
+   ],
+   "enhancement_drm_modifiers": [
+    "0x0100000000000009"
+   ]
+  },
+  "incomplete": "The headless Weston process crashed with a segmentation fault after fel-plus, so fel-plus-l1 and fel-neutral did not run. The cause was not investigated."
+ },
+ "not_covered": "No 2160p clip, HDR output, desktop session or physical display. Arc has one clip only. NVDEC imports do not report DRM modifiers. The GPU times are diagnostics on a host under other load. Attestation says that the renderer composed the layer; picture accuracy was not measured here."
+}

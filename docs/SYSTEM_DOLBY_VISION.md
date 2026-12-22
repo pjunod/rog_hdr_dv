@@ -48,8 +48,9 @@ The source candidate requires the updated ABI 387 SDK header. Binaries built
 with that header preserve the earlier mapping-dependent behavior on older
 ABI 387 runtimes through the optional renderer symbol. The new counters are
 unavailable with those runtimes. A [headless Intel VA-API run](../evidence/mpv-composition-report-vaapi-20261221.json)
-attested every render and read both layers' modifiers. NVIDIA and ROG acceptance
-is pending.
+attested every render and read both layers' modifiers. A [headless NVDEC run](../evidence/mpv-composition-report-nvdec-20261222.json)
+on the RTX 4080 attested every render of the same clips. Acceptance on the ROG's
+desktop and physical display is pending.
 
 ### One system mpv for native launchers
 
