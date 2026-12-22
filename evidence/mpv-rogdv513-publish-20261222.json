@@ -1,0 +1,36 @@
+{
+ "kind": "package build, rehearsal and publication receipt",
+ "date_utc": "2026-12-22",
+ "package": "mpv 0.42.0-0ubuntu0+rogdv5.13 (mpv, libmpv2, libmpv-dev; amd64)",
+ "source": {
+  "series": "patches/mpv-fel-system-dv 0001-0028 as merged at 1c878b9 (PR 132)",
+  "candidate_tree": "00b009de2a4e29b294326ea7dbb5f140e3c7a872",
+  "not_included": "The later revision of patches 0021 and 0027 (PR 133). It is paired with an unpublished renderer.",
+  "procedure": "The +rogdv5.12 procedure (evidence/mpv-rogdv512-build-20261221.json) with patches 0027 and 0028 added, quilt fuzz 0. Throwaway ubuntu:26.10 container on a shared fleet host under claim."
+ },
+ "sha256": {
+  "mpv_0.42.0-0ubuntu0+rogdv5.13_amd64.deb": "3c8890c023a20dd04d824e497e6cbb11f7792cc31bea7b5e88269347b55057fe",
+  "libmpv2_0.42.0-0ubuntu0+rogdv5.13_amd64.deb": "85366565ada97a4d94f3f513856d308d739d3aa09633635404326d82f73181cc",
+  "libmpv-dev_0.42.0-0ubuntu0+rogdv5.13_amd64.deb": "d1f1078c528d5c2b49c3b41c7c4d1fe0b2b9d0417fe060e6d17b4d8e032b2f77"
+ },
+ "compiler_warnings": 0,
+ "upgrade_rehearsal": {
+  "where": "A fresh ubuntu:26.10 container with the published 5.11, FFmpeg +rogdv4.5, renderer and provider packages, from a local APT repository pinned at 1001. Not the ROG.",
+  "result": "apt upgrade changed mpv only: 1 upgraded, 0 new, 0 removed, 0 kept back. dpkg --audit and dpkg -V were clean and every library resolved. Downgrading to 5.11 and upgrading again worked."
+ },
+ "playback_checks": {
+  "conditions": "The installed package, software decoding, vo=null, untimed, no audio.",
+  "controls": "Seven synthetic controls behaved as designed; six match the earlier test build field for field, and the seek control differs only in how many pictures were read.",
+  "titles": "Four library titles, from the start and with 8 seeks each: 2,586 base packets, every one with its enhancement packet's identity, 0 pictures shown without their enhancement layer."
+ },
+ "publication": "packaging/delivery/publish.py --project rog_hdr_dv. The signed index was verified over authenticated HTTPS before and after: of 89 packages only the three mpv packages changed, from +rogdv5.11, and the served archives match the hashes above.",
+ "installed": false,
+ "owner_decision": "The owner approved publishing before the attended television and lip-sync checks.",
+ "rollback": "0.42.0-0ubuntu0+rogdv5.11. The repository no longer serves it; the three archives are retained in private storage with the hashes in evidence/mpv-rogdv511-publish-20261219.json.",
+ "not_covered": [
+  "Installation on the ROG and playback of this exact package there",
+  "An operator's verdict on picture and lip sync",
+  "TrueHD timing at a receiver",
+  "The DRM lease and InfoFrame options on a real DRM device or television"
+ ]
+}
