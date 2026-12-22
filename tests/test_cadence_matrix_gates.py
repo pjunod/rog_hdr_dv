@@ -290,5 +290,56 @@ class Window1bRates(unittest.TestCase):
         self.assertIn("unknown H7_VOS entry: gpu", result.stdout)
 
 
+class Window1bPreflight(unittest.TestCase):
+    """One short run must engage VRR before the first measured cell starts."""
+
+    # Stands in for run-one.sh: records the label, writes a capture.
+    STUB = """#!/bin/sh
+mkdir -p "runs/$1"
+echo "$1" >> logs/labels.txt
+printf '%s' "$STUB_CAPTURE" > "runs/$1/capture.json"
+"""
+
+    def run_script(self, vrr):
+        info = ('[CRTC:201:pipe A]:\n\tuapi: enable=yes, active=yes, mode="2560x1600": 240\n')
+        capture = json.dumps({"before": {"i915_display_info": info},
+                              "vrr_samples": [[1.0, [201, vrr]]]})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("tools", "bin", "fixtures/hdr10-standard"):
+                (root / name).mkdir(parents=True)
+            for name in ("window-1b.sh", "presentation_cadence.py"):
+                shutil.copy(ROOT / "tools/cadence" / name, root / "tools" / name)
+            (root / "tools/stub.sh").write_text(self.STUB)
+            for command in ("sudo", "gdbus"):  # never touch the host from a test
+                (root / "bin" / command).write_text("#!/bin/sh\nexit 0\n")
+                (root / "bin" / command).chmod(0o755)
+            (root / "fixtures/hdr10-standard/cadence-hdr10-24-1920x1080-660s.mp4").touch()
+            (root / "fixtures/page-24.html").touch()
+            env = {"PATH": f"{root / 'bin'}:{os.environ.get('PATH', '')}", "HOME": tmp,
+                   "RATES": "24", "GAP": "0", "RUN_ONE": "tools/stub.sh",
+                   "STUB_CAPTURE": capture}
+            result = subprocess.run(["sh", str(root / "tools/window-1b.sh")], cwd=tmp, env=env,
+                                    capture_output=True, text=True, timeout=60)
+            labels = (root / "logs/labels.txt").read_text().split()
+            cells = sorted(p.name for p in (root / "runs").iterdir())
+            kept = (root / "logs/window-1b-preflight/capture.json").exists()
+        return result, labels, cells, kept
+
+    def test_refuses_the_matrix_when_vrr_does_not_engage(self):
+        result, labels, cells, kept = self.run_script(0)
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn("preflight did not engage VRR", result.stdout)
+        self.assertEqual((labels, cells, kept), (["preflight-fs-24"], [], True))
+
+    def test_runs_the_matrix_when_vrr_engages(self):
+        result, labels, cells, kept = self.run_script(1)
+        self.assertIn("WINDOW-1B-DONE", result.stdout)
+        self.assertEqual(labels[0], "preflight-fs-24")
+        self.assertNotIn("preflight-fs-24", cells)   # not a matrix cell
+        self.assertEqual(len(cells), 11)             # h3, two h7, four players x two modes
+        self.assertTrue(kept)
+
+
 if __name__ == "__main__":
     unittest.main()

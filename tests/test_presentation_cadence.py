@@ -355,6 +355,32 @@ def _snap(**over):
     return base
 
 
+class VrrValidity(unittest.TestCase):
+    def capture(self, info, samples):
+        return {"before": {"i915_display_info": info}, "vrr_samples": samples}
+
+    def test_uses_the_active_crtc_whatever_its_id(self):
+        info = _info().replace("CRTC:152", "CRTC:201")
+        on = cadence.vrr_validity(self.capture(info, [[1.0, [152, 0], [201, 1]]]))
+        self.assertEqual((on["valid"], on["crtc"]), (True, 201))
+        off = cadence.vrr_validity(self.capture(info, [[1.0, [152, 1], [201, 0]]]))
+        self.assertFalse(off["valid"])
+        self.assertIn("CRTC 201", off["reason"])
+
+    def test_unknown_or_ambiguous_crtc_is_invalid(self):
+        two = _info().replace("enable=no, active=no", "enable=yes, active=yes")
+        for info in ("unreadable: denied", _info(active="no"), two):
+            result = cadence.vrr_validity(self.capture(info, [[1.0, [152, 1], [160, 1]]]))
+            self.assertFalse(result["valid"])
+            self.assertIsNone(result["crtc"])
+        self.assertFalse(cadence.vrr_validity({})["valid"])
+
+    def test_after_snapshot_is_used_when_the_panel_was_asleep_before(self):
+        capture = self.capture(_info(active="no"), [[1.0, [152, 1]]])
+        capture["after"] = {"i915_display_info": _info()}
+        self.assertTrue(cadence.vrr_validity(capture)["valid"])
+
+
 class LifecycleTests(unittest.TestCase):
     def test_identical_passes_and_ignores_time_and_unlisted_props(self):
         after = _snap(time_mono=99.0)

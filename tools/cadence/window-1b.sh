@@ -46,12 +46,17 @@ LONGEST=$(( FS_SECS > SECS ? FS_SECS : SECS ))
 echo "window-1b: $N runs of ${SECS} s (fullscreen players ${FS_SECS} s), ETA at most about $(( N * (LONGEST + 15) / 60 )) min"
 
 # Refuse before touching anything if any output already exists.
+PREFLIGHT=logs/window-1b-preflight
+for f in "$PREFLIGHT" runs/preflight-fs-24; do
+  [ -e "$f" ] && { echo "refusing to start: $f exists"; exit 2; }
+done
 for l in $LABELS; do
   [ -e "runs/$l" ] && { echo "refusing to start: runs/$l exists"; exit 2; }
 done
 for f in logs/window-1b-start.json logs/window-1b-end.json logs/window-1b-lifecycle.json; do
   [ -e "$f" ] && { echo "refusing to start: $f exists"; exit 2; }
 done
+[ -e "$F/cadence-hdr10-24-1920x1080-660s.mp4" ] || { echo "missing: the 24 fps fixture"; exit 2; }
 for r in $RATES; do
   for f in "$F/cadence-hdr10-$r-1920x1080-660s.mp4" "fixtures/page-$r.html"; do
     [ -e "$f" ] || { echo "missing: $f (pages come from tools/make_webkit_page.py fixtures)"; exit 2; }
@@ -82,6 +87,17 @@ plurx() { # LABEL MODE RATE [EXTRA mpv options...]  (PLURX_SECS, when set, overr
   run "$label" $ps mpv --no-config $g --no-terminal $V --force-seekable=yes --ytdl=no --osc=no \
     --script=$P --length=$ps "$@" "$F/cadence-hdr10-$r-1920x1080-660s.mp4"
 }
+
+# Preflight: a pass is worth its 1.6 hours only if fullscreen playback engages
+# VRR on the panel. One short run proves it before the first measured cell; it
+# is not a matrix cell and stays out of runs/.
+F24=$F/cadence-hdr10-24-1920x1080-660s.mp4
+run preflight-fs-24 10 mpv --no-config --fs --no-terminal --vo=dmabuf-wayland --hwdec=vaapi --length=10 "$F24"
+mv runs/preflight-fs-24 "$PREFLIGHT"
+if ! python3 tools/presentation_cadence.py validity "$PREFLIGHT/capture.json"; then
+  echo "refusing to start the matrix: the preflight did not engage VRR on the panel (see $PREFLIGHT)"
+  exit 3
+fi
 
 # H3: do the on-screen display or the pointer cause extra flips?
 plurx h3-osd-fs-24 fs 24 --osd-level=3 '--osd-msg3=cadence ${playback-time} ${estimated-vf-fps} ${avsync}'

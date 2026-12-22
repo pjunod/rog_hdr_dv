@@ -7,7 +7,8 @@
 #   CAPTURE_ARGS    extra arguments for presentation_cadence.py capture,
 #                   for example "--crc-crtc 152"
 #   EXPECT_VRR=1    this is a fullscreen run: write validity.json, invalid when
-#                   capture.json's vrr_samples never show VRR_ENABLED=1 on CRTC 152
+#                   capture.json's vrr_samples never show VRR_ENABLED=1 on the
+#                   panel's CRTC, which is read from the capture itself
 # Every run also records a display lifecycle snapshot before the player and
 # after it, and the compare verdict (before.json, after.json, lifecycle.json),
 # and samples host load (PSI, loadavg, MemAvailable) into host-load.jsonl.
@@ -70,21 +71,7 @@ if [ -s "$OUT/before.json" ] && [ -s "$OUT/after.json" ]; then
 fi
 VALID=
 if [ "${EXPECT_VRR:-0}" = 1 ]; then
-  VALID=$(python3 - "$OUT" <<'PY'
-import json, sys
-out = sys.argv[1]
-try:
-    samples = json.load(open(out + "/capture.json")).get("vrr_samples", [])
-except (OSError, ValueError):
-    samples = []
-on = any(str(c) == "152" and v == 1 for s in samples for c, v in s[1:])
-doc = {"expect_vrr": True, "crtc": 152, "samples": len(samples), "valid": on}
-if not on:
-    doc["reason"] = "fullscreen run never showed VRR_ENABLED=1 on CRTC 152"
-json.dump(doc, open(out + "/validity.json", "w"))
-print("valid" if on else "INVALID")
-PY
-)
+  if $CADENCE validity "$OUT/capture.json" > "$OUT/validity.json"; then VALID=valid; else VALID=INVALID; fi
   VALID=" validity=$VALID"
 fi
 LOADCPU=$(python3 tools/host_load.py summarise "$OUT/host-load.jsonl" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["cpu_some"]["max"])' 2>/dev/null) || LOADCPU=none

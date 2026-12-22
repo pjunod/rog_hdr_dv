@@ -70,14 +70,18 @@ def rate_of(label):
 CLOCK_MONOTONIC = 1
 
 
-def vrr_summary(capture, crtc="152", window=None, window_source=None):
-    """VRR_ENABLED on `crtc` over the capture and over `window` (first, last)."""
+def vrr_summary(capture, window=None, window_source=None):
+    """VRR_ENABLED on the panel's CRTC over the capture and over `window` (first, last)."""
     samples = capture.get("vrr_samples", [])
+    crtc = cadence.active_crtc(capture)
     states = [dict((str(c), v) for c, v in sample[1:]).get(crtc) for sample in samples]
     changes = [s for i, s in enumerate(states) if i == 0 or s != states[i - 1]]
-    out = {"sequence": changes, "fraction_on": round(states.count(1) / len(states), 3)
+    out = {"crtc": None if crtc is None else int(crtc), "sequence": changes, "fraction_on": round(states.count(1) / len(states), 3)
            if states else None, "window_fraction_on": None, "window_samples": 0,
            "window_source": None}
+    if crtc is None:  # unknown is not "off": a windowed cell must not pass on it
+        out["fraction_on"] = None
+        return out
     if window and None not in window:
         inside = [state for sample, state in zip(samples, states)
                   if window[0] <= sample[0] <= window[1]]

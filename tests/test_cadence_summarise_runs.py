@@ -13,6 +13,11 @@ sr = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sr)
 
 
+def display_info(crtc=152, active="yes"):
+    return {"i915_display_info": f'[CRTC:{crtc}:pipe A]:\n\tuapi: enable=yes, active={active}, '
+                                 'mode="2560x1600": 240 1125275 0x48 0x9\n'}
+
+
 def title_line(dropped, total):
     return (f'[1000.000]  -> xdg_toplevel@12.set_title("cadence dropped={dropped} '
             f'total={total} t=1.00")')
@@ -55,7 +60,8 @@ class Receipt(unittest.TestCase):
         run = Path(root) / label
         run.mkdir()
         (run / "trace.txt").write_text("")
-        (run / "capture.json").write_text(json.dumps({"vrr_samples": [[1.0, [152, 1]]]}))
+        (run / "capture.json").write_text(json.dumps(
+            {"before": display_info(), "vrr_samples": [[1.0, [152, 1]]]}))
         (run / "wayland-debug.log").write_text("\n".join(title_line(*t) for t in titles))
         if validity is not None:
             (run / "validity.json").write_text(json.dumps(validity))
@@ -235,7 +241,7 @@ class AnalysedWindowVrr(unittest.TestCase):
         while t <= 195.5:
             samples.append([round(t, 3), [152, 1 if 102.3 <= t <= 192.0 else 0], [153, 0]])
             t += 0.5
-        return {"vrr_samples": samples}
+        return {"before": display_info(), "vrr_samples": samples}
 
     def run_receipt(self, clock_line, label="plurxargs-fs-24", windows=("--fs-window", "81")):
         import contextlib
@@ -274,6 +280,18 @@ class AnalysedWindowVrr(unittest.TestCase):
         self.assertEqual(doc["runs"][0]["client"]["clock_id"], 1)
         self.assertEqual(seen["client_window"], 81.0)
         self.assertEqual(doc["runs"][0]["window_s"], 81.0)
+
+    def test_crtc_id_comes_from_the_capture(self):
+        capture = {"before": display_info(201),
+                   "vrr_samples": [[1.0, [152, 0], [201, 1]], [2.0, [152, 0], [201, 1]]]}
+        vrr = sr.vrr_summary(capture, window=(0.0, 3.0), window_source="client")
+        self.assertEqual((vrr["crtc"], vrr["window_fraction_on"]), (201, 1.0))
+
+    def test_unknown_crtc_is_not_reported_as_off(self):
+        vrr = sr.vrr_summary({"vrr_samples": [[1.0, [152, 0]]]}, window=(0.0, 2.0))
+        self.assertIsNone(vrr["crtc"])
+        self.assertIsNone(vrr["fraction_on"])
+        self.assertIsNone(vrr["window_fraction_on"])
 
     def test_flips_window_without_monotonic_presentation_clock(self):
         doc, _ = self.run_receipt("")
