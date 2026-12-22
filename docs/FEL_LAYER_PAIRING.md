@@ -4,7 +4,7 @@
 
 ## How the filter pairs
 
-The filter holds up to 8 decoded frames per layer. It joins the oldest BL picture with the oldest EL picture when their timestamps are within 1 µs, or when either has none. It drops an EL picture older than the oldest BL. It outputs a BL picture alone in two cases: the EL stream has ended, or the oldest EL picture is newer. Otherwise it waits. If EL packets stop, the demuxer ends that stream once its packet queue is full, so the wait is bounded. It never refuses a stream.
+The filter holds up to 8 decoded frames per layer. It joins the oldest BL picture with the oldest EL picture when their timestamps are within 1 µs, or when either has none. It drops an EL picture older than the oldest BL. It outputs a BL picture alone in two cases: the EL stream has ended, or the oldest EL picture is newer. Otherwise it waits. If EL packets stop, the demuxer ends that stream once its packet queue is full, so in forward play the wait ends after at most `demuxer-max-bytes` of reading. That can take long on a slow source, and it does not apply to reverse play. It never refuses a stream.
 
 A picture shown without its EL is reported. mpv warns once per seek, and the `enhancement-layer-missing` property gives the count for the file and the last reason (`skipped` or `ended`).
 
@@ -40,20 +40,20 @@ MPV_ENHANCEMENT_PAIR_UPSTREAM=$dir PYTHONPATH=tests python3 -m unittest -v test_
 
 Every wrong pair comes from two different pictures carrying equal timestamps. Recorded equal timestamps give wrong pairs at any frame rate. Guessed timestamps give wrong pairs only when a guess lands on another picture's time; otherwise they give BL pictures alone. These synthetic slot times are 40, 30 and 50 ms in turn, so the guessed rows depend on that choice and on the frame rate. With mpv's default `correct-pts`, the filter's own absent-timestamp branch never fires in these runs. The fix that the evidence points to is pairing by picture identity carried from the splitter and decoder.
 
-No wrong pair has been seen on real media, so that change is not made. In a single-track file mpv copies the base packet's timestamp onto the EL packet split from it. Equal timestamps then mean the same picture unless the file repeats a timestamp and an EL picture is also lost. Files with a separate EL track are not covered by that argument or by the runs below.
+That change is not made yet and is the next step; patch 0027 below still pairs by timestamp. No wrong pair has been seen on real media. In a single-track file mpv copies the base packet's timestamp onto the EL packet split from it. Equal timestamps then mean the same picture unless the file repeats a timestamp and an EL picture is also lost. Files with a separate EL track are not covered by that argument or by the runs below.
 
 ## On real titles
 
-The installed mpv package (5.11) loses enhancement pictures on real files. After a seek it showed a picture without its enhancement layer in 8 of 16 library titles, within 8 seeks each. Play from the start and to the end was clean.
+The installed mpv package (5.11) loses enhancement pictures on real files. In runs of 8 seeks it showed a picture without its enhancement layer in 8 of 16 library titles, one picture each. Five followed a keyframe seek and two a precise seek. One came 0.2 s into plain playback, before the first seek. The separate runs from the start and to the end showed none.
 
-The player gave the seek target to the BL decoder only. That decoder skipped non-reference pictures on the way to the target, while the EL decoder decoded all of them and fell behind. The filter then released a BL picture alone once 8 were waiting, although its EL picture was only late. [Patch 0027](../patches/mpv-fel-system-dv/0027-wait-for-a-late-enhancement-frame.patch) sets the target on both decoders and removes that limit.
+The filter released a BL picture alone once 8 were waiting, although its EL picture was only late. That rule explains every loss. One source of lateness was the player: it gave a precise seek's target to the BL decoder only, which skipped non-reference pictures while the EL decoder decoded all of them. The logs do not show why the EL was late in the other cases. [Patch 0027](../patches/mpv-fel-system-dv/0027-wait-for-a-late-enhancement-frame.patch) removes that rule and sets the target on both decoders.
 
 | Run | Without patch 0027 | With it |
 |---|---|---|
-| 16 titles, 8 seeks each: titles showing a picture without EL | 8 | 0 |
-| EL pictures dropped as too late in those 16 titles, all runs | 307 | 0 |
+| 16 titles, 8 seeks each: titles that showed a picture without EL | 8 | 0 |
+| EL pictures decoded and discarded, all runs of those titles | 307 | 0 |
 | Synthetic clip, EL decoder slowed by 60 ms a packet, independent decoder threads: pictures shown without EL, of 96 | 88 | 0 |
 
-No run paired two different pictures. The title rows compare 5.11 with 5.12 plus the patch; the synthetic row compares 5.12 with and without it. These runs used software decoding on a shared host, not the ROG, and did not measure seek latency ([receipt](../evidence/mpv-fel-pairing-real-media-20261221.json)). The tools are in `probes/fel-pair-real`: `run_one.sh` plays a file with an unmodified mpv under a preload shim that records which packet each decoded picture came from, and `analyze.py` judges the run.
+Of the 307, 295 belonged to BL pictures that were skipped before a seek target, so nothing was lost on screen. No run paired two different pictures. The title rows compare 5.11 with 5.12 plus the patch; the synthetic row compares 5.12 with and without it. These runs used software decoding on a shared host, not the ROG. They ran untimed and without audio, so they do not show seek latency or audio sync. An EL decoder that stays too slow now delays the video, where the old filter fell back to BL pictures. `--framedrop=decoder`, which is not the default, still drops frames in the BL decoder only ([receipt](../evidence/mpv-fel-pairing-real-media-20261221.json)). The tools are in `probes/fel-pair-real`: `run_one.sh` plays a file with an unmodified mpv under a preload shim that records which packet each decoded picture came from, and `analyze.py` judges the run.
 
 The tracking effort is E-9B11A1F45D in the agent effort registry.

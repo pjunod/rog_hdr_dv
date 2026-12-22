@@ -1,18 +1,22 @@
-From 51cb0584ab2bef64d1b438827452e7f7986387ec Mon Sep 17 00:00:00 2001
+From 37b1567e00360a9db4cf7a0b86e4b4b39d6b1d6d Mon Sep 17 00:00:00 2001
 From: Claude Agent <claude-agent@invalid>
 Date: Mon, 21 Dec 2026 18:18:43 -0500
 Subject: [PATCH] filters: wait for a late enhancement frame instead of
  dropping it
 
-After a precise seek, a Dolby Vision Profile 7 title could show a picture
-without its enhancement layer although the layer was intact. Measured on
-library remuxes with the packaged player (rog_hdr_dv effort E-9B11A1F45D).
+A Dolby Vision Profile 7 title could show a picture without its enhancement
+layer although the layer was intact and only decoded late. Measured on
+library remuxes with the packaged player (rog_hdr_dv effort E-9B11A1F45D),
+mostly just after a seek and once in plain playback.
 
-The player gives the seek target to the track's decoder only. That decoder
-skips non-reference frames up to the target. The enhancement-layer decoder
-inside the pairing filter was never told, decoded every frame and fell
-behind. The filter released the oldest base frame alone once eight were
-waiting, and dropped its enhancement frame as stale when it arrived.
+The filter released the oldest base frame alone once eight were waiting, and
+dropped its enhancement frame as stale when it arrived. Any delay in the
+enhancement decoder could cause that.
+
+Precise seeks add such a delay. The player gives the seek target to the
+track's decoder only, which then skips non-reference frames up to the target.
+The enhancement-layer decoder inside the pairing filter was never told,
+decoded every frame and fell behind.
 
 Set the seek target on both decoders. Frames at or after it are skipped in
 neither layer, since both carry the same packet timestamps. Set the playback

@@ -11,10 +11,20 @@
  "method": "probes/fel-pair-real. The player binaries are unmodified; a preload shim tags each packet and hashes its enhancement slice, so picture identity does not depend on timestamps. Synthetic controls with a repeated timestamp, a removed enhancement picture, and both, were detected.",
  "library_titles": {
   "titles": 16,
-  "runs_per_player": "48: 240 frames from the start, 8 seeks (4 precise), and the last 8 seconds of each title",
+  "runs_per_player": "48: 240 frames from the start, 8 seeks (4 precise), and the end of each title (last 8 seconds asked for; one title's run decoded only 14 pictures)",
   "installed": {
    "titles_with_a_displayed_base_only_picture": 8,
-   "enhancement_pictures_dropped_as_stale": 307
+   "enhancement_pictures_dropped_as_stale": 307,
+   "displayed_base_only_by_preceding_event": {
+    "keyframe_seek": 5,
+    "precise_seek": 2,
+    "plain_playback_before_any_seek": 1
+   },
+   "stale_split": {
+    "base_picture_skipped_before_a_seek_target": 295,
+    "base_picture_output_alone": 12,
+    "of_those_displayed": 8
+   }
   },
   "patched": {
    "titles_with_a_displayed_base_only_picture": 0,
@@ -36,7 +46,7 @@
   }
  },
  "forced_delay": {
-  "what": "synthetic 96-frame FEL clip, 60 ms added per enhancement packet, --vd-queue-enable=yes so that the decoders run independently. Without that option neither player lost a picture.",
+  "what": "synthetic 96-frame FEL clip, 60 ms added per enhancement packet, --vd-queue-enable=yes so that the decoders run independently.",
   "control": {
    "start_displayed_base_only": 88,
    "seek_displayed_base_only": 58
@@ -50,9 +60,10 @@
   "No hardware decoder and no ROG run.",
   "How often it happens depends on timing: the repeats alone would not separate the players by displayed pictures.",
   "The 16-title comparison also differs by the patches added between 5.11 and 5.12.",
-  "Seek latency with the patch was not measured.",
+  "Seek latency, real-time playback and audio sync with the patch were not measured. An enhancement decoder that stays too slow now delays the video.",
   "No file with a separate enhancement track, and no reverse playback, was run.",
-  "Bounded spans, not whole titles."
+  "Bounded spans, not whole titles.",
+  "--framedrop=decoder (not the default) still drops frames in the base decoder only."
  ],
  "logs": "Kept outside the repository with checksums; titles are not named here."
 }

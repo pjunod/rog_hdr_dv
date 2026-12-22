@@ -980,7 +980,7 @@
       "upstream": "https://github.com/mpv-player/mpv.git",
       "base_commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
       "base_tree": "6ac447c92aaaab6bb72b1cf91f1e401a14c9e1df",
-      "candidate_commit": "51cb0584ab2bef64d1b438827452e7f7986387ec",
+      "candidate_commit": "37b1567e00360a9db4cf7a0b86e4b4b39d6b1d6d",
       "candidate_tree": "5f5646deda76fbdedae1375c205878edfc0d3c1b",
       "patch_count": 27,
       "patch_order": [
