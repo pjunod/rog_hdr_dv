@@ -1,0 +1,36 @@
+{
+ "kind": "hardware decoder check and partial playback on the ROG",
+ "date_utc": "2026-12-22",
+ "player": "0.42.0-0ubuntu0+rogdv5.12+felpair3 (patches 0027 and 0028), extracted beside the installed 5.11, which was not replaced. Not published.",
+ "decode_check": {
+  "setup": "Container on lab5, no display or audio, untimed, vaapi-copy (Intel) and nvdec-copy (NVIDIA), both layers in hardware. Four library titles, 240 frames from the start and four seeks each, plus one synthetic clip.",
+  "criteria_fixed_before_the_run": true,
+  "patched": {
+   "runs": 18,
+   "displayed_base_only_pictures": 0,
+   "enhancement_pictures_discarded": 0,
+   "identities_naming_two_pictures": 0
+  },
+  "installed_5.11": {
+   "runs": 18,
+   "displayed_base_only_pictures": 0,
+   "enhancement_pictures_discarded": 84
+  },
+  "hevc_cuvid": "Selected explicitly, the patched player shows base only from the first pictures, with one warning; 5.11 paired them by timestamp."
+ },
+ "playback": {
+  "setup": "Desktop session on the laptop panel, gpu-next, nvdec without copy-back, TrueHD passthrough through PipeWire to an output the log does not name, local clip of one title. Patched player only, 61 seconds, 45 forward keyframe seeks.",
+  "displayed_base_only_pictures": 0,
+  "dropped_frames": 0,
+  "player_reported_av_sync_ms": 0.0,
+  "seek_ms_typical": "55 to 60"
+ },
+ "limits": [
+  "The operator gave no visual or lip-sync verdict: the clip had no dialogue.",
+  "No 5.11 playback was recorded, so there is no on-screen comparison.",
+  "The player's sync figure is its own estimate, not a measurement at the speakers and screen. It leaves out the two seconds after each seek, so it covers the first half minute, before the skips.",
+  "External TV, precise seeks on screen and whole titles were not covered.",
+  "Separate-track files and discs were not played."
+ ],
+ "logs": "Kept outside the repository with checksums; titles are not named here."
+}

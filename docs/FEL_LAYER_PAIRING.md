@@ -73,4 +73,8 @@ A synthetic clip shows the difference in the real player. It loses eight EL pict
 
 These runs have the same limits as those above. Files with a separate EL track, and discs, were checked only with synthetic sequences of the filter ([receipt](../evidence/mpv-fel-picture-identity-20261222.json)).
 
+### On the ROG
+
+Four titles were decoded with both layers in hardware, on the Intel and the NVIDIA GPU, with frames copied back and no display. The patched player paired every picture. One minute of desktop playback with NVDEC and 45 skips also lost no picture and dropped no frame. The operator has not yet judged picture or lip sync, and 5.11 was not played for comparison ([receipt](../evidence/mpv-fel-rog-check-20261222.json)).
+
 The tracking effort is E-9B11A1F45D in the agent effort registry.
