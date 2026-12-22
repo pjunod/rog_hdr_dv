@@ -10,6 +10,11 @@ struct mp_image_params {
     struct { float min_luma, max_luma, max_pq_y, avg_pq_y; } hdr;
   } color;
 };
+enum mp_enhancement_missing {
+  MP_ENHANCEMENT_MISSING_NO = 0,
+  MP_ENHANCEMENT_MISSING_SKIPPED,
+  MP_ENHANCEMENT_MISSING_ENDED,
+};
 struct mp_image {
   double pts;
   struct mp_image_params params;
@@ -17,6 +22,7 @@ struct mp_image {
   struct mp_ff_side_data *ff_side_data;
   int num_ff_side_data;
   struct mp_image *enhancement_layer;
+  enum mp_enhancement_missing enhancement_missing;
   int picture;     // Test only: which picture this frame really is.
   unsigned epoch;  // Test only: increments at each seek.
 };

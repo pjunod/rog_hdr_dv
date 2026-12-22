@@ -24,3 +24,4 @@
 0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch
 0025-accept-an-inherited-DRM-lease.patch
 0026-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch
+0027-wait-for-a-late-enhancement-frame.patch

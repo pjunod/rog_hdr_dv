@@ -18,7 +18,7 @@ repository owns the operating-system display work.
 > check. Nothing here is upstream yet, and no colour accuracy is claimed
 > without an optical measurement of the panel.
 
-[Dolby Vision enhancement-layer reporting](docs/SYSTEM_DOLBY_VISION.md#enhancement-layer-composition-reporting) describes the private renderer candidate, mpv diagnostics and pending GPU qualification.
+[Dolby Vision enhancement-layer reporting](docs/SYSTEM_DOLBY_VISION.md#enhancement-layer-composition-reporting) describes the renderer's composition report, the mpv diagnostics and the headless NVIDIA and Intel checks.
 
 ## Current recovery (2026-11-20)
 
@@ -63,7 +63,7 @@ Independent source review, 54 focused checks and an authored FFprobe decode
 passed. Source/software-decode evidence and remaining playback/capture
 acceptance are distinguished in the [status page](docs/STATUS.md).
 
-mpv's Profile 7 FEL pairing filter now has a regression test that builds it exactly as the series does. It pairs by timestamp, so two different pictures carrying equal timestamps are composed together. Synthetic sequences show this, and real-media reproduction is pending. [Layer pairing and findings](docs/FEL_LAYER_PAIRING.md).
+mpv's Profile 7 FEL pairing filter now has a regression test that builds it exactly as the series does. It pairs by timestamp, so two different pictures carrying equal timestamps are composed together. Synthetic sequences show this; no real title has. On real titles the installed player instead showed pictures without their enhancement layer, mostly after seeks, and patch 0027 fixes that in source. [Layer pairing and findings](docs/FEL_LAYER_PAIRING.md).
 
 The historical coordinated November 9 install completed all 45 planned package changes with zero removals and a clean `dpkg --audit`. At that install, versions included mpv 0.42 `+rogdv5.1`, FFmpeg libavfilter `+rogdv4.2` and Mutter `nativehdr15`. The running GNOME Shell PID remained unchanged during installation. A later normal login loaded the installed Mutter library. Its display state reports the internal panel at 2560×1600 and 240 Hz with colour mode 1. Post-login visual acceptance was pending at that historical handoff; the bounded November 13 checks are recorded above and in the current status. Historical private-compositor playback receipts retain their original scope. [Release and recovery](docs/SYSTEM_DOLBY_VISION.md) · [Desktop handoff](docs/SOFTWARE_DELIVERY.md).
 

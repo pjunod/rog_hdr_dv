@@ -5,7 +5,9 @@
 //
 // The filter is compiled against the minimal declarations in include/ and
 // filters/. This file plays the rest of mpv:
-// - the two pins feeding the filter, which it pulls up to its queue limit;
+// - the two pins feeding the filter, which it pulls up to its queue limit. As
+//   in mpv, a frame wakes the filter only if the filter had asked for one, so a
+//   filter that waits without asking stalls and never reaches EOF;
 // - f_decoder_wrapper's correct_video_pts, which replaces a missing PTS with
 //   the previous one plus 1/fps (25 fps fallback) before the filter sees it;
 // - a video output that always wants the next frame.
@@ -48,6 +50,9 @@ struct scenario {
 #define E_AT(n, s) {'E', n, s}
 #define E_UNTIMED(n) {'E', n, NONE}
 #define SEEK {'S', 0, 0}
+// Frames between these arrive before the filter runs once.
+#define BURST {'(', 0, 0}
+#define WAKE {')', 0, 0}
 
 static const struct scenario scenarios[] = {
     {"aligned", "both layers decode in step with their own timestamps",
@@ -62,6 +67,20 @@ static const struct scenario scenarios[] = {
      "the enhancement decoder is ten pictures behind, past the queue",
      {E(0), B(0), B(1), B(2), B(3), B(4), B(5), B(6), B(7), B(8), B(9), B(10), E(1),
       E(2), E(3), E(4), E(5), E(6), E(7), E(8), E(9), E(10)},
+     0},
+    {"enhancement_restarts_far_behind_base",
+     "after a seek the enhancement decoder returns nine pictures from before the "
+     "first base picture, and the base decoder then returns eight at once: both "
+     "queues are full and every enhancement picture held is stale",
+     {E(0), E(1), E(2), E(3), E(4), E(5), E(6), E(7), E(8), BURST, B(9), B(10),
+      B(11), B(12), B(13), B(14), B(15), B(16), WAKE, E(9), E(10), E(11), E(12),
+      E(13), E(14), E(15), E(16)},
+     0},
+    {"base_skips_to_seek_target",
+     "the base decoder skips every second picture up to the seek target 8 and the "
+     "enhancement decoder, still decoding all, is late (real titles, mpv 5.11)",
+     {B(0), E(0), B(2), B(4), B(6), B(8), B(9), B(10), B(11), B(12), B(13), E(1),
+      E(2), E(3), E(4), E(5), E(6), E(7), E(8), E(9), E(10), E(11), E(12), E(13)},
      0},
     {"equal_timestamps_on_different_pictures",
      "the enhancement layer's coded order differs, so its pictures 2 and 1 carry "
@@ -118,6 +137,7 @@ struct mp_pin {
   struct mp_frame q[FIFO];
   size_t head, count;
   bool wants;
+  bool requested;  // The filter found the pin empty and waits for a frame.
 };
 
 static struct {
@@ -130,7 +150,7 @@ static struct {
   unsigned base_in, base_reset, out_of_order, peak_layer[LAYERS];
   bool eof, failed;
   unsigned exact, wrong, base_only, dropped_enhancement, peak_held, guessed;
-  unsigned alone_eof, alone_newer, alone_queue_full, rpu_errors;
+  unsigned alone_eof, alone_newer, alone_queue_full, rpu_errors, unreported;
 } run;
 
 static long live_images;
@@ -190,7 +210,10 @@ void harness_log(const char *level, const char *fmt, ...) {
     run.alone_queue_full++;
 }
 
-bool mp_pin_out_request_data(struct mp_pin *p) { return p->count > 0; }
+bool mp_pin_out_request_data(struct mp_pin *p) {
+  p->requested = !p->count;
+  return p->count > 0;
+}
 
 struct mp_frame mp_pin_out_read(struct mp_pin *p) {
   if (!p->count)
@@ -201,10 +224,14 @@ struct mp_frame mp_pin_out_read(struct mp_pin *p) {
   return frame;
 }
 
-static void pin_push(struct mp_pin *p, struct mp_frame frame) {
+// Returns whether the filter was waiting for this frame.
+static bool pin_push(struct mp_pin *p, struct mp_frame frame) {
   if (p->count == FIFO)
     abort();
+  bool requested = p->requested;
+  p->requested = false;
   p->q[(p->head + p->count++) % FIFO] = frame;
+  return requested;
 }
 
 void mp_frame_unref(struct mp_frame *frame) {
@@ -228,6 +255,8 @@ void mp_pin_in_write(struct mp_pin *p, struct mp_frame frame) {
   if (bl->epoch != run.epoch || bl->picture <= run.last_out)
     run.out_of_order++;
   run.last_out = bl->picture;
+  if (!!el == !!bl->enhancement_missing)
+    run.unreported++;  // Every base-only picture says so, and no pair does.
   if (!el) {
     run.base_only++;
   } else {
@@ -317,7 +346,7 @@ static void reset_timestamps(void) {
     run.last_pts[l] = run.first_pts[l] = MP_NOPTS_VALUE;
 }
 
-static void deliver(const struct step *s) {
+static bool deliver(const struct step *s) {
   int layer = s->kind == 'E';
   int stamp = s->stamp == OWN ? s->picture : s->stamp;
   double pts = stamp == NONE ? MP_NOPTS_VALUE : slot_time(stamp);
@@ -349,7 +378,7 @@ static void deliver(const struct step *s) {
                                                     av_buffer_ref(&rpu)};
     img->num_ff_side_data = 1;
   }
-  pin_push(&run.pin[layer ? PIN_EL : PIN_BL], MAKE_FRAME(MP_FRAME_VIDEO, img));
+  return pin_push(&run.pin[layer ? PIN_EL : PIN_BL], MAKE_FRAME(MP_FRAME_VIDEO, img));
 }
 
 static void finish(void) {
@@ -375,6 +404,8 @@ static void play(const struct scenario *sc) {
   reset_timestamps();
   run.fps = sc->fps > 0 ? sc->fps : 25;
   run.last_out = -1;
+  pump();  // The video output asks for its first frame.
+  bool burst = false, wake = false;
   for (const struct step *s = sc->steps; s->kind && !run.failed; s++) {
     if (s->kind == 'S') {
       // A seek resets every filter and decoder wrapper; frames in transit go.
@@ -386,14 +417,21 @@ static void play(const struct scenario *sc) {
       pair_reset(&run.f);
       reset_timestamps();
       run.epoch++;
+      pump();
       continue;
     }
-    deliver(s);
-    pump();
+    if (s->kind == '(' || s->kind == ')')
+      burst = s->kind == '(';
+    else
+      wake |= deliver(s);
+    if (wake && !burst) {
+      wake = false;
+      pump();
+    }
   }
-  pin_push(&run.pin[PIN_BL], MP_EOF_FRAME);
-  pin_push(&run.pin[PIN_EL], MP_EOF_FRAME);
-  pump();
+  bool requested = pin_push(&run.pin[PIN_BL], MP_EOF_FRAME);
+  if (pin_push(&run.pin[PIN_EL], MP_EOF_FRAME) || requested)
+    pump();
 }
 
 int main(void) {
@@ -406,12 +444,13 @@ int main(void) {
            "\"alone_after_enhancement_eof\":%u,\"alone_before_newer_enhancement\":%u,"
            "\"alone_on_full_queue\":%u,\"peak_held\":%u,\"peak_base_queue\":%u,"
            "\"peak_enhancement_queue\":%u,\"base_in\":%u,\"base_reset\":%u,"
-           "\"out_of_order\":%u,\"eof\":%s,\"failed\":%s,\"rpu_errors\":%u}\n",
+           "\"out_of_order\":%u,\"eof\":%s,\"failed\":%s,\"rpu_errors\":%u,"
+           "\"unreported\":%u}\n",
            scenarios[i].name, run.exact, run.wrong, run.base_only,
            run.dropped_enhancement, run.guessed, run.alone_eof, run.alone_newer,
            run.alone_queue_full, run.peak_held, run.peak_layer[0], run.peak_layer[1],
            run.base_in, run.base_reset, run.out_of_order, run.eof ? "true" : "false",
-           run.failed ? "true" : "false", run.rpu_errors);
+           run.failed ? "true" : "false", run.rpu_errors, run.unreported);
     finish();
   }
   printf("{\"leaked_images\":%ld}\n", live_images);

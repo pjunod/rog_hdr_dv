@@ -409,3 +409,4 @@ d55b7b9be924d7cfc2fd71f940f4f079f99a2b2a50bddd82e14365f6b6a5a3ad  patches/ubuntu
 0895596cd5429af7a6f84735fa2aef61ab543eb32e2617213d8d20746e7e8d41  patches/mpv-fel-system-dv/0026-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch
 9d98c831ada20e7ef144a95aa4353ab3c9e69a377ccd88651cf23b2e886014e5  patches/libplacebo-fel-system-dv/0004-compose-admitted-native-fel-masters-with-ccm001.patch
 2b49324921513c9cf88f9a558faeeec8640128a0f145446f7854d47ad4116b58  patches/libplacebo-fel-system-dv/0005-expose-dolby-vision-enhancement-composition-reports.patch
+6e54c9769041f9fc75a0dd500b371ab766aa48d05feaf489bb59e78e745b1863  patches/mpv-fel-system-dv/0027-wait-for-a-late-enhancement-frame.patch
