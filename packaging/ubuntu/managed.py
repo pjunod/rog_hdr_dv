@@ -123,12 +123,12 @@ def expected_version(source, spec):
         return reviewed_version(source, spec) + '+nativehdr' + (HERE / 'REVISION').read_text().strip()
     if 'pin' in spec:
         return json.loads((ROOT / spec['pin']).read_text())['package_version']
-    if source in ('gst-plugins-base1.0', 'gst-plugins-bad1.0', 'gst-plugins-good1.0', 'gst-libav1.0'):
-        pipeline = json.loads((ROOT / 'packaging/gstreamer-gtk-dovi/package-inputs/qualified-pipeline.json').read_text())
-        return pipeline['source_families'][source]['source_version']
-    if source == 'gtk4':
+    if source in ('gst-plugins-base1.0', 'gst-plugins-good1.0', 'gtk4'):
         entries = json.loads((ROOT / 'sources.json').read_text())['series']
         return next(e['candidate_package_version'] for e in entries if e['component'] == spec['component'])
+    if source in ('gst-plugins-bad1.0', 'gst-libav1.0'):
+        pipeline = json.loads((ROOT / 'packaging/gstreamer-gtk-dovi/package-inputs/qualified-pipeline.json').read_text())
+        return pipeline['source_families'][source]['source_version']
     if source in CONSUMER_SOURCES:
         recorded = consumer_release(source)
         if recorded:

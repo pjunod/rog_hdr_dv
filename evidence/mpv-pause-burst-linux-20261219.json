@@ -1,0 +1,101 @@
+{
+ "component": "mpv-fel-system-dv",
+ "patch": "0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch",
+ "scope": "Audio-only mpv 0.42 builds from upstream plus patches 0013-0020, 0022 and 0023, with and without patch 0024. No display, installed package or sound device was used.",
+ "builds": {
+  "patched_tree": "222f67921c74f73ff006afc9e8d1cb49c04c945e",
+  "unpatched_tree": "01f879394e16e54248271dd8ea817c3c5a99cf7c",
+  "compiler_warnings": 0
+ },
+ "environment": {
+  "host_os": "Ubuntu 26.04.1 LTS in a rootless container, without realtime scheduling",
+  "versions": [
+   "PipeWire 1.6.2",
+   "WirePlumber 0.5.13",
+   "FFmpeg (libavcodec 62.11.100)",
+   "libplacebo 7.387.0 built from its release tag"
+  ],
+  "graph": "Private PipeWire graph at 192 kHz, quantum 1024 frames, driven by a support.node.driver in node.group rx.",
+  "receiver": "tools/pw_iec61937_receiver.c, a PipeWire sink that negotiates IEC958 E-AC-3 or TrueHD at 192 kHz and writes each received buffer verbatim."
+ },
+ "fixture": "12.5 s 48 kHz stereo 500 Hz tone, peak 960, faded in at 0.25 s and out at 12.10 s. E-AC-3 at 256 kbit/s and FFmpeg TrueHD, each in Matroska.",
+ "tests": {
+  "seek": "Play from a file. Absolute exact seek to 4 s after 7 s, then to 9 s after 2 more seconds.",
+  "stall": "Play from a pipe with --cache=no --cache-pause=no. The writer sends half the file, waits 9 s, then sends the rest. The player logs 'Audio device underrun detected' near 6.3 s and restarts near 9.0 s."
+ },
+ "check": "tools/scan_iec61937.py <codec> capture --require-pause --strict-period",
+ "results": {
+  "eac3": {
+   "patched": {
+    "seek_pass": "5/5",
+    "stall_pass": "5/5",
+    "stall_gap": "86 whole periods (528,384 frames) of pause bursts at 4-frame spacing in every run",
+    "seek_gaps": 0
+   },
+   "unpatched": {
+    "seek_pass": "5/5",
+    "stall_pass": "5/5",
+    "stall_gap": "None recorded: the player delivered about 515 empty cycles (2.75 s) during the stall. A device sink would fill those with zeros; this receiver writes nothing for them."
+   }
+  },
+  "truehd": {
+   "patched": {
+    "seek_pass": "8/9",
+    "stall_pass": "5/9",
+    "seek_gaps": "One or two whole pause periods in 4 of 9 runs; none needed in the rest",
+    "stall_gap": "135.7 to 137 periods of pause bursts in every run"
+   },
+   "unpatched": {
+    "seek_pass": "4/9",
+    "stall_pass": "4/9",
+    "seek_gaps": "Whole zero periods, which fail --require-pause"
+   }
+  }
+ },
+ "truehd_short_periods": {
+  "observation": "Every TrueHD failure in both builds, apart from the unpatched zero periods, was a period cut short by a multiple of 256 carrier samples, followed by a complete burst. They occurred at unrelated times, including steady playback. In three patched stall runs one cut ended the pause run 0.73 period early.",
+  "source_controls": "The same fixture written by FFmpeg -f spdif and by mpv --ao=pcm contained 624 bursts at exact 15,360-frame spacing.",
+  "accounting": "In four plain playbacks of the patched build with trace logging, mpv queued 2,396,160 samples in each. One recording received 3,072 fewer samples, exactly three 1,024-frame graph cycles, and had one period short by exactly 3,072 samples. The receiver saw no short cycle, so the samples were lost between mpv's queued buffers and the file.",
+  "attribution": "Narrowed by the 2026-12-21 rerun: neither disk writes on the receiver's realtime thread nor patch 0024 is needed for the loss. Missed graph cycles without realtime scheduling is likely, not proven."
+ },
+ "receiver_note": "An ALSA file plugin over the null device was first tried as the sink. Null reports an unbounded rate range, so WirePlumber refused passthrough until audio.allowed-rates was set, and the unclocked device then recorded at twice real time with zero periods inserted. Those captures are excluded.",
+ "not_covered": [
+  "tools/check_dolby_seek.py needs gated pull frame counts, which a clocked receiver does not provide",
+  "receiver lock and audibility on a physical HDMI receiver or TV (partly covered later for a television: mpv-pause-burst-hisense-20261221.json)",
+  "the full candidate series with video"
+ ],
+ "scanner_note": "After these runs the scanner was tightened following review: a capture with no audio burst fails, and a burst cut short by the next burst of either kind fails. The new rules only add failures, so the pass counts above are upper bounds for the current scanner. The raw captures were not kept, so the runs were not rescanned.",
+ "receiver_revision": "The committed receiver differs from the one used for the runs: its realtime callback copies into a ring drained by a 10 ms main-loop timer, signals use the PipeWire loop, write, close and setup errors are checked, and the exit status is 1 if bytes were dropped. It was built and used on Linux for the 2026-12-21 rerun.",
+ "rerun_20261221": {
+  "host_os": "Ubuntu 26.10 in a rootless container, without realtime scheduling, up to four trials at once",
+  "receiver": "tools/pw_iec61937_receiver.c as committed (memory ring, main-loop writer); 0 bytes dropped by the ring in every run",
+  "builds": "The same source trees, with a counter of gap periods added for the test, and the older audio build merged before patches 0022-0024",
+  "fixture": "12.5 s steady 500 Hz tone clips in E-AC-3 and TrueHD; seek and stall as above; two rounds, one for the older build",
+  "scan_pass": {
+   "patched": "8/8",
+   "unpatched": "5/8 (without --require-pause)",
+   "older_build": "3/4 (without --require-pause)"
+  },
+  "failures": "Every failure lost one or three whole 1,024-frame graph cycles, in E-AC-3 as well as TrueHD.",
+  "stall_idle_periods": {
+   "eac3": [
+    84,
+    83
+   ],
+   "truehd": [
+    133,
+    129
+   ]
+  },
+  "seek_idle_periods": {
+   "eac3": [
+    0,
+    0
+   ],
+   "truehd": [
+    2,
+    1
+   ]
+  }
+ }
+}

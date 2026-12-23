@@ -1,0 +1,378 @@
+From 43e09b9f58e2fbe999d4ab83f1cae230dd8b7679 Mon Sep 17 00:00:00 2001
+From: Claude Agent <claude-agent@invalid>
+Date: Mon, 21 Dec 2026 18:18:43 -0500
+Subject: [PATCH] filters: wait for a late enhancement frame instead of
+ dropping it
+
+A Dolby Vision Profile 7 title could show a picture without its enhancement
+layer although the layer was intact and only decoded late. Measured on
+library remuxes with the packaged player (rog_hdr_dv effort E-9B11A1F45D),
+mostly just after a seek and once in plain playback.
+
+The filter released the oldest base frame alone once eight were waiting, and
+dropped its enhancement frame as stale when it arrived. Any delay in the
+enhancement decoder could cause that.
+
+Precise seeks add such a delay. The player gives the seek target to the
+track's decoder only, which then skips non-reference frames up to the target.
+The enhancement-layer decoder inside the pairing filter was never told,
+decoded every frame and fell behind.
+
+Set the seek target on both decoders. Frames at or after it are skipped in
+neither layer, since both carry the same packet timestamps. Set the playback
+direction on both too.
+
+Hold a base frame until the enhancement decoder proves that no frame is
+coming: it returns a newer one, or EOF. A count of waiting base frames proves
+nothing. If enhancement packets stop, the demuxer signals EOF on that stream
+when its packet queue is full. Refill both queues on every step, because
+dropping a full queue of stale frames would otherwise leave no request
+pending.
+
+A base frame that is still shown alone is now reported: a warning once per
+seek, and the enhancement-layer-missing property with a count and reason.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ DOCS/man/input.rst           | 14 +++++++++++++
+ filters/f_enhancement_pair.c | 39 ++++++++++++++++++++++--------------
+ filters/f_enhancement_pair.h | 10 +++++++--
+ filters/f_output_chain.c     |  6 ++++++
+ filters/f_output_chain.h     |  4 ++++
+ player/command.c             | 18 +++++++++++++++++
+ player/core.h                |  5 +++++
+ player/loadfile.c            |  3 +++
+ player/playloop.c            |  8 ++++++++
+ player/video.c               | 17 ++++++++++++++++
+ video/mp_image.h             |  9 +++++++++
+ 11 files changed, 116 insertions(+), 17 deletions(-)
+
+diff --git a/DOCS/man/input.rst b/DOCS/man/input.rst
+index 88209e3..82e53f5 100644
+--- a/DOCS/man/input.rst
++++ b/DOCS/man/input.rst
+@@ -3929,6 +3929,20 @@ Property list
+     mapping, even when the generation is unchanged. ``video-target-params`` continues to describe the encoded
+     video signal and can differ from the physical display target.
+ 
++``enhancement-layer-missing``
++    Dolby Vision frames of the current file that were passed on for display
++    without their enhancement layer. Unavailable if the video has no
++    separately decoded enhancement layer. Frames skipped by a precise seek are
++    not counted. It has these sub-properties:
++
++    ``enhancement-layer-missing/count``
++        Number of such frames since the file was loaded.
++
++    ``enhancement-layer-missing/reason``
++        Why the last one had none: ``skipped`` if the enhancement-layer decoder
++        returned a later frame instead, ``ended`` if that stream ended.
++        Unavailable while the count is 0.
++
+ ``native-dovi-import-state``
+     Read-only record of how the ``gpu-next`` renderer received the base and
+     enhancement layers of the frame covering the presented instant (the latest
+diff --git a/filters/f_enhancement_pair.c b/filters/f_enhancement_pair.c
+index cbb4337..a187bc9 100644
+--- a/filters/f_enhancement_pair.c
++++ b/filters/f_enhancement_pair.c
+@@ -44,7 +44,6 @@ struct priv {
+ 
+     bool bl_eof;
+     bool el_eof;
+-    bool el_seen;
+ };
+ 
+ static int pts_cmp(double a, double b)
+@@ -144,12 +143,15 @@ static void pair_process(struct mp_filter *f)
+     struct mp_pin *in = f->ppins[0];
+     struct mp_pin *out = f->ppins[1];
+ 
+-    drain_pin(f, in, &p->bl_pending, &p->num_bl_pending, &p->bl_eof);
+-    drain_pin(f, p->el_in, &p->el_pending, &p->num_el_pending, &p->el_eof);
+-    if (p->num_el_pending > 0)
+-        p->el_seen = true;
++    while (1) {
++        // Refill on every step: dropping stale EL frames can empty a queue that
++        // was full, and nothing else would then request the next EL frame.
++        drain_pin(f, in, &p->bl_pending, &p->num_bl_pending, &p->bl_eof);
++        drain_pin(f, p->el_in, &p->el_pending, &p->num_el_pending, &p->el_eof);
++
++        if (!mp_pin_in_needs_data(out))
++            return;
+ 
+-    while (mp_pin_in_needs_data(out)) {
+         if (p->num_bl_pending == 0) {
+             if (p->bl_eof) {
+                 while (p->num_el_pending)
+@@ -189,23 +191,25 @@ static void pair_process(struct mp_filter *f)
+             continue;
+         }
+ 
+-        // No EL match for the oldest BL. Hold BL unless we have affirmative
+-        // evidence no EL is coming.
+-        bool give_up = p->el_eof ||
+-                       (p->num_el_pending > 0 && cmp > 0) ||
+-                       (p->num_bl_pending >= QUEUE_MAX && p->el_seen);
+-        if (!give_up)
++        // No EL match for the oldest BL. Hold BL until the EL decoder shows that
++        // none is coming: a newer frame (output is in PTS order) or EOF. A slow
++        // EL decoder is neither, however many BL frames wait. If the EL packets
++        // stop, the demuxer signals EOF once its packet queue is full.
++        if (!p->num_el_pending && !p->el_eof)
+             return;
+ 
+         MP_VERBOSE(f, "emitting BL %.6f alone (%s; bl_pending=%d el_pending=%d"
+                    " el head %.6f)\n", bl->pts,
+-                   p->el_eof ? "el_eof" :
+-                   (p->num_el_pending > 0 && cmp > 0) ? "el_newer" : "queue_full",
++                   p->num_el_pending > 0 ? "el_newer" : "el_eof",
+                    p->num_bl_pending, p->num_el_pending,
+                    p->num_el_pending > 0 ? p->el_pending[0]->pts : -1.0);
+ 
+         take_head(&p->bl_pending, &p->num_bl_pending);
+         bl->enhancement_layer = NULL;
++        if (!bl->params.no_enhancement_layer) {
++            bl->enhancement_missing = p->num_el_pending > 0
++                ? MP_ENHANCEMENT_MISSING_SKIPPED : MP_ENHANCEMENT_MISSING_ENDED;
++        }
+         mp_pin_in_write(out, MAKE_FRAME(MP_FRAME_VIDEO, bl));
+     }
+ }
+@@ -219,7 +223,6 @@ static void pair_reset(struct mp_filter *f)
+         pop_head(&p->el_pending, &p->num_el_pending);
+     p->bl_eof = false;
+     p->el_eof = false;
+-    p->el_seen = false;
+ }
+ 
+ static void pair_destroy(struct mp_filter *f)
+@@ -240,6 +243,12 @@ static const struct mp_filter_info pair_filter = {
+     .destroy = pair_destroy,
+ };
+ 
++struct mp_decoder_wrapper *mp_enhancement_pair_get_decoder(struct mp_filter *f)
++{
++    struct priv *p = f->priv;
++    return p->el_dec;
++}
++
+ struct mp_filter *mp_enhancement_pair_create(struct mp_filter *parent,
+                                              struct sh_stream *el_sh)
+ {
+diff --git a/filters/f_enhancement_pair.h b/filters/f_enhancement_pair.h
+index cfe1fb8..35fab68 100644
+--- a/filters/f_enhancement_pair.h
++++ b/filters/f_enhancement_pair.h
+@@ -20,6 +20,7 @@
+ #include "filter.h"
+ 
+ struct sh_stream;
++struct mp_decoder_wrapper;
+ 
+ // Maximum number of decoded frames the pairing filter retains while matching.
+ #define MP_ENHANCEMENT_PAIR_QUEUE_MAX 8
+@@ -29,8 +30,9 @@ struct sh_stream;
+ // Reads base-layer (BL) mp_image frames from its input pin, decodes the
+ // enhancement-layer (EL) stream `el_sh` via an internal mp_decoder_wrapper,
+ // and attaches each decoded EL frame as `mpi->enhancement_layer` of the BL
+-// frame with the matching PTS. Unmatched BL frames are forwarded unchanged
+-// (BL-only fallback).
++// frame with the matching PTS. A BL frame waits until the EL decoder returns its
++// frame, a newer one, or EOF. In the last two cases it is forwarded without an
++// EL and mpi->enhancement_missing says why.
+ //
+ // `el_sh` must be a dependent sibling of the BL stream via sh_stream_group,
+ // it is auto-selected by the demuxer when the BL is selected.
+@@ -39,3 +41,7 @@ struct sh_stream;
+ // on init failure. The caller should fall back to BL-only rendering.
+ struct mp_filter *mp_enhancement_pair_create(struct mp_filter *parent,
+                                              struct sh_stream *el_sh);
++
++// The internal EL decoder. State the player sets on the BL decoder (hr-seek
++// target, playback direction) must be set on this one too.
++struct mp_decoder_wrapper *mp_enhancement_pair_get_decoder(struct mp_filter *f);
+diff --git a/filters/f_output_chain.c b/filters/f_output_chain.c
+index e42c7a1..bb16e64 100644
+--- a/filters/f_output_chain.c
++++ b/filters/f_output_chain.c
+@@ -441,6 +441,12 @@ void mp_output_chain_set_el_stream(struct mp_output_chain *c,
+     relink_filter_list(p);
+ }
+ 
++struct mp_decoder_wrapper *mp_output_chain_get_el_decoder(struct mp_output_chain *c)
++{
++    struct chain *p = c->f->priv;
++    return p->el_pair ? mp_enhancement_pair_get_decoder(p->el_pair->f) : NULL;
++}
++
+ void mp_output_chain_set_ao(struct mp_output_chain *c, struct ao *ao)
+ {
+     struct chain *p = c->f->priv;
+diff --git a/filters/f_output_chain.h b/filters/f_output_chain.h
+index a9c0227..fd55548 100644
+--- a/filters/f_output_chain.h
++++ b/filters/f_output_chain.h
+@@ -94,3 +94,7 @@ bool mp_output_chain_deinterlace_active(struct mp_output_chain *p);
+ struct sh_stream;
+ void mp_output_chain_set_el_stream(struct mp_output_chain *p,
+                                    struct sh_stream *el_sh);
++
++// The enhancement-layer decoder of the installed pairing filter, or NULL.
++struct mp_decoder_wrapper;
++struct mp_decoder_wrapper *mp_output_chain_get_el_decoder(struct mp_output_chain *p);
+diff --git a/player/command.c b/player/command.c
+index da5f16d..8fc9c69 100644
+--- a/player/command.c
++++ b/player/command.c
+@@ -3068,6 +3068,23 @@ static void format_drm_modifiers(const struct mp_hwdec_drm_modifiers *modifiers,
+     strings[modifiers->count] = NULL;
+ }
+ 
++static int mp_property_enhancement_layer_missing(void *ctx, struct m_property *prop,
++                                                 int action, void *arg)
++{
++    MPContext *mpctx = ctx;
++    if (!mpctx->vo_chain || !mp_output_chain_get_el_decoder(mpctx->vo_chain->filter))
++        return M_PROPERTY_UNAVAILABLE;
++
++    enum mp_enhancement_missing r = mpctx->enhancement_missing_reason;
++    struct m_sub_property props[] = {
++        {"count", SUB_PROP_INT64(mpctx->enhancement_missing_count)},
++        {"reason", SUB_PROP_STR(r == MP_ENHANCEMENT_MISSING_ENDED ? "ended" : "skipped"),
++         .unavailable = !r},
++        {0}
++    };
++    return m_property_read_sub(props, action, arg);
++}
++
+ static int mp_property_native_dovi_import_state(void *ctx, struct m_property *prop,
+                                                  int action, void *arg)
+ {
+@@ -4883,6 +4900,7 @@ static const struct m_property mp_properties_base[] = {
+     {"video-target-params", mp_property_tgt_imgparams},
+     {"native-dovi-target-state", mp_property_native_dovi_target_state},
+     {"native-dovi-import-state", mp_property_native_dovi_import_state},
++    {"enhancement-layer-missing", mp_property_enhancement_layer_missing},
+     {"video-out-params", mp_property_vo_imgparams},
+     {"video-dec-params", mp_property_dec_imgparams},
+     {"video-params", mp_property_vd_imgparams},
+diff --git a/player/core.h b/player/core.h
+index edc431f..7ef2fec 100644
+--- a/player/core.h
++++ b/player/core.h
+@@ -433,6 +433,11 @@ typedef struct MPContext {
+     int step_frames;
+     // Counted down each frame, stop playback if 0 is reached. (-1 = disable)
+     int max_frames;
++
++    // Displayed frames that lacked their enhancement layer, in this file.
++    int64_t enhancement_missing_count;
++    enum mp_enhancement_missing enhancement_missing_reason; // of the last one
++    bool enhancement_missing_warned; // since the last seek
+     bool playing_msg_shown;
+ 
+     int remaining_file_loops;
+diff --git a/player/loadfile.c b/player/loadfile.c
+index d4427df..785f38d 100644
+--- a/player/loadfile.c
++++ b/player/loadfile.c
+@@ -1840,6 +1840,9 @@ static void play_current_file(struct MPContext *mpctx)
+     mpctx->paused = false;
+     mpctx->playing_msg_shown = false;
+     mpctx->max_frames = -1;
++    mpctx->enhancement_missing_count = 0;
++    mpctx->enhancement_missing_reason = MP_ENHANCEMENT_MISSING_NO;
++    mpctx->enhancement_missing_warned = false;
+     mpctx->video_speed = mpctx->audio_speed = opts->playback_speed;
+     mpctx->speed_factor_a = mpctx->speed_factor_v = 1.0;
+     mpctx->display_sync_error = 0.0;
+diff --git a/player/playloop.c b/player/playloop.c
+index 6b72fb6..208c507 100644
+--- a/player/playloop.c
++++ b/player/playloop.c
+@@ -36,6 +36,7 @@
+ #include "demux/demux.h"
+ #include "demux/packet_pool.h"
+ #include "filters/f_decoder_wrapper.h"
++#include "filters/f_output_chain.h"
+ #include "filters/filter_internal.h"
+ #include "input/input.h"
+ #include "misc/dispatch.h"
+@@ -436,6 +437,13 @@ static void mp_seek(MPContext *mpctx, struct seek_params seek)
+             if (dec && hrseek_framedrop)
+                 mp_decoder_wrapper_set_start_pts(dec, mpctx->hrseek_pts);
+         }
++
++        // The enhancement layer must skip to the same target, or it falls
++        // behind the base layer by everything the base decoder skips.
++        struct mp_decoder_wrapper *el_dec = mpctx->vo_chain
++            ? mp_output_chain_get_el_decoder(mpctx->vo_chain->filter) : NULL;
++        if (el_dec && hrseek_framedrop)
++            mp_decoder_wrapper_set_start_pts(el_dec, mpctx->hrseek_pts);
+     }
+ 
+     if (mpctx->stop_play == AT_END_OF_FILE)
+diff --git a/player/video.c b/player/video.c
+index a4fb7e6..3def5ed 100644
+--- a/player/video.c
++++ b/player/video.c
+@@ -103,7 +103,12 @@ void reset_video_state(struct MPContext *mpctx)
+         struct track *t = mpctx->vo_chain->track;
+         if (t && t->dec)
+             mp_decoder_wrapper_set_play_dir(t->dec, mpctx->play_dir);
++        struct mp_decoder_wrapper *el_dec =
++            mp_output_chain_get_el_decoder(mpctx->vo_chain->filter);
++        if (el_dec)
++            mp_decoder_wrapper_set_play_dir(el_dec, mpctx->play_dir);
+     }
++    mpctx->enhancement_missing_warned = false;
+ 
+     for (int n = 0; n < mpctx->num_next_frames; n++)
+         mp_image_unrefp(&mpctx->next_frames[n]);
+@@ -487,6 +492,18 @@ static void add_new_frame(struct MPContext *mpctx, struct mp_image *frame)
+ {
+     mp_assert(mpctx->num_next_frames < MP_ARRAY_SIZE(mpctx->next_frames));
+     mp_assert(frame);
++    if (frame->enhancement_missing) {
++        mpctx->enhancement_missing_count++;
++        mpctx->enhancement_missing_reason = frame->enhancement_missing;
++        if (!mpctx->enhancement_missing_warned) {
++            MP_WARN(mpctx, "Showing base layer only at %f: %s.\n", frame->pts,
++                    frame->enhancement_missing == MP_ENHANCEMENT_MISSING_ENDED
++                        ? "the enhancement layer ended"
++                        : "its enhancement-layer frame is missing");
++            mpctx->enhancement_missing_warned = true;
++        }
++        mp_notify_property(mpctx, "enhancement-layer-missing");
++    }
+     mpctx->next_frames[mpctx->num_next_frames++] = frame;
+     if (mpctx->num_next_frames == 1)
+         handle_new_frame(mpctx);
+diff --git a/video/mp_image.h b/video/mp_image.h
+index f5c1562..fe1a400 100644
+--- a/video/mp_image.h
++++ b/video/mp_image.h
+@@ -68,6 +68,13 @@ struct mp_image_params {
+     bool no_enhancement_layer;
+ };
+ 
++// Why a base-layer frame was output without its enhancement-layer frame.
++enum mp_enhancement_missing {
++    MP_ENHANCEMENT_MISSING_NO = 0,
++    MP_ENHANCEMENT_MISSING_SKIPPED, // the EL decoder returned a newer frame
++    MP_ENHANCEMENT_MISSING_ENDED,   // the EL stream ended
++};
++
+ /* Memory management:
+  * - mp_image is a light-weight reference to the actual image data (pixels).
+  *   The actual image data is reference counted and can outlive mp_image
+@@ -131,6 +138,8 @@ typedef struct mp_image {
+     int num_ff_side_data;
+     // Optional decoded enhancement-layer frame
+     struct mp_image *enhancement_layer;
++    // Set on a BL frame whose EL frame the pairing filter could not supply.
++    enum mp_enhancement_missing enhancement_missing;
+ } mp_image_t;
+ 
+ struct mp_ff_side_data {

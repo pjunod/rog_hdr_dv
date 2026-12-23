@@ -1,8 +1,8 @@
-From 66ef4a1c10c905169adf3b2af4f78961bfee62a6 Mon Sep 17 00:00:00 2001
+From 90aa7a778bd892c39faf6bbb46ab6542ca358ea6 Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Sun, 8 Nov 2026 03:15:25 +0000
-Subject: [PATCH] qtdemux: carry a bounded Dolby configuration with its  HEVC
- sample description
+Subject: [PATCH 01/11] qtdemux: carry a bounded Dolby configuration with its
+ HEVC sample description
 
 ---
  gst/isomp4/fourcc.h        |  1 +

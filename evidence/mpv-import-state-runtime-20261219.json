@@ -1,0 +1,111 @@
+{
+ "kind": "headless runtime check",
+ "date_utc": "2026-12-19",
+ "change": "mpv-fel-system-dv patch 0021 native-dovi-import-state, as merged in rog_hdr_dv#121 (3822b7da40), patch sha256 243f09bd...",
+ "platform": "nuc3 under fleet claim f54a6306 (4 GiB, 3 CPUs), throwaway ubuntu:26.10 container; nothing installed on the host; removed afterwards. Rebuilt from the same source, inputs and procedure as evidence/mpv-import-state-compile-20261218.json (0 compiler warnings; the package hashes differ from that receipt's because the build is not bit-reproducible), then the built mpv and libmpv2 installed in the container.",
+ "renderer": [
+  "mpv v0.42.0 Copyright © 2000-2026 mpv/MPlayer/mplayer2 projects",
+  "libplacebo version: v7.387.0",
+  "Vulkan device: llvmpipe (LLVM 22.1.8, 256 bits)"
+ ],
+ "procedure": "xvfb-run mpv --no-config --vo=gpu-next --gpu-api=vulkan --gpu-context=x11vk --vulkan-device=llvmpipe --hwdec=no --ao=null --keep-open=yes with a Lua observer sampling native-dovi-import-state and native-dovi-target-state every 0.5 s, at file load, at EOF, and after three paused OSD redraws, then loadfile of the next source. Sources in order: the synthetic Profile 7 FEL pattern and neutral controls (handoffs/hades-comparison/FEL-CONTROL, SHA256SUMS verified: 1920x1080 base, 960x540 enhancement layer, 96 frames) and a non-Dolby lavfi testsrc2 640x360 yuv420p clip of 48 frames.",
+ "samples": 116,
+ "observations": {
+  "fel_plus_eof": {
+   "frame": 95,
+   "vo_drops": 31,
+   "notifications": 2,
+   "import": {
+    "composed-fresh": 0,
+    "base-source-format": "yuv420p10",
+    "generation": 2,
+    "base-height": 1080,
+    "composed-reused": 0,
+    "base-mapped-format": "yuv420p10",
+    "enhancement-width": 960,
+    "base-path": "upload",
+    "base-width": 1920,
+    "enhancement-source-format": "yuv420p10",
+    "enhancement-mapped-format": "yuv420p10",
+    "renders": 66,
+    "enhancement-path": "upload",
+    "enhancement-height": 540
+   }
+  },
+  "fel_plus_after_redraws": {
+   "frame": 95,
+   "vo_drops": 31,
+   "notifications": 2,
+   "import": {
+    "composed-fresh": 0,
+    "base-source-format": "yuv420p10",
+    "generation": 2,
+    "base-height": 1080,
+    "composed-reused": 0,
+    "base-mapped-format": "yuv420p10",
+    "enhancement-width": 960,
+    "base-path": "upload",
+    "base-width": 1920,
+    "enhancement-source-format": "yuv420p10",
+    "enhancement-mapped-format": "yuv420p10",
+    "renders": 69,
+    "enhancement-path": "upload",
+    "enhancement-height": 540
+   }
+  },
+  "fel_neutral_eof": {
+   "frame": 95,
+   "vo_drops": 31,
+   "notifications": 3,
+   "import": {
+    "composed-fresh": 0,
+    "base-source-format": "yuv420p10",
+    "generation": 2,
+    "base-height": 1080,
+    "composed-reused": 0,
+    "base-mapped-format": "yuv420p10",
+    "enhancement-width": 960,
+    "base-path": "upload",
+    "base-width": 1920,
+    "enhancement-source-format": "yuv420p10",
+    "enhancement-mapped-format": "yuv420p10",
+    "renders": 134,
+    "enhancement-path": "upload",
+    "enhancement-height": 540
+   }
+  },
+  "non_dolby_eof": {
+   "frame": 47,
+   "vo_drops": 0,
+   "notifications": 5,
+   "import": {
+    "composed-fresh": 0,
+    "base-source-format": "yuv420p",
+    "generation": 4,
+    "base-height": 360,
+    "composed-reused": 0,
+    "base-path": "upload",
+    "base-width": 640,
+    "renders": 183,
+    "enhancement-path": "none",
+    "base-mapped-format": "yuv420p"
+   }
+  }
+ },
+ "findings": [
+  "Both Dolby layers read upload with the decoder format yuv420p10 and their real sizes (1920x1080 base, 960x540 enhancement). The non-Dolby clip read base upload yuv420p 640x360 and enhancement none. hwdec, subformat and acquired were absent from all 116 samples, as specified for software decode.",
+  "renders never decreased. It is cumulative across files: 66 renders for the pattern clip, 65 for the neutral clip and 48 for the 48-frame non-Dolby clip. With 31 VO drops per FEL clip (llvmpipe cannot keep 1080p at 24 fps), renders plus drops are 97 and 96 against 96 decoded frames. Three paused OSD redraws raised renders by 3, 1 and 1 on the three sources; redraws are counted but can be coalesced.",
+  "generation stayed 2 across the two FEL clips, whose layer records are identical, and read 4 from the first sample after the switch to the non-Dolby source. Generation 3 (the clear at reconfiguration, per the patch) and generation 1 (preinit, per the patch) were not sampled; the first populated sample already read 2.",
+  "The property notified five times in the whole run, never per frame: the initial read, and around each reconfiguration (at a new file's load or when its first frame populated the record). The neutral clip's load notified without a generation change.",
+  "native-dovi-target-state stayed inactive, so composed-fresh and composed-reused stayed 0: no private physical target exists on llvmpipe under Xvfb."
+ ],
+ "not_covered": "The hwdec path and its acquired flag, a failed enhancement-layer setup, and nonzero fresh or reused composition counts. They need the ROG (VAAPI and the private physical target) in an authorised window.",
+ "outputs_sha256": {
+  "libmpv-dev_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.deb": "a5a8ba6219d00cf5d5207dda402d2be2dfdf5b82e2037e063c1fc6b17dd44ab8",
+  "libmpv2_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.deb": "eaf6249ac8a00cc33f0f2aa7cb206396525522e2ef9d468e9d739de075aa4ed3",
+  "mpv_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.buildinfo": "36d5a6db64c51a2a58780305670fd9a05c5ea3d31bd859ab61c2277eff6948fe",
+  "mpv_0.42.0-0ubuntu0+rogdv5.10+apt1+e9import1_amd64.deb": "3b7b7b4b1bc2fd7b0743ff07c24dd8f42c7995ff0a12cd2d69875ae220750684"
+ },
+ "logs": "Kept outside the repository: /Volumes/Untitled/agent/claude/cinema-hades-e9-1218/build/result/logs (runtime-fel.log has every sample).",
+ "unlogged_context": "The fixture SHA256SUMS check, the host, claim and container details come from the run's shell transcript, not from the kept logs."
+}

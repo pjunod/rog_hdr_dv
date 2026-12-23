@@ -1,0 +1,22 @@
+{
+  "candidate_tree": "932a6ae2579a48040c6485bd69eb9d5bc4444c15",
+  "scope": "Audio-only builds. No installation. The timer is absent from the candidate.",
+  "seek_seconds": [[7, 4], [6, 9]],
+  "control_loop_hold_ms": 85,
+  "control_loop_interval_s": 3,
+  "maximum_callback_gap_ms": {
+    "eac3": {"previous": 21.56, "candidate": 21.47, "previous_stressed": 99.34, "candidate_stressed": 21.42},
+    "truehd": {"previous": 21.78, "candidate": 21.37, "previous_stressed": 97.3, "candidate_stressed": 21.45}
+  },
+  "candidate_receiver": {
+    "normal_missing_periods": [0, 0],
+    "stressed_missing_periods": [0, 2],
+    "limitation": "Two whole silent TrueHD periods at the first stressed seek (40 ms)."
+  },
+  "synthetic_concurrent_delay_snapshots_passed": 6,
+  "physical_hdmi": {
+    "candidate_full_callbacks": {"eac3": 560, "truehd": 555},
+    "previous_partial_callbacks": 0,
+    "limitations": "The previous DD+ run ended at its microphone deadline after both seeks. DD+ peak clipping and poor tone contrast invalidate acoustic acceptance. Lower-gain TrueHD did not clip after startup but lacked pause contrast. No demonstrated acoustic fix."
+  }
+}

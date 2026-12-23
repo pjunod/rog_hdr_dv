@@ -1,0 +1,16 @@
+{
+  "candidate_tree": "f5ba063408a133dff50313e37af270a3f2fed526",
+  "scope": "Audio-only source build and virtual receiver. No deployment or acoustic claim.",
+  "simulated_truehd_4096_gap_ms_before": [40, 40],
+  "simulated_truehd_4096_gap_ms_aligned": [0, 0],
+  "alignment_phase_trials_before_step_bypass": 8,
+  "automatic_steps_exact_after_bypass": 18,
+  "linux_receiver": [
+    {"codec": "truehd", "stress": true, "revision": "0019", "periods": 628, "silent_periods": [453], "low_tone_bins": 0},
+    {"codec": "truehd", "stress": true, "revision": "0020", "periods": 633, "silent_periods": [], "low_tone_bins": 0},
+    {"codec": "truehd", "stress": false, "revision": "0020", "periods": 633, "silent_periods": [], "low_tone_bins": 0},
+    {"codec": "eac3", "stress": true, "revision": "0020", "periods": 397, "silent_periods": [], "low_tone_bins": 0}
+  ],
+  "minimum_decoded_500hz_dbfs": -33.67,
+  "limits": "Virtual runs used slightly different seek phases. Decoded bins exclude zero carrier periods, which are counted separately. Slow source refills can still require padding."
+}

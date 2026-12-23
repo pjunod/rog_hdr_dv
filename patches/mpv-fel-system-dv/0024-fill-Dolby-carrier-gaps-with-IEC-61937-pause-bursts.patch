@@ -1,0 +1,80 @@
+diff --git a/audio/out/buffer.c b/audio/out/buffer.c
+index 35c492c..8ce1d40 100644
+--- a/audio/out/buffer.c
++++ b/audio/out/buffer.c
+@@ -57,6 +57,8 @@ struct carrier {
+     int slots;
+     int slot;
+     int left;
++    // One period of IEC 61937 pause bursts sent in place of audio.
++    uint8_t *idle;
+     uint8_t data[];
+ };
+ 
+@@ -225,7 +227,8 @@ static int ao_read_data_locked(struct ao *ao, void **data, int samples,
+ 
+ // Consume the queue in whole periods but submit exactly what the device
+ // requests. Finish the exposed tail even when a seek revokes the reserve.
+-// Cover a gap after the last valid period only in whole silent periods.
++// Cover a seek, underrun or lock miss only in whole idle periods. Pull
++// again only once the player has restarted playback.
+ static int read_carrier(struct ao *ao, void *dst, int samples, int64_t end,
+                         bool *eof, bool locked)
+ {
+@@ -255,15 +258,19 @@ static int read_carrier(struct ao *ao, void *dst, int samples, int64_t end,
+             int ready = atomic_load(&c->ready);
+             if (ready && atomic_compare_exchange_strong(&c->ready, &ready, ready - 1)) {
+                 c->slot = (c->slot + 1) % c->slots;
+-            } else if (locked && !p->seeking) {
++            } else if (locked && !p->seeking && p->playing) {
+                 void *data[] = {c->data + c->slot * bytes};
+                 int got = ao_read_data_locked(ao, data, period, end, eof, false);
+-                if (got != period) {
++                if (got != period && (got || *eof)) {
+                     atomic_store(&c->active, false);
+                     break;
+                 }
++                // An empty queue has signalled the underrun. Keep the link
++                // until ao_start() or a reset ends it.
++                if (!got)
++                    memcpy(c->data + c->slot * bytes, c->idle, bytes);
+             } else {
+-                af_fill_silence(c->data + c->slot * bytes, bytes, ao->format);
++                memcpy(c->data + c->slot * bytes, c->idle, bytes);
+             }
+             c->left = period;
+         }
+@@ -753,6 +760,20 @@ void init_buffer_pre(struct ao *ao)
+     ao->buffer_state = talloc_zero(ao, struct buffer_state);
+ }
+ 
++// Fill whole IEC 61937 pause data-bursts (data-type 3, general gap fill,
++// bitstream 0) repeated every 4 IEC 60958 frames, the period IEC 61937-3
++// and -9 recommend for E-AC-3 and MAT. Each burst is Pa, Pb, Pc, Pd = 32
++// payload bits, an optional gap length left at 0, a reserved zero word and
++// one frame of zero stuffing. Both carriers interleave 16-bit words in
++// IEC 60958 frame order, so the same 8-word pattern serves stereo and HBR.
++static void fill_pause_period(uint8_t *dst, size_t bytes)
++{
++    static const uint16_t burst[8] = {0xF872, 0x4E1F, 3, 32};
++    mp_assert(bytes % sizeof(burst) == 0);
++    for (size_t n = 0; n < bytes; n += sizeof(burst))
++        memcpy(dst + n, burst, sizeof(burst));
++}
++
+ bool init_buffer_post(struct ao *ao)
+ {
+     struct buffer_state *p = ao->buffer_state;
+@@ -768,9 +789,11 @@ bool init_buffer_post(struct ao *ao)
+         // One exposed period plus a bounded reserve. A larger callback
+         // still runs, but cannot rely on reserve beyond 8192 frames.
+         int slots = 1 + (MPMIN(ao->buffer, 8192) + period - 1) / period;
+-        size_t bytes = slots * period * ao->sstride;
++        size_t bytes = (slots + 1) * period * ao->sstride;
+         p->carrier = talloc_zero_size(p, sizeof(struct carrier) + bytes);
+         p->carrier->slots = slots;
++        p->carrier->idle = p->carrier->data + slots * period * ao->sstride;
++        fill_pause_period(p->carrier->idle, period * ao->sstride);
+     }
+ 
+     mp_mutex_init(&p->lock);

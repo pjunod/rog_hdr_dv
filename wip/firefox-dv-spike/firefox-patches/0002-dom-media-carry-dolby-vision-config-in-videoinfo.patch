@@ -1,0 +1,348 @@
+Description: dom/media: carry the Dolby Vision configuration in VideoInfo
+ Add DolbyVisionConfig (decoded dvcC/dvvC fields plus the raw record) and
+ VideoInfo::mDolbyVisionConfig, copied with VideoInfo and serialised with
+ it to the RDD process. MP4VideoInfo::Update fills it from mp4parse only for
+ Profile 8 tracks whose base layer is displayable on its own
+ (bl_signal_compatibility_id 1, 2 or 4).
+ .
+ MP4VideoInfo::IsDeclinedDolbyVisionTrack() names the tracks that must not
+ be presented as ordinary HEVC: Profile 5 and any record without a
+ compatible base layer, and every dvh1/dvhe entry that is not such a
+ Profile 8 track. MP4Metadata skips them like an unrecognised codec, which
+ is how dvh1/dvhe tracks behaved before this series, and logs the reason.
+ Profile 7 signalled in an hvc1/hev1 entry keeps playing its base layer
+ without a configuration, as before. Codec strings, canPlayType and
+ isTypeSupported are unchanged.
+Author: ROG HDR contributors <rog-hdr@invalid>
+Forwarded: not-needed
+--- a/dom/media/MediaInfo.cpp
++++ b/dom/media/MediaInfo.cpp
+@@ -149,6 +149,13 @@ nsCString VideoInfo::ToString() const {
+                       cll->maxFrameAverageLightLevel);
+     }
+   }
++  if (mDolbyVisionConfig) {
++    rv.AppendPrintf(
++        ", dolby vision %u.%u profile %u level %u compatibility %u",
++        mDolbyVisionConfig->mVersionMajor, mDolbyVisionConfig->mVersionMinor,
++        mDolbyVisionConfig->mProfile, mDolbyVisionConfig->mLevel,
++        mDolbyVisionConfig->mBlSignalCompatibilityId);
++  }
+   if (mImageRect) {
+     rv.AppendPrintf(", image rect: %dx%d", mImageRect->Width(),
+                     mImageRect->Height());
+--- a/dom/media/MediaInfo.h
++++ b/dom/media/MediaInfo.h
+@@ -339,6 +339,23 @@ enum class VideoRotation {
+   // Keep in sync with VideoRotationValidator.
+ };
+ 
++// Dolby Vision decoder configuration record from an MP4 `dvcC` or `dvvC` box
++// ("Dolby Vision Streams Within the ISO Base Media File Format" § 3.2).
++// mRawRecord is the box payload exactly as stored in the file.
++struct DolbyVisionConfig {
++  uint8_t mVersionMajor = 0;
++  uint8_t mVersionMinor = 0;
++  uint8_t mProfile = 0;
++  uint8_t mLevel = 0;
++  bool mRpuPresent = false;
++  bool mElPresent = false;
++  bool mBlPresent = false;
++  uint8_t mBlSignalCompatibilityId = 0;
++  uint8_t mMdCompression = 0;
++  CopyableTArray<uint8_t> mRawRecord;
++  bool operator==(const DolbyVisionConfig&) const = default;
++};
++
+ // Stores info relevant to presenting media frames.
+ class VideoInfo : public TrackInfo {
+  public:
+@@ -378,6 +395,7 @@ class VideoInfo : public TrackInfo {
+     mColorPrimaries = aOther.mColorPrimaries;
+     mTransferFunction = aOther.mTransferFunction;
+     mHDRMetadata = aOther.mHDRMetadata;
++    mDolbyVisionConfig = aOther.mDolbyVisionConfig;
+     mColorRange = aOther.mColorRange;
+     mImageRect = aOther.mImageRect;
+     mAlphaPresent = aOther.mAlphaPresent;
+@@ -497,6 +515,10 @@ class VideoInfo : public TrackInfo {
+ 
+   Maybe<gfx::HDRMetadata> mHDRMetadata;
+ 
++  // Set only for a Dolby Vision track whose HEVC base layer is displayable on
++  // its own (Profile 8 with bl_signal_compatibility_id 1, 2 or 4).
++  Maybe<DolbyVisionConfig> mDolbyVisionConfig;
++
+   // True indicates no restriction on Y, U, V values (otherwise 16-235 for 8
+   // bits etc)
+   gfx::ColorRange mColorRange = gfx::ColorRange::LIMITED;
+--- a/dom/media/gtest/TestMP4Demuxer.cpp
++++ b/dom/media/gtest/TestMP4Demuxer.cpp
+@@ -1214,3 +1214,106 @@ TEST(MP4Demuxer, VideoInfoNclxUnrecognis
+   EXPECT_EQ(info.mColorSpace, Nothing());
+   EXPECT_EQ(info.mColorRange, gfx::ColorRange::LIMITED);
+ }
++
++// A 24-byte dvcC/dvvC payload: version 1.0, profile 8, level 6, RPU and base
++// layer present, bl_signal_compatibility_id 1.
++static const uint8_t kDolbyVisionProfile8Record[24] = {0x01, 0x00, 0x10, 0x35,
++                                                       0x10};
++
++static Mp4parseTrackVideoSampleInfo MakeDolbyVisionSampleInfo(
++    uint8_t aProfile, uint8_t aCompatibilityId, bool aDolbyVisionEntry) {
++  Mp4parseTrackVideoSampleInfo si{};
++  si.codec_type = MP4PARSE_CODEC_HEVC;
++  si.image_width = 1920;
++  si.image_height = 1080;
++  si.dolby_vision_sample_entry = aDolbyVisionEntry;
++  si.has_dolby_vision_config = true;
++  si.dolby_vision_config.dv_version_major = 1;
++  si.dolby_vision_config.dv_profile = aProfile;
++  si.dolby_vision_config.dv_level = 6;
++  si.dolby_vision_config.rpu_present_flag = true;
++  si.dolby_vision_config.bl_present_flag = true;
++  si.dolby_vision_config.dv_bl_signal_compatibility_id = aCompatibilityId;
++  si.dolby_vision_config.raw_config.data = kDolbyVisionProfile8Record;
++  si.dolby_vision_config.raw_config.length =
++      sizeof(kDolbyVisionProfile8Record);
++  return si;
++}
++
++TEST(MP4Demuxer, VideoInfoDolbyVisionProfile8)
++{
++  for (bool dolbyVisionEntry : {true, false}) {
++    for (uint8_t compatibilityId : {uint8_t(1), uint8_t(2), uint8_t(4)}) {
++      auto si = MakeDolbyVisionSampleInfo(8, compatibilityId, dolbyVisionEntry);
++      EXPECT_FALSE(MP4VideoInfo::IsDeclinedDolbyVisionTrack(si));
++      auto vi = MakeVideoInfo(&si);
++      auto ti = MakeTrackInfo();
++      MP4VideoInfo info;
++      ASSERT_NS_SUCCEEDED(info.Update(&ti, &vi));
++      EXPECT_TRUE(info.mMimeType.EqualsLiteral("video/hevc"));
++      ASSERT_TRUE(info.mDolbyVisionConfig.isSome());
++      const auto& dv = info.mDolbyVisionConfig.ref();
++      EXPECT_EQ(dv.mVersionMajor, 1u);
++      EXPECT_EQ(dv.mProfile, 8u);
++      EXPECT_EQ(dv.mLevel, 6u);
++      EXPECT_TRUE(dv.mRpuPresent);
++      EXPECT_FALSE(dv.mElPresent);
++      EXPECT_TRUE(dv.mBlPresent);
++      EXPECT_EQ(dv.mBlSignalCompatibilityId, compatibilityId);
++      ASSERT_EQ(dv.mRawRecord.Length(), sizeof(kDolbyVisionProfile8Record));
++      EXPECT_EQ(memcmp(dv.mRawRecord.Elements(), kDolbyVisionProfile8Record,
++                       sizeof(kDolbyVisionProfile8Record)),
++                0);
++      // The configuration survives a copy of the VideoInfo.
++      VideoInfo copy(info);
++      EXPECT_EQ(copy.mDolbyVisionConfig, info.mDolbyVisionConfig);
++    }
++  }
++}
++
++TEST(MP4Demuxer, VideoInfoDolbyVisionDeclined)
++{
++  struct {
++    uint8_t mProfile;
++    uint8_t mCompatibilityId;
++    bool mDolbyVisionEntry;
++  } kDeclined[] = {
++      {5, 0, true}, {5, 0, false}, {8, 0, false}, {8, 6, true},
++      {7, 6, true}, {4, 2, true},
++  };
++  for (const auto& c : kDeclined) {
++    auto si = MakeDolbyVisionSampleInfo(c.mProfile, c.mCompatibilityId,
++                                        c.mDolbyVisionEntry);
++    EXPECT_TRUE(MP4VideoInfo::IsDeclinedDolbyVisionTrack(si));
++    auto vi = MakeVideoInfo(&si);
++    auto ti = MakeTrackInfo();
++    MP4VideoInfo info;
++    EXPECT_EQ(NS_ERROR_DOM_MEDIA_METADATA_ERR, info.Update(&ti, &vi).Code());
++  }
++
++  // A Dolby Vision sample entry without a configuration record.
++  Mp4parseTrackVideoSampleInfo si{};
++  si.codec_type = MP4PARSE_CODEC_HEVC;
++  si.image_width = 1920;
++  si.image_height = 1080;
++  si.dolby_vision_sample_entry = true;
++  EXPECT_TRUE(MP4VideoInfo::IsDeclinedDolbyVisionTrack(si));
++}
++
++TEST(MP4Demuxer, VideoInfoDolbyVisionBaseLayerOnly)
++{
++  // Profile 7 signalled inside an hvc1/hev1 entry keeps playing its HEVC base
++  // layer, without a Dolby Vision configuration.
++  auto si = MakeDolbyVisionSampleInfo(7, 6, false);
++  EXPECT_FALSE(MP4VideoInfo::IsDeclinedDolbyVisionTrack(si));
++  auto vi = MakeVideoInfo(&si);
++  auto ti = MakeTrackInfo();
++  MP4VideoInfo info;
++  ASSERT_NS_SUCCEEDED(info.Update(&ti, &vi));
++  EXPECT_TRUE(info.mDolbyVisionConfig.isNothing());
++
++  // Codecs other than HEVC ignore the record.
++  si = MakeDolbyVisionSampleInfo(5, 0, false);
++  si.codec_type = MP4PARSE_CODEC_AVC;
++  EXPECT_FALSE(MP4VideoInfo::IsDeclinedDolbyVisionTrack(si));
++}
+--- a/dom/media/ipc/MediaIPCUtils.h
++++ b/dom/media/ipc/MediaIPCUtils.h
+@@ -20,6 +20,12 @@
+ #include "mozilla/gfx/Rect.h"
+ 
+ namespace IPC {
++DEFINE_IPC_SERIALIZER_WITH_FIELDS(mozilla::DolbyVisionConfig, mVersionMajor,
++                                  mVersionMinor, mProfile, mLevel, mRpuPresent,
++                                  mElPresent, mBlPresent,
++                                  mBlSignalCompatibilityId, mMdCompression,
++                                  mRawRecord);
++
+ template <>
+ struct ParamTraits<mozilla::VideoInfo> {
+   typedef mozilla::VideoInfo paramType;
+@@ -41,6 +47,7 @@ struct ParamTraits<mozilla::VideoInfo> {
+     WriteParam(aWriter, aParam.mColorPrimaries);
+     WriteParam(aWriter, aParam.mTransferFunction);
+     WriteParam(aWriter, aParam.mHDRMetadata);
++    WriteParam(aWriter, aParam.mDolbyVisionConfig);
+     WriteParam(aWriter, aParam.mColorRange);
+     WriteParam(aWriter, aParam.mAlphaPresent);
+     WriteParam(aWriter, aParam.mCrypto);
+@@ -60,6 +67,7 @@ struct ParamTraits<mozilla::VideoInfo> {
+            ReadParam(aReader, &aResult->mColorPrimaries) &&
+            ReadParam(aReader, &aResult->mTransferFunction) &&
+            ReadParam(aReader, &aResult->mHDRMetadata) &&
++           ReadParam(aReader, &aResult->mDolbyVisionConfig) &&
+            ReadParam(aReader, &aResult->mColorRange) &&
+            ReadParam(aReader, &aResult->mAlphaPresent) &&
+            ReadParam(aReader, &aResult->mCrypto);
+--- a/dom/media/mp4/DecoderData.cpp
++++ b/dom/media/mp4/DecoderData.cpp
+@@ -406,9 +406,88 @@ MediaResult MP4VideoInfo::Update(const M
+     }
+     mHDRMetadata = Some(hdr);
+   }
++  if (IsDeclinedDolbyVisionTrack(si)) {
++    return MediaResult(
++        NS_ERROR_DOM_MEDIA_METADATA_ERR,
++        RESULT_DETAIL("Dolby Vision track without a displayable base layer"));
++  }
++  if (codecType == MP4PARSE_CODEC_HEVC && si.has_dolby_vision_config) {
++    const auto& dv = si.dolby_vision_config;
++    if (HasDisplayableDolbyVisionBaseLayer(dv)) {
++      DolbyVisionConfig config;
++      config.mVersionMajor = dv.dv_version_major;
++      config.mVersionMinor = dv.dv_version_minor;
++      config.mProfile = dv.dv_profile;
++      config.mLevel = dv.dv_level;
++      config.mRpuPresent = dv.rpu_present_flag;
++      config.mElPresent = dv.el_present_flag;
++      config.mBlPresent = dv.bl_present_flag;
++      config.mBlSignalCompatibilityId = dv.dv_bl_signal_compatibility_id;
++      config.mMdCompression = dv.dv_md_compression;
++      config.mRawRecord.AppendElements(dv.raw_config.data,
++                                       dv.raw_config.length);
++      mDolbyVisionConfig = Some(std::move(config));
++    } else {
++      LOG("Dolby Vision profile {} with compatibility id {}: presenting the "
++          "HEVC base layer only",
++          static_cast<unsigned>(dv.dv_profile),
++          static_cast<unsigned>(dv.dv_bl_signal_compatibility_id));
++    }
++  }
+   return NS_OK;
+ }
+ 
++// Profile 8 bitstreams whose base layer is displayable without the RPU:
++// bl_signal_compatibility_id 1 (HDR10), 2 (SDR) and 4 (HLG), per "Dolby Vision
++// Profiles and Levels".
++static bool HasDisplayableDolbyVisionBaseLayer(
++    const Mp4parseDolbyVisionConfig& aConfig) {
++  if (aConfig.dv_profile != 8) {
++    return false;
++  }
++  switch (aConfig.dv_bl_signal_compatibility_id) {
++    case 1:
++    case 2:
++    case 4:
++      return true;
++    default:
++      return false;
++  }
++}
++
++/* static */
++bool MP4VideoInfo::IsDeclinedDolbyVisionTrack(
++    const Mp4parseTrackVideoSampleInfo& aInfo) {
++  if (aInfo.codec_type != MP4PARSE_CODEC_HEVC) {
++    return false;
++  }
++  if (!aInfo.has_dolby_vision_config) {
++    if (aInfo.dolby_vision_sample_entry) {
++      MOZ_LOG_FMT(gMP4MetadataLog, LogLevel::Warning,
++                  "Declining Dolby Vision sample entry without a dvcC/dvvC "
++                  "configuration record");
++      return true;
++    }
++    return false;
++  }
++  const auto& dv = aInfo.dolby_vision_config;
++  if (HasDisplayableDolbyVisionBaseLayer(dv)) {
++    return false;
++  }
++  // Without a compatible base layer (Profile 5) the samples are not ordinary
++  // HEVC pictures whatever the sample entry says. A dvh1/dvhe entry of any
++  // other profile (4, 7, ...) was never presented before either.
++  if (dv.dv_bl_signal_compatibility_id == 0 || aInfo.dolby_vision_sample_entry) {
++    MOZ_LOG_FMT(gMP4MetadataLog, LogLevel::Warning,
++                "Declining Dolby Vision profile {} track with compatibility id "
++                "{}: no displayable base layer",
++                static_cast<unsigned>(dv.dv_profile),
++                static_cast<unsigned>(dv.dv_bl_signal_compatibility_id));
++    return true;
++  }
++  return false;
++}
++
+ bool MP4VideoInfo::IsValid() const {
+   return (mDisplay.width > 0 && mDisplay.height > 0) ||
+          (mImage.width > 0 && mImage.height > 0);
+--- a/dom/media/mp4/DecoderData.h
++++ b/dom/media/mp4/DecoderData.h
+@@ -66,6 +66,14 @@ class MP4VideoInfo : public mozilla::Vid
+                      const Mp4parseTrackVideoInfo* video);
+ 
+   virtual bool IsValid() const override;
++
++  // True for a Dolby Vision HEVC track that must not be presented as ordinary
++  // HEVC: a dvh1/dvhe sample entry that is not Profile 8 with a displayable
++  // base layer, or any record without a compatible base layer (Profile 5).
++  // MP4Metadata skips such a track like an unrecognised codec, which is how
++  // dvh1/dvhe tracks were handled before they were parsed. Logs the reason.
++  static bool IsDeclinedDolbyVisionTrack(
++      const Mp4parseTrackVideoSampleInfo& aInfo);
+ };
+ 
+ }  // namespace mozilla
+--- a/dom/media/mp4/MP4Metadata.cpp
++++ b/dom/media/mp4/MP4Metadata.cpp
+@@ -202,7 +202,8 @@ MP4Metadata::ResultAndTrackCount MP4Meta
+       }
+       // We assume the codec of the first sample info is representative of the
+       // whole track and skip it if we don't recognize the codec.
+-      if (video.sample_info[0].codec_type == MP4PARSE_CODEC_UNKNOWN) {
++      if (video.sample_info[0].codec_type == MP4PARSE_CODEC_UNKNOWN ||
++          MP4VideoInfo::IsDeclinedDolbyVisionTrack(video.sample_info[0])) {
+         continue;
+       }
+     } else {
+@@ -250,7 +251,8 @@ Maybe<uint32_t> MP4Metadata::TrackTypeTo
+         Mp4parseTrackVideoInfo video;
+         auto rv = mp4parse_get_track_video_info(mParser.get(), i, &video);
+         skip = rv != MP4PARSE_STATUS_OK || video.sample_info_count == 0 ||
+-               video.sample_info[0].codec_type == MP4PARSE_CODEC_UNKNOWN;
++               video.sample_info[0].codec_type == MP4PARSE_CODEC_UNKNOWN ||
++               MP4VideoInfo::IsDeclinedDolbyVisionTrack(video.sample_info[0]);
+       }
+       if (skip) {
+         continue;

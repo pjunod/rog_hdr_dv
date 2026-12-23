@@ -1,30 +1,18 @@
-From a77b312a829f9896d2fb0b246cb0017e085aea6b Mon Sep 17 00:00:00 2001
+From 0533d45dcb7a6110d23d8ac4d84ca8ad98795b4c Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Fri, 20 Nov 2026 15:00:00 +0000
-Subject: [PATCH] tests: guard the retained Ubuntu RTP channel-layout bounds
+Subject: [PATCH 08/11] tests: guard the retained Ubuntu RTP channel-layout
+ bounds
 
 ---
- debian/changelog                              |  1 +
  ...rog-rtp-channel-layout-boundary-test.patch | 76 +++++++++++++++++++
  debian/patches/series                         |  1 +
  tests/check/elements/rtp-channel-layout.c     | 52 +++++++++++++
  tests/check/meson.build                       |  2 +
- 5 files changed, 132 insertions(+)
+ 4 files changed, 131 insertions(+)
  create mode 100644 debian/patches/rog-rtp-channel-layout-boundary-test.patch
  create mode 100644 tests/check/elements/rtp-channel-layout.c
 
-diff --git a/debian/changelog b/debian/changelog
-index 80ee585..87590ed 100644
---- a/debian/changelog
-+++ b/debian/changelog
-@@ -2,6 +2,7 @@ gst-plugins-good1.0 (1.28.7-1ubuntu0.1+rogdv4) stonking; urgency=medium
- 
-   * Rebase the Dolby transport and precision series onto the current Ubuntu
-     security source, retaining all distribution security fixes.
-+  * Check the retained RTP channel-layout capacity with guarded arrays.
- 
-  -- ROG HDR contributors <rog-hdr@invalid>  Fri, 20 Nov 2026 14:00:00 +0000
- 
 diff --git a/debian/patches/rog-rtp-channel-layout-boundary-test.patch b/debian/patches/rog-rtp-channel-layout-boundary-test.patch
 new file mode 100644
 index 0000000..c688906
@@ -108,10 +96,10 @@ index 0000000..c688906
 +     [ 'elements/rtpst2022-1-fecenc' ],
 +   ]
 diff --git a/debian/patches/series b/debian/patches/series
-index ce26ee4..bbd1e6d 100644
+index 014849d..d104b11 100644
 --- a/debian/patches/series
 +++ b/debian/patches/series
-@@ -3,3 +3,4 @@ CVE-2026-111183.patch
+@@ -4,3 +4,4 @@ v4l2-fix-sizeimage-when-enum-framesizes-unsupported.patch
  rog-dovi-isobmff.patch
  rog-dovi-matroska-track.patch
  rog-deinterlace-filter.patch

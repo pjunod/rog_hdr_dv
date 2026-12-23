@@ -18,6 +18,8 @@ repository owns the operating-system display work.
 > check. Nothing here is upstream yet, and no colour accuracy is claimed
 > without an optical measurement of the panel.
 
+[Dolby Vision enhancement-layer reporting](docs/SYSTEM_DOLBY_VISION.md#enhancement-layer-composition-reporting) describes the renderer's composition report, the mpv diagnostics and the headless NVIDIA and Intel checks.
+
 ## Current recovery (2026-11-20)
 
 The current-Ubuntu-source security recovery and eight-package colour/subtitle
@@ -60,6 +62,8 @@ its capture planner and barcode analyzer retain rational frame timing.
 Independent source review, 54 focused checks and an authored FFprobe decode
 passed. Source/software-decode evidence and remaining playback/capture
 acceptance are distinguished in the [status page](docs/STATUS.md).
+
+mpv's Profile 7 FEL pairing filter now has a regression test that builds it exactly as the series does. Up to `+rogdv5.11` the player paired by timestamp, so two different pictures carrying equal timestamps were composed together; synthetic material shows this, no real title has. On real titles it showed pictures without their enhancement layer, mostly after seeks. Patches 0027 and 0028 fix both; they are installed on the ROG in mpv `+rogdv5.13`. [Layer pairing and findings](docs/FEL_LAYER_PAIRING.md).
 
 The historical coordinated November 9 install completed all 45 planned package changes with zero removals and a clean `dpkg --audit`. At that install, versions included mpv 0.42 `+rogdv5.1`, FFmpeg libavfilter `+rogdv4.2` and Mutter `nativehdr15`. The running GNOME Shell PID remained unchanged during installation. A later normal login loaded the installed Mutter library. Its display state reports the internal panel at 2560×1600 and 240 Hz with colour mode 1. Post-login visual acceptance was pending at that historical handoff; the bounded November 13 checks are recorded above and in the current status. Historical private-compositor playback receipts retain their original scope. [Release and recovery](docs/SYSTEM_DOLBY_VISION.md) · [Desktop handoff](docs/SOFTWARE_DELIVERY.md).
 
@@ -104,12 +108,16 @@ now agrees within one PQ10 code. Appearance alone is not optical acceptance.
 [Status](docs/STATUS.md) is the authoritative, dated version of this table.
 The [i915 VRR diagnosis](docs/I915_VRR_FASTSET.md) explains the retained
 page-flip fix and the outstanding hardware checks.
+[Frame-rate matching](docs/FRAME_RATE_MATCHING.md) is the design of record for even
+video cadence, with the measurement tooling, model and dated results.
 
 The system mpv source candidate falls back to PCM when PipeWire cannot
 link encoded startup or loses the active encoded link during playback.
 It also retains the PCM decoder after a native fallback while the selected
 route cannot carry the playing track’s encoded format.
 [Private bench results and package status](docs/SYSTEM_DOLBY_VISION.md#pipewire-passthrough-and-pcm-fallback).
+
+The [Dolby seek candidate](docs/SYSTEM_DOLBY_VISION.md#dolby-carrier-boundaries-on-seek) finishes a partial DD+ or TrueHD burst before playing the new position. Its real-time callback now reserves whole periods to cover brief queue contention. The package is unchanged. A [digital receiver check](docs/SYSTEM_DOLBY_VISION.md#verify-dolby-seeks-offline) detects silent periods and decoded tone loss without laptop access.
 
 The paired FFmpeg and mpv TrueHD EOF source changes restored the final MAT
 burst in private Cinema playback. [Source replay and qualification](docs/SYSTEM_DOLBY_VISION.md#truehd-mat-at-end-of-stream).
@@ -212,6 +220,7 @@ has the remote and branch rules.
 | [GNOME image colour](docs/GNOME_IMAGE_COLOUR.md) | Ordinary Image Viewer ICC gamut, precision, sandboxed TIFF metadata, package source and recovery |
 | [GTK colour-owner fixture](docs/GTK_COLOUR_OWNER_FIXTURE.md) | Testing default Vulkan rejection and renderer fallback without invented capabilities |
 | [GStreamer per-picture RPU transport](docs/GSTREAMER_DOLBY_TRANSPORT.md) | Picture-owned RPU contract, Software/VA/NVIDIA transport and phase boundaries |
+| [Authored FLAC speaker layouts](docs/STATUS.md) | Decoder channel-mask validation and package status |
 | [GStreamer resolved Dolby pictures](docs/GSTREAMER_DOLBY_RECONSTRUCTION.md) | Decoder-owned frame state, native software and Intel controls, and the ABI for renderers |
 | [Status](docs/STATUS.md) · [status page](docs/STATUS.html) | What is proven, what is installed, what remains |
 | [Hardware](docs/HARDWARE.md) | Exactly which panel this is and what its firmware declares |
@@ -238,10 +247,12 @@ has the remote and branch rules.
 
 | Document | Answers |
 |---|---|
+| [Dolby Vision over HDMI](docs/DV_HDMI.md) | Television output, player-led and TV-led: sink model, staged route and limits |
 | [Open display management](docs/OPEN_DV_DISPLAY_MANAGEMENT.md) | The full-fidelity open Dolby Vision target and what it requires |
 | [Measurement-driven development](docs/MEASUREMENT_DRIVEN_DEVELOPMENT.md) | How the mapping is derived from reference measurements, and the rules |
 | [Historical mapping](docs/SQRTSUM_PQ_Y_POST.md) · [ABI368 delivery](docs/MAPPING_ABI368_DELIVERY.md) | Earlier frozen candidate and its source-bound evidence; not the current plurx Player product |
 | [Headless harness](docs/DOLBY_HARNESS.md) | How references are rendered and scored, and the private boundary |
+| [Stock libplacebo and jellyfin-ffmpeg baseline](docs/LIBPLACEBO_DV_BASELINE.md) | How far stock libplacebo and jellyfin-ffmpeg land from Dolby's reference grade, next to the closed form |
 | [HDR reference corpus](docs/HDR_REFERENCE_CORPUS.md) | Reproducible test images, and what may leave the private area |
 | [Image-quality source stimuli](docs/IMAGE_QUALITY_STIMULI.md) | Y4M chroma-siting, scaling, dither and cadence sources; not a measurement |
 | [DV fallback reproduction](docs/DV_FALLBACK_REPRODUCTION.md) | Bounded playback checks separating metadata, target eligibility and successful mapping |
@@ -259,13 +270,17 @@ has the remote and branch rules.
 | [APT repository](docs/UBUNTU_APT_REPOSITORY.md) | Installing the HDR desktop packages on a machine, and how they follow Ubuntu's updates |
 | [Software install/rollback handoff](docs/SOFTWARE_DELIVERY.md) | Current package/source hashes, recovery boundaries and retained versus remaining acceptance |
 | [Tiling animation ownership](docs/TILING_ANIMATION_OWNERSHIP.md) | Installed nativehdr2 target errors; additive nativehdr3 API correction built, target activation pending; historical offline evidence retained |
+| [GNOME Shell popups and the unredirect lock](docs/GNOME_SHELL_UNREDIRECT.md) | Patched `gnome-shell` installed on lab5 so variable refresh can engage; an idle-time notification can still block it, and Cinema's player at 60 fps still drops frames, cause open |
 | [Merged Ubuntu packages](docs/MERGED_UBUNTU_PACKAGES.md) | The hand-built 2026-10-17 release and its install/rollback test |
 | [Ubuntu delivery](docs/NATIVEHDR10_UBUNTU_DELIVERY.md) · [validation receipts](docs/NATIVEHDR10_VALIDATION.md) | The nativehdr10 delivery and its scoped validation |
 | [GTK frames compatibility](docs/GTK_FRAMES_COMPATIBILITY.md) | A packaging compatibility correction and its source pins |
 | [WebKitGTK native HDR video](docs/WEBKIT_NATIVE_HDR.md) · [Ubuntu packaging](packaging/webkitgtk-native-hdr/README.md) | Browser clear-video SDR destination, native HDR plane lease and GTK4-only Ubuntu packages |
+| [Firefox Dolby Vision renderer](docs/FIREFOX_DOLBY_VISION.md) · [Ubuntu packaging](packaging/firefox-dolby-vision/README.md) | Design of record for clear Profile 5 and 8 in Firefox: mapping in the decoder process with the shared mapping core; in progress. The packaging rebuilds Debian `firefox` as `1:161.0-1+rogdv1` with bundled NSS and a read-only update monitor. Presented-playback receipts from lab5: [window 1](evidence/firefox-presentation-lab5-20261204.json), [window 2](evidence/firefox-presentation-lab5-window2-20261204.json) (drops, per-picture buffers), [window 3](evidence/firefox-presentation-lab5-window3-20261205.json) (SDR destination) |
 | [GTK display target](docs/GDK_DISPLAY_TARGET.md) | Proposed native preferred-target snapshot API, source pins and remaining GTK/GStreamer checks |
 | [HDR foundations](docs/QUALIFIED_HDR_FOUNDATIONS.md) | The reviewed main-targeting source batch and its provenance |
 | [Display diagnostics](docs/DISPLAY_DIAGNOSTICS.md) | The read-only inspector and Wayland colour probe |
+| [IEC 61937 capture scanner](tools/scan_iec61937.py) · [tests](tests/test_scan_iec61937.py) | Segments a raw E-AC-3 or TrueHD passthrough capture, reports what fills each gap and fails on burst violations; `--require-pause` fails a gap left as zeros |
+| [Virtual IEC 61937 receiver](tools/pw_iec61937_receiver.c) | PipeWire sink that accepts E-AC-3 or TrueHD passthrough at 192 kHz and writes every received byte to a capture file |
 | [Suspend with an NFS reader](docs/SUSPEND_NFS_READER.md) | Why an attended request produced two kernel freezer failures, integration ownership and the remaining qualification |
 | [ICC characterisation](docs/ICC_CHARACTERISATION.md) | Reading factory profiles without applying them |
 | [Panel measurement](docs/PANEL_MEASUREMENT.md) | The optical procedure required before any calibration claim |

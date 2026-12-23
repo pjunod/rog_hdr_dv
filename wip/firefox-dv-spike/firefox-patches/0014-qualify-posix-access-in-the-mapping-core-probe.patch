@@ -1,0 +1,23 @@
+Description: qualify POSIX access in the RDD mapping core probe
+ The broker uses access as a local name for its MAY_ACCESS permission bit.
+ Select the system call explicitly when checking the existing library paths
+ for readability.
+
+--- a/security/sandbox/linux/broker/SandboxBrokerPolicyFactory.cpp
++++ b/security/sandbox/linux/broker/SandboxBrokerPolicyFactory.cpp
+@@ -1006,13 +1006,13 @@
+   static const char* const kLibraryDirs[] = {"/lib", "/lib64", "/usr/lib",
+                                              "/usr/lib32", "/usr/lib64"};
+   for (const char* dir : kLibraryDirs) {
+-    if (access(nsPrintfCString("%s/%s", dir, kLibrary).get(), R_OK) == 0) {
++    if (::access(nsPrintfCString("%s/%s", dir, kLibrary).get(), R_OK) == 0) {
+       return true;
+     }
+   }
+   StaticMutexAutoLock lock(sLdconfigMutex);
+   for (const CacheE& e : LdconfigPathsLocked(lock)) {
+-    if (access(nsPrintfCString("%s/%s", e.first.get(), kLibrary).get(),
++    if (::access(nsPrintfCString("%s/%s", e.first.get(), kLibrary).get(),
+                R_OK) == 0) {
+       return true;
+     }

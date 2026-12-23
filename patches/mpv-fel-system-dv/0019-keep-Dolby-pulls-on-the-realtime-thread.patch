@@ -1,0 +1,364 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex Agent <codex-agent@invalid>
+Date: Fri, 18 Dec 2026 11:57:36 -0500
+Subject: [PATCH] ao_pipewire: keep Dolby burst delivery on the real-time
+ thread
+
+Retain the in-flight tail and reserve up to one pull of whole periods. Revoke unstarted data on reset, and publish coherent remaining delay even when a pull overlaps a queue lock.
+---
+ audio/out/ao_pipewire.c |  17 ++--
+ audio/out/buffer.c      | 216 ++++++++++++++++++++++++++++++++--------
+ 2 files changed, 181 insertions(+), 52 deletions(-)
+
+diff --git a/audio/out/ao_pipewire.c b/audio/out/ao_pipewire.c
+index f3e67d1..d27215e 100644
+--- a/audio/out/ao_pipewire.c
++++ b/audio/out/ao_pipewire.c
+@@ -204,8 +204,7 @@ static void on_process(void *userdata)
+     end_time += MP_TIME_S_TO_NS(time.buffered) / ao->samplerate;
+     end_time -= pw_stream_get_nsec(p->stream) - time.now;
+ 
+-    int samples = ao_read_data(ao, data, nframes, end_time, NULL, false,
+-                               ao->keep_dolby_carrier);
++    int samples = ao_read_data(ao, data, nframes, end_time, NULL, false, false);
+     b->size = samples;
+ 
+     for (int i = 0; i < buf->n_datas; i++) {
+@@ -712,15 +711,11 @@ static int init(struct ao *ao)
+ 
+     enum pw_stream_flags flags = PW_STREAM_FLAG_AUTOCONNECT |
+                                  PW_STREAM_FLAG_INACTIVE |
+-                                 PW_STREAM_FLAG_MAP_BUFFERS;
+-
+-    // A trylock miss while resetting the queue would submit an empty
+-    // callback in the middle of a burst. Allow the read to wait for the
+-    // queue lock on the thread loop, never on the realtime data thread.
+-    ao->keep_dolby_carrier = ao->format == AF_FORMAT_S_EAC3 ||
+-                             ao->format == AF_FORMAT_S_TRUEHD;
+-    if (!ao->keep_dolby_carrier)
+-        flags |= PW_STREAM_FLAG_RT_PROCESS;
++                                 PW_STREAM_FLAG_MAP_BUFFERS |
++                                 PW_STREAM_FLAG_RT_PROCESS;
++
++    ao->keep_dolby_carrier = !ao->stream_silence &&
++        (ao->format == AF_FORMAT_S_EAC3 || ao->format == AF_FORMAT_S_TRUEHD);
+ 
+     if (ao->init_flags & AO_INIT_EXCLUSIVE)
+         flags |= PW_STREAM_FLAG_EXCLUSIVE;
+diff --git a/audio/out/buffer.c b/audio/out/buffer.c
+index 657f814..9631d18 100644
+--- a/audio/out/buffer.c
++++ b/audio/out/buffer.c
+@@ -35,6 +35,29 @@
+ #include "osdep/timer.h"
+ #include "osdep/threads.h"
+ 
++// Interleaved IEC 61937 periods. Only the serialized pull callback
++// touches the bytes and cursor. A hard reset invalidates them without
++// racing a callback that couldn't take the queue lock.
++struct carrier {
++    // One serialized callback writes without the queue lock on a miss.
++    // Keep deadline, tail and reserve coherent for the delay reader.
++    atomic_uint sequence;
++    atomic_bool active;
++    atomic_bool discard;
++    // Publish a deadline including the tail even on trylock failure. The
++    // tail alone remains queued if the device clock runs past the deadline.
++    _Atomic int64_t deadline_ns;
++    atomic_int cached;
++    int64_t paused_at_ns; // protected by buffer lock
++    // Slot zero initially holds the in-flight period. Only the callback
++    // advances the ring and only a locked callback may add a reservation.
++    atomic_int ready;
++    int slots;
++    int slot;
++    int left;
++    uint8_t data[];
++};
++
+ struct buffer_state {
+     // Buffer and AO
+     mp_mutex lock;
+@@ -56,8 +79,8 @@ struct buffer_state {
+     struct mp_filter *input;    // connected to queue
+     struct mp_aframe *pending;  // last, not fully consumed output
+ 
+-    int seek_period;            // carrier frames per burst while waiting for ao_start
+-    int seek_padding;           // finish a silent period even if ao_start intervenes
++    struct carrier *carrier;
++    bool seeking;               // keep the link active until ao_start
+     bool streaming;             // AO streaming active
+     bool playing;               // logically playing audio from buffer
+     bool paused;                // logically paused
+@@ -125,21 +148,9 @@ static int read_buffer(struct ao *ao, void **data, int samples, bool *eof,
+     int pos = 0;
+     *eof = false;
+ 
+-    while ((p->playing || p->seek_period) && !p->paused && pos < samples) {
++    while (p->playing && !p->paused && pos < samples) {
+         if (!p->pending || !mp_aframe_get_size(p->pending)) {
+             TA_FREEP(&p->pending);
+-            // Never pull the new queue before playback has started. End an
+-            // in-flight burst first, then cover a slow seek in whole periods.
+-            if (p->seek_period || p->seek_padding) {
+-                if (!p->seek_padding)
+-                    p->seek_padding = p->seek_period;
+-                int pad = MPMIN(samples - pos, p->seek_padding);
+-                af_fill_silence((char *)data[0] + pos * ao->sstride,
+-                                pad * ao->sstride, ao->format);
+-                p->seek_padding -= pad;
+-                pos += pad;
+-                continue;
+-            }
+             struct mp_frame frame = mp_pin_out_read(p->input->pins[0]);
+             if (!frame.type)
+                 break; // we can't/don't want to block
+@@ -210,6 +221,85 @@ static int ao_read_data_locked(struct ao *ao, void **data, int samples,
+     return pos;
+ }
+ 
++// Consume the queue in whole periods but submit exactly what the device
++// requests. Finish the exposed tail even when a seek revokes the reserve.
++// Cover a gap after the last valid period only in whole silent periods.
++static int read_carrier(struct ao *ao, void *dst, int samples, int64_t end,
++                        bool *eof, bool locked)
++{
++    struct buffer_state *p = ao->buffer_state;
++    struct carrier *c = p->carrier;
++    int period = af_format_sample_alignment(ao->format);
++    int stride = ao->sstride;
++    int bytes = period * stride;
++    int pos = 0;
++
++    *eof = false;
++    if (!atomic_load(&c->active))
++        return 0;
++    if (atomic_load(&c->discard)) {
++        if (!locked)
++            return 0;
++        c->left = 0;
++        atomic_store(&c->cached, 0);
++        atomic_store(&c->deadline_ns, 0);
++        atomic_store(&c->discard, false);
++    }
++
++    while (pos < samples) {
++        if (!c->left) {
++            // A reset can only drop ready to zero during a lock miss.
++            // Claim at the boundary, never in advance. No spin or retry.
++            int ready = atomic_load(&c->ready);
++            if (ready && atomic_compare_exchange_strong(&c->ready, &ready, ready - 1)) {
++                c->slot = (c->slot + 1) % c->slots;
++            } else if (locked && !p->seeking) {
++                void *data[] = {c->data + c->slot * bytes};
++                int got = ao_read_data_locked(ao, data, period, end, eof, false);
++                if (got != period) {
++                    atomic_store(&c->active, false);
++                    break;
++                }
++            } else {
++                af_fill_silence(c->data + c->slot * bytes, bytes, ao->format);
++            }
++            c->left = period;
++        }
++        int n = MPMIN(samples - pos, c->left);
++        uint8_t *burst = c->data + c->slot * bytes;
++        memcpy((uint8_t *)dst + pos * stride, burst + (period - c->left) * stride,
++               n * stride);
++        c->left -= n;
++        pos += n;
++    }
++
++    // Reserve at most one callback rounded to complete periods. Never
++    // pull on speculation from an empty queue or consume the EOF marker.
++    if (locked && p->playing && !p->paused) {
++        int ready = atomic_load(&c->ready);
++        while (ready < c->slots - 1 && ready * period < samples) {
++            int available = mp_async_queue_get_samples(p->queue);
++            if (p->pending)
++                available += mp_aframe_get_size(p->pending);
++            if (available < period)
++                break;
++            int next = (c->slot + ready + 1) % c->slots;
++            void *data[] = {c->data + next * bytes};
++            bool unused;
++            if (read_buffer(ao, data, period, &unused, false) != period)
++                break;
++            atomic_store(&c->ready, ++ready);
++        }
++    }
++
++    if (pos) {
++        int64_t offset = MP_TIME_S_TO_NS(c->left - (samples - pos)) / ao->samplerate;
++        atomic_store(&c->cached, c->left);
++        atomic_store(&c->deadline_ns, end + offset);
++    }
++    return pos;
++}
++
+ // Read the given amount of samples in the user-provided data buffer. Returns
+ // the number of samples copied. If there is not enough data (buffer underrun
+ // or EOF), return the number of samples that could be copied, and fill the
+@@ -222,19 +312,25 @@ int ao_read_data(struct ao *ao, void **data, int samples, int64_t out_time_ns, b
+ {
+     struct buffer_state *p = ao->buffer_state;
+ 
++    bool eof_buf;
++    if (!eof)
++        eof = &eof_buf;
++
+     if (blocking) {
+         mp_mutex_lock(&p->lock);
+     } else if (mp_mutex_trylock(&p->lock)) {
++        if (p->carrier) {
++            atomic_fetch_add(&p->carrier->sequence, 1);
++            int n = read_carrier(ao, data[0], samples, out_time_ns, eof, false);
++            atomic_fetch_add(&p->carrier->sequence, 1);
++            return n;
++        }
+         return 0;
+     }
+ 
+-    bool eof_buf;
+-    if (eof == NULL) {
+-        // This is a public API. We want to reduce the cognitive burden of the caller.
+-        eof = &eof_buf;
+-    }
+-
+-    int pos = ao_read_data_locked(ao, data, samples, out_time_ns, eof, pad_silence);
++    int pos = p->carrier
++        ? read_carrier(ao, data[0], samples, out_time_ns, eof, true)
++        : ao_read_data_locked(ao, data, samples, out_time_ns, eof, pad_silence);
+ 
+     mp_mutex_unlock(&p->lock);
+ 
+@@ -313,17 +409,35 @@ double ao_get_delay(struct ao *ao)
+     mp_mutex_lock(&p->lock);
+ 
+     double driver_delay;
++    int reserved = 0;
+     if (ao->driver->write) {
+         struct mp_pcm_state state;
+         get_dev_state(ao, &state);
+         driver_delay = state.delay;
++    } else if (p->carrier) {
++        struct carrier *c = p->carrier;
++        // A trylock miss may move a reserved period into the active slot
++        // even under this lock. Only the reader retries. The unlocked
++        // callback never needs the lock to complete its publication.
++        for (;;) {
++            unsigned seq = atomic_load(&c->sequence);
++            if (seq & 1)
++                continue;
++            int64_t now = p->paused ? c->paused_at_ns : mp_time_ns();
++            double delay = MP_TIME_NS_TO_S(atomic_load(&c->deadline_ns) - now);
++            double cached = atomic_load(&c->cached) / (double)ao->samplerate;
++            driver_delay = atomic_load(&c->discard) ? 0 : MPMAX(delay, cached);
++            reserved = atomic_load(&c->ready) * af_format_sample_alignment(ao->format);
++            if (seq == atomic_load(&c->sequence))
++                break;
++        }
+     } else {
+         int64_t end = p->end_time_ns;
+         int64_t now = mp_time_ns();
+         driver_delay = MPMAX(0, MP_TIME_NS_TO_S(end - now));
+     }
+ 
+-    int64_t pending = mp_async_queue_get_samples(p->queue) + p->seek_padding;
++    int64_t pending = mp_async_queue_get_samples(p->queue) + reserved;
+     if (p->pending)
+         pending += mp_aframe_get_size(p->pending);
+ 
+@@ -339,22 +453,18 @@ static void reset_buffer(struct ao *ao, bool seeking)
+ 
+     mp_mutex_lock(&p->lock);
+ 
+-    // A pull callback can end mid IEC 61937 burst. Flushing that
+-    // partial period and immediately starting a new preamble shortens
+-    // E-AC-3 padding or cuts TrueHD MAT data. Finish only the emitted
+-    // burst's remainder, never a whole queued burst from before the seek.
+-    bool keep = seeking && ao->keep_dolby_carrier && !ao->driver->write &&
+-                !ao->stream_silence && !p->paused && p->streaming &&
+-                (p->playing || p->seek_period);
+-    p->seek_period = keep ? af_format_sample_alignment(ao->format) : 0;
+-    if (keep && p->pending) {
+-        int tail = mp_aframe_get_size(p->pending) % p->seek_period;
+-        if (!tail || !mp_aframe_set_size(p->pending, tail))
+-            TA_FREEP(&p->pending);
+-    } else if (!keep) {
+-        TA_FREEP(&p->pending);
+-        p->seek_padding = 0;
++    // Revoke all unstarted periods before touching the queue. Only
++    // the in-flight tail can survive a live seek.
++    if (p->carrier)
++        atomic_store(&p->carrier->ready, 0);
++    bool keep = seeking && p->carrier && !p->paused && p->streaming &&
++                (p->playing || p->seeking);
++    p->seeking = keep;
++    if (p->carrier && !keep) {
++        atomic_store(&p->carrier->active, false);
++        atomic_store(&p->carrier->discard, true);
+     }
++    TA_FREEP(&p->pending);
+     mp_async_queue_reset(p->queue);
+     mp_filter_reset(p->filter_root);
+     mp_async_queue_resume_reading(p->queue);
+@@ -407,7 +517,9 @@ void ao_start(struct ao *ao)
+ 
+     mp_mutex_lock(&p->lock);
+ 
+-    p->seek_period = 0;
++    p->seeking = false;
++    if (p->carrier)
++        atomic_store(&p->carrier->active, !p->paused);
+     p->playing = true;
+ 
+     if (!ao->driver->write && !p->paused && !p->streaming) {
+@@ -472,6 +584,16 @@ void ao_set_paused(struct ao *ao, bool paused, bool eof)
+         }
+         wakeup = true;
+     }
++    if (p->carrier && paused != p->paused) {
++        struct carrier *c = p->carrier;
++        if (paused) {
++            atomic_store(&c->active, false);
++            c->paused_at_ns = mp_time_ns();
++        } else {
++            atomic_fetch_add(&c->deadline_ns, mp_time_ns() - c->paused_at_ns);
++            atomic_store(&c->active, p->playing || p->seeking);
++        }
++    }
+     p->paused = paused;
+ 
+     mp_mutex_unlock(&p->lock);
+@@ -480,9 +602,11 @@ void ao_set_paused(struct ao *ao, bool paused, bool eof)
+         if (is_hw_paused) {
+             if (paused) {
+                 ao->driver->set_pause(ao, true);
+-                p->queued_time_ns = p->end_time_ns - mp_time_ns();
++                if (!p->carrier)
++                    p->queued_time_ns = p->end_time_ns - mp_time_ns();
+             } else {
+-                p->end_time_ns = p->queued_time_ns + mp_time_ns();
++                if (!p->carrier)
++                    p->end_time_ns = p->queued_time_ns + mp_time_ns();
+                 ao->driver->set_pause(ao, false);
+             }
+         } else {
+@@ -602,6 +726,16 @@ bool init_buffer_post(struct ao *ao)
+         mp_assert(ao->driver->get_state);
+     }
+ 
++    if (ao->keep_dolby_carrier && !ao->driver->write && !ao->stream_silence) {
++        int period = af_format_sample_alignment(ao->format);
++        // One exposed period plus a bounded reserve. A larger callback
++        // still runs, but cannot rely on reserve beyond 8192 frames.
++        int slots = 1 + (MPMIN(ao->buffer, 8192) + period - 1) / period;
++        size_t bytes = slots * period * ao->sstride;
++        p->carrier = talloc_zero_size(p, sizeof(struct carrier) + bytes);
++        p->carrier->slots = slots;
++    }
++
+     mp_mutex_init(&p->lock);
+     mp_cond_init(&p->wakeup);
+ 

@@ -1,0 +1,64 @@
+{
+ "schema": "rog-hdr/firefox-presentation-receipt/1",
+ "title": "Firefox Dolby Vision presented playback on lab5, window 3: the SDR destination (2026-12-05 01:18-01:19 UTC)",
+ "host": "lab5",
+ "follows": "evidence/firefox-presentation-lab5-window2-20261204.json",
+ "software": {
+  "firefox": "1:161.0-1+rogdv1 (wip series 0001-0014)",
+  "ffmpeg": "7:8.1.2-2ubuntu2+rogdv4.5",
+  "mutter": "51.0-1ubuntu3+nativehdr17 (mutter, libmutter-51-0, mutter-common)",
+  "gnome_shell": "51.0-2ubuntu3"
+ },
+ "display": "2560x1600, 240 Hz, VRR, HDR colour mode on (unchanged)",
+ "session": {
+  "procedure": "controller's unattended seat procedure, as for windows 1 and 2",
+  "state_every_run": "LockedHint=no IdleHint=no",
+  "approval": "owner's standing approval (effort ask A-78369D9D option a); controller request 1cd2c270",
+  "note": "the controller ran the script with OUTDIR in its own state folder; the page copies were written there, not in the install folder"
+ },
+ "method": "Each scene page is a copy of the test page with a base href and the CSS rule video{filter:saturate(1.01)} prepended. A filtered video cannot be promoted to a native layer, so WebRender draws it in-scene: by design (patch 0006) that is an SDR destination. The filter changes pixels, so these in-scene runs cannot serve AC-2.",
+ "profile_prefs": "base profile only (gfx.color_management.hdr=true; no gfx.wayland.hdr, no compositor force-enable)",
+ "playback": [
+  {
+   "run": "sp8t",
+   "content": "Profile 8.1, in-scene (filtered)",
+   "total_frames": 168,
+   "dropped": 16
+  },
+  {
+   "run": "sp5t",
+   "content": "Profile 5, in-scene (filtered)",
+   "total_frames": 172,
+   "dropped": 4
+  },
+  {
+   "run": "np8t",
+   "content": "Profile 8.1, unfiltered control",
+   "total_frames": 194,
+   "dropped": 4
+  }
+ ],
+ "in_scene": {
+  "mapped_output": "[measured] Every RDD output was DRM_FORMAT_ABGR8888 (fourcc 0x34324241) at picture size: sp8t 179/179 at 2560x1280, sp5t 198/198 at 1920x1080, with no decline or failure warning. [source] The core accepts ABGR8888 only for the STANDARD_SDR_SRGB destination, whose target is 100-nit BT.709/sRGB (rog-dovi-map.c, the SDR shader).",
+  "presentation": "[measured] No external buffer is attached and no set_image_description is sent; WebRender creates textures from the mapped pictures (DMABufSurfaceRGBA::CreateTexture) and draws them into the window's ARGB8888 surface, which carries no image description (sRGB).",
+  "witness": "No witness message. The witness logger was on in all three runs and fired in the control, so the absence is meaningful: no native layer presents the stream and RDD keeps its bootstrap SDR destination, as designed. The ABGR8888 format is the primary evidence.",
+  "profile_5": "A mapped output was produced for every Profile 5 picture, with no decline; pixels were not checked."
+ },
+ "control": {
+  "witness": "DISPLAY_PQ generation 1",
+  "mapped_output": "DRM_FORMAT_ABGR2101010 (0x30334241) for 195 pictures, after 2 bootstrap ABGR8888 pictures on an undescribed subsurface",
+  "presentation": "AB30 external buffers on a subsurface with one set_image_description (BT.2020/PQ)"
+ },
+ "ac3_assessment": "SDR half observed for an in-scene SDR destination on lab5: the pictures are mapped to the core's SDR output format and composited as sRGB, with no PQ description; the bootstrap pictures of every native-layer run show the same on an undescribed layer. With windows 1 and 2 (HDR half), both halves of AC-3 are observed structurally on the Intel route. Not shown: a whole-display SDR destination (the panel in SDR mode, which needs a display change and an attended window), and pixels (AC-2). The PQ surface is described as 0 to 10000 cd/m2 with reference 203 and no mastering or target luminance, so these logs do not show whether Mutter applies its own mapping to it.",
+ "observation": "The in-scene Profile 8.1 run dropped 16/168 (9.5%) against 4/194 for the layer control. One run each; in-scene drawing samples every picture through WebRender, so a higher rate is plausible but not established.",
+ "not_verified": [
+  "SDR destination with the whole display in SDR mode",
+  "Pixels against the reference (AC-2), in either destination",
+  "Whether Mutter's SDR-in-HDR compositing of the sRGB window matches the reference SDR look (compositor behaviour, outside Firefox)"
+ ],
+ "private_material": {
+  "archive": "firefox-present3.tar.gz",
+  "sha256": "6332354e835c2593b1c8b835dad1c83def7dd2a072367316999584f8f8f5e6bc",
+  "location": "operator handoff folder, outside Git"
+ }
+}

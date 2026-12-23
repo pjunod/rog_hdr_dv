@@ -1,0 +1,43 @@
+{
+  "source_package": "firefox",
+  "source_version": "161.0-1",
+  "upstream_version": "161.0",
+  "package_version": "1:161.0-1+rogdv1",
+  "distribution": "stonking",
+  "debian_descriptor_url": "https://deb.debian.org/debian/pool/main/f/firefox/firefox_161.0-1.dsc",
+  "debian_source_files": {
+    "firefox_161.0-1.dsc": {
+      "sha256": "b76e5092b19be16799836747e4b415e5ec9fb0fecea763b1fe2c1c644a3eb59e",
+      "size": 37595,
+      "url": "https://deb.debian.org/debian/pool/main/f/firefox/firefox_161.0-1.dsc"
+    },
+    "firefox_161.0.orig.tar.xz": {
+      "sha256": "b029819ccdf487e573c3c9046b6876f9ffde6865b9c47b5c4d923cb5c79914d9",
+      "size": 812290268,
+      "url": "https://deb.debian.org/debian/pool/main/f/firefox/firefox_161.0.orig.tar.xz"
+    },
+    "firefox_161.0-1.debian.tar.xz": {
+      "sha256": "c81e2652fa55a42d5786b86eb846311f628269a6fbbbf005c61959582da6dc65",
+      "size": 173816,
+      "url": "https://deb.debian.org/debian/pool/main/f/firefox/firefox_161.0-1.debian.tar.xz"
+    }
+  },
+  "l10n_components": {
+    "count": 102,
+    "used": false,
+    "reason": "The descriptor also names 102 firefox_161.0.orig-l10n-*.tar.bz2 components. They feed only the Architecture: all firefox-l10n-* packages. This recipe builds the Architecture: any firefox package alone (dpkg-buildpackage -B), so it neither needs nor fetches them. Their hashes stay pinned through the descriptor's own SHA256."
+  },
+  "debian_patch_count": 19,
+  "packaging_inputs_sha256": {
+    "debian/changelog": "a68c0f1ee0b200e879b5aeec5a0b25f2bf9d23c56a21fe0757d45b2622873af7",
+    "debian/control": "ae327282efb239b66a836e24f75b0b4a1308233eac8a6154a6e1668b9ce7ba0e",
+    "debian/control.in": "82dc086eb72a0eed353614e8f2020a0892c1b70346346f31a7fa7d8c33c03b95",
+    "debian/rules": "6f525ae1e0e0dd4fa8ecac2250bdbf6396e2857b7497d9768e54300b9e236faa"
+  },
+  "overlay_sha256": "dcaa6ad0387b7ed5a699ed6d01787fc35604c23ee9c7ac90c9663c8a95decc52",
+  "core_build_dependency": "librog-dovi-map-dev (>= 0.1.0)",
+  "core_runtime_dependency": "librog-dovi-map1 (>= 0.1.0)",
+  "product_patch_directory": "patches/firefox-dolby-vision",
+  "product_patch_series": [],
+  "product_patch_series_status": "Not pinned: the series moves into patches/firefox-dolby-vision/ only after it compiles. Preparation refuses until this list names every patch and its SHA256 in order."
+}

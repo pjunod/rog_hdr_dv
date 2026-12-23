@@ -21,6 +21,46 @@ stock WebKit after the November 18 update; its current-source replacement and
 the GStreamer consumer refresh are [in recovery](UBUNTU_UPDATE_RECOVERY.md).
 This recovery does not change the installed mpv package.
 
+### Enhancement-layer composition reporting
+
+The private ABI 387 candidate reports enhancement-layer composition from the
+renderer after successful output. It preserves each composition result with
+its mixer cache entry and identifies the source frame that supplied the
+reported picture. mpv patch 0021 uses that result for
+`native-dovi-target-state` and the fresh and reused counters in
+`native-dovi-import-state`. A base-only render, a failed render, and a layer
+attached without being used do not attest composition. When frames are mixed,
+the report names the current frame or, if its share was negligible and it was
+skipped, the frame that contributed most.
+
+A minimal enhancement layer (MEL) has an exactly zero residual, so there is
+nothing to compose: its base layer is the full reconstruction. For such a
+picture `enhancement-layer-composed` and `enhancement-layer-zero-residual` are
+both true, whether or not the provider accepts the frame, and the fresh and
+reused counters exclude it. The renderer classifies the residual only when it
+calls the Dolby mapper. A render that bypasses the mapper, for example for an
+ICC profile, debanding or a source shader, reads false for a minimal layer.
+
+The mapping provider requires the current picture's Level 1 metadata to
+prepare its display grade. It deliberately declines a frame without Level 1
+and preserves the renderer's fallback. The CCM 001 renderer can reconstruct
+the picture before that decision, including when the provider declines it.
+
+The import state reports CCM 001 dispatch counts and completed GPU timer
+samples. Use differences in GPU nanoseconds and sample count over a sequence.
+A timer result can arrive after the render that submitted it, and the fused
+shader fallback remains covered by the ordinary renderer passes. For VA-API
+imports the state reports the DRM modifiers of each referenced DMA-BUF object
+for each decoded layer. An explicit linear modifier is zero.
+
+The source candidate requires the updated ABI 387 SDK header. Binaries built
+with that header preserve the earlier mapping-dependent behavior on older
+ABI 387 runtimes through the optional renderer symbol. The new counters are
+unavailable with those runtimes. A [headless Intel VA-API run](../evidence/mpv-composition-report-vaapi-20261221.json)
+attested every render and read both layers' modifiers. A [headless NVDEC run](../evidence/mpv-composition-report-nvdec-20261222.json)
+on the RTX 4080 attested every render of the same clips. Acceptance on the ROG's
+desktop and physical display is pending.
+
 ### One system mpv for native launchers
 
 The system-player contract candidate is mpv `0.42.0-0ubuntu0+rogdv5.2`. It adds the read-only `native-dovi-api-1` token to the enabled-features line of `mpv --no-config --version`. A launcher can query the actual selected binary, including an explicit override, before advertising native Dolby formats. A failed or missing probe does not prevent launching that binary. `+rogdv5.2` was installed on November 11 and has since been replaced (below). [Source replay and focused IPC qualification](../evidence/mpv-system-player-contract.json).
@@ -33,9 +73,9 @@ The read-only IPC property `native-dovi-target-state` contains `active`, `genera
 
 **A fresh success record after every reset (`+rogdv5.6`).** The VO logged its physical-target success record once per render generation. A seek or a new file resets the frame queue and the provider without changing the generation, so a plurx Player session re-created mid-title never received the fresh record the `native-dovi-target-state` contract requires, and its EL pill stayed off. [Patch 0010](../patches/mpv-fel-system-dv/0010-log-a-fresh-Dolby-success-record-after-each-reset.patch) clears the logged flag at that reset; the record still prints only from a successful private map. The patched tree compiles and links warning-free on native x86_64 ([compile receipt](../evidence/dv-owner-recreation-el-pill-20261125.json)); its [changelog overlay](../packaging/system-dv/mpv-042-ubuntu-fresh-success-record.diff) produced `+rogdv5.6` from the `+rogdv5.5` source package. It was installed on the ROG on November 25 with the release tooling, and rollback is `+rogdv5.5` ([install receipt](../evidence/mpv-rogdv56-install-20261125.json)). In the owner's attended re-check, a session re-created by a seek kept the EL pill. [Observation and limits](DV_FALLBACK_REPRODUCTION.md#owner-attended-session-re-creation--the-el-pill-not-the-mapping).
 
-**Enhancement-layer composition as a level (`+rogdv5.7`).** The success record attests a successful private map, not that the enhancement layer was composed, and it is logged once after each reset. A client that showed an EL fact from it could not clear that fact when the layer was lost while mapping still succeeded. [Patch 0011](../patches/mpv-fel-system-dv/0011-report-enhancement-layer-composition-as-a-level.patch) adds `enhancement-layer-composed` to `native-dovi-target-state`. Each queued frame records, when the presenting renderer reads it, whether it was privately mapped on the physical path with libplacebo's `enhancement_layer_composed` flag set; the level is the record of the frame covering the presented instant (the latest at or before it), which every mixer reads. A redraw from the mixer cache, including a pause after interpolation, therefore keeps its own frame's value. A failed or blank render, a queue error, a frame-queue reset and a generation change make it false, and each change notifies observers. The renderer's reset callback does not name the frame it read without mapping, so that clears every frame of the render not yet attested; next to such a frame the level can under-report, never over-report. It implies `active` and does not distinguish a full layer from a minimal one. plurx Player's EL pill reads it for the native renderer. The patched tree compiles and links warning-free on native x86_64 ([compile receipt](../evidence/mpv-el-composition-level-compile-20261125.json)), and its [changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-composition-level.diff) produced `+rogdv5.7` from the `+rogdv5.5` source package with patches 0010 and 0011. It was installed on the ROG on November 25 with the release tooling, and rollback is `+rogdv5.6` ([install receipt](../evidence/mpv-rogdv57-install-20261125.json)). The attended check of the EL pill is pending.
+**Enhancement-layer composition as a level (`+rogdv5.7`).** The success record attests a successful private map, not that the enhancement layer was composed, and it is logged once after each reset. A client that showed an EL fact from it could not clear that fact when the layer was lost while mapping still succeeded. [Patch 0011](../patches/mpv-fel-system-dv/0011-report-enhancement-layer-composition-as-a-level.patch) adds `enhancement-layer-composed` to `native-dovi-target-state`. Each queued frame records, when the presenting renderer reads it, whether it was privately mapped on the physical path with libplacebo's `enhancement_layer_composed` flag set; the level is the record of the frame covering the presented instant (the latest at or before it), which every mixer reads. A redraw from the mixer cache, including a pause after interpolation, therefore keeps its own frame's value. A failed or blank render, a queue error, a frame-queue reset and a generation change make it false, and each change notifies observers. The renderer's reset callback does not name the frame it read without mapping, so that clears every frame of the render not yet attested; next to such a frame the level can under-report, never over-report. It implies `active` and does not distinguish a full layer from a minimal one. (With the [renderer report](#enhancement-layer-composition-reporting) of the revised patch 0021 it no longer implies `active`.) plurx Player's EL pill reads it for the native renderer. The patched tree compiles and links warning-free on native x86_64 ([compile receipt](../evidence/mpv-el-composition-level-compile-20261125.json)), and its [changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-composition-level.diff) produced `+rogdv5.7` from the `+rogdv5.5` source package with patches 0010 and 0011. It was installed on the ROG on November 25 with the release tooling, and rollback is `+rogdv5.6` ([install receipt](../evidence/mpv-rogdv57-install-20261125.json)). The attended check of the EL pill is pending.
 
-**Full or minimal enhancement layer, per frame (`+rogdv5.8`).** Since libplacebo patch 0003 reports a provably zero residual as reconstructed, `enhancement-layer-composed` is true for a minimal layer too, so a client that wanted to say FEL or MEL had to wait for a whole-title scan. [Patch 0012](../patches/mpv-fel-system-dv/0012-report-whether-the-composed-enhancement-layer-nlq-is-active.patch) adds `enhancement-layer-nlq-active` to `native-dovi-target-state`. When the presenting renderer records a frame's composition, it also records that frame's `repr.dovi->nlq_active`, which libplacebo's `pl_map_avdovi_metadata` sets from the frame's RPU and which decides whether the renderer samples the layer's residual; nothing re-parses the RPU. The level is the covering frame's record, implies `enhancement-layer-composed`, and clears and notifies with it. True means a full layer (FEL), false with a composed layer a minimal one (MEL). libplacebo's identity test also requires `vdr_in_max` = 2^`coef_log2_denom`, which the plurx server's scan does not, so the two can disagree on that edge. Private Weston runs recorded Gran Turismo (MEL) through EOF, Avatar (FEL) through 71%, and Can't Hardly Wait (MEL) through 84%. The observer notified no kind changes, and every recorded drop-counter sample was zero. That coverage was accepted for release validation on November 29. The two tails remain unmeasured. plurx Player 0.5.7's pill follows the live level and flags disagreements with the server's whole-title scan ([measurement receipt](../evidence/mpv-el-nlq-level-20261127.json)). `+rogdv5.8` was built on the ROG from the `+rogdv5.5` source package with patches 0010–0012 and the [changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-nlq-level.diff); its relations and files equal the installed `+rogdv5.7+depfix2`, and it pins the installed libplacebo `-4`. It was installed on the ROG on November 27 through the project's APT channel (the forge Debian registry, effort E-96C3E3B252) with `apt-get install --only-upgrade mpv`, not with dpkg; `dpkg --audit` and `dpkg -V mpv` are clean, and rollback is the retained `+rogdv5.7+depfix2` package. plurx Player 0.5.7-1, whose pill reads the level, was installed through the same channel the same day (rollback 0.5.6-1). The attended check is the owner's.
+**Full or minimal enhancement layer, per frame (`+rogdv5.8`).** Since libplacebo patch 0003 reports a provably zero residual as reconstructed, `enhancement-layer-composed` is true for a minimal layer too, so a client that wanted to say FEL or MEL had to wait for a whole-title scan. [Patch 0012](../patches/mpv-fel-system-dv/0012-report-whether-the-composed-enhancement-layer-nlq-is-active.patch) adds `enhancement-layer-nlq-active` to `native-dovi-target-state`. When the presenting renderer records a frame's composition, it also records that frame's `repr.dovi->nlq_active`, which libplacebo's `pl_map_avdovi_metadata` sets from the frame's RPU and which decides whether the renderer samples the layer's residual; nothing re-parses the RPU. The level is the covering frame's record, implies `enhancement-layer-composed`, and clears and notifies with it. True means a full layer (FEL), false with a composed layer a minimal one (MEL). The revised patch 0021 keeps this distinction and adds `enhancement-layer-zero-residual`, which identifies the minimal case directly. libplacebo's identity test also requires `vdr_in_max` = 2^`coef_log2_denom`, which the plurx server's scan does not, so the two can disagree on that edge. Private Weston runs recorded Gran Turismo (MEL) through EOF, Avatar (FEL) through 71%, and Can't Hardly Wait (MEL) through 84%. The observer notified no kind changes, and every recorded drop-counter sample was zero. That coverage was accepted for release validation on November 29. The two tails remain unmeasured. plurx Player 0.5.7's pill follows the live level and flags disagreements with the server's whole-title scan ([measurement receipt](../evidence/mpv-el-nlq-level-20261127.json)). `+rogdv5.8` was built on the ROG from the `+rogdv5.5` source package with patches 0010–0012 and the [changelog overlay](../packaging/system-dv/mpv-042-ubuntu-el-nlq-level.diff); its relations and files equal the installed `+rogdv5.7+depfix2`, and it pins the installed libplacebo `-4`. It was installed on the ROG on November 27 through the project's APT channel (the forge Debian registry, effort E-96C3E3B252) with `apt-get install --only-upgrade mpv`, not with dpkg; `dpkg --audit` and `dpkg -V mpv` are clean, and rollback is the retained `+rogdv5.7+depfix2` package. plurx Player 0.5.7-1, whose pill reads the level, was installed through the same channel the same day (rollback 0.5.6-1). The attended check is the owner's.
 
 ### PipeWire passthrough and PCM fallback
 
@@ -51,6 +91,43 @@ Patch 0014 keeps the registry listener for the life of an encoded output.
 When PipeWire reports that its active link has been removed, mpv reopens
 the output and negotiates against the selected route.
 [Patch 0014](../patches/mpv-fel-system-dv/0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch).
+
+Patch 0017 gives that encoded wait its own deadline. Patch 0013 kept
+mpv's 50 ms initialization deadline, which suits PCM's first latency
+notification but not a session-manager link. On the ROG speaker route
+under a CI build (load average about 17), a TrueHD stream's link arrived
+after 50 ms. mpv destroyed the stream mid-link, WirePlumber logged
+"some node was destroyed before the link was created", and mpv opened
+the same `spdif-truehd` stream on PulseAudio instead of reaching the PCM
+fallback. An idle laptop linked in about 7 ms. Encoded initialization
+now waits up to three seconds. A rejected route still ends the wait at
+once with a stream error (WirePlumber 0.5.17 reports "no target" and an
+incompatible passthrough target this way). A link that appears and then
+fails ends the wait as a success; the later stream error reloads the
+output. PCM keeps 50 ms. The wait runs on mpv's core thread, so a session manager
+that neither links nor errors, such as one that is restarting, now
+holds playback and IPC for up to three seconds instead of 50 ms. The cause is inferred
+from code and journal timing; mpv's log for the failing start was not
+captured. plurx Player separately requests PipeWire when PipeWire
+reports its route. With that pin (Player 0.5.16), a loaded TrueHD start
+on the ROG on 2026-12-18 (load average about 5) logged the same
+WirePlumber message and fell back to PCM on PipeWire instead, losing
+passthrough the same way (again inferred from code and journal timing;
+mpv's log was not captured). The patch compiles warning-free. An
+unpublished package of the 5.10+apt1 source plus 0017 changes code only
+in the PipeWire output's init deadline: a rebuild of the unchanged
+source in the same environment matched the shipped 5.10 function for
+function ([receipt](../evidence/mpv-encoded-link-deadline-20261218.json)).
+The full series 0001–0021 built warning-free as `+rogdv5.11` with the
+same inputs; its Depends and linked libraries equal the shipped 5.10's.
+On the ROG it kept TrueHD passthrough on PipeWire for a 1 h 41 min
+prepared-HLS run that started at load average 10, and reopened
+correctly after an encoded-link loss. It was published to the project
+APT channel on 2026-12-19; `+rogdv5.10+apt1` is the rollback
+([receipt](../evidence/mpv-rogdv511-publish-20261219.json)). That start
+linked within 50 ms, so a loaded-start A/B showing that the longer
+deadline is needed has not run yet.
+[Patch 0017](../patches/mpv-fel-system-dv/0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch).
 
 In the private Linux bench, forced AC-3 and TrueHD each reopened once as
 PCM and delivered their 5.1 layout. With the selected-sink policy loaded,
@@ -100,6 +177,226 @@ interval and restored exact DTS-HD MA passthrough spans in the same
 process. These checks cover the software policy update after PCM began.
 Attended HDMI receiver testing is deferred.
 [Patch 0016](../patches/mpv-fel-system-dv/0016-keep-pcm-when-passthrough-is-unavailable.patch).
+
+### Dolby carrier boundaries on seek
+
+[Patch 0018](../patches/mpv-fel-system-dv/0018-finish-active-Dolby-carrier-periods-on-seek.patch)
+covers a flushing seek on a running PipeWire E-AC-3 or TrueHD stream.
+A pull request for samples can end partway through an IEC 61937 burst.
+Reset previously discarded its remainder and deactivated the stream.
+The new path finishes that one period, drops queued old audio and keeps
+the link active. A slow refill adds zero-filled whole periods. Paused
+seeks, device changes and teardown retain the hard reset. Patch 0018 moved Dolby reads to
+the control loop to avoid submitting empty buffers on lock contention.
+That also made delivery wait for a busy loop.
+
+[Patch 0019](../patches/mpv-fel-system-dv/0019-keep-Dolby-pulls-on-the-realtime-thread.patch)
+returns delivery to the real-time callback. It reserves one pull rounded
+to whole bursts, capped at 8192 frames rounded up. A seek revokes unstarted
+bursts. The callback completes the exposed tail and fills a slow seek in
+whole silent periods. The delay reader retries if a concurrent pull moved
+reserved data into playback. Only the reader retries.
+
+The [timing comparison](../evidence/mpv-dolby-realtime-20261218.json)
+used the same two absolute seeks with and without a test-only timer that
+blocked the control loop for 85 ms every three seconds. Record the time
+between successive PipeWire queue trace messages and inspect receiver
+preamble spacing separately. A prompt callback can still carry padding.
+The standalone audio builds used a virtual receiver and a separate HDMI
+check. Neither establishes uninterrupted decoded sound at a TV.
+
+The [bench record](../evidence/mpv-dolby-seek-20261218.json) separates
+the simulated pull output from an ALSA file receiver. For a gated pull
+test, capture the returned interleaved carrier from its first preamble.
+Record the frame count at each seek, and save independent file-output
+references for continuous playback and each restart. Check the bytes with
+[the capture verifier](../tools/check_dolby_seek.py).
+
+```sh
+python3 tools/check_dolby_seek.py eac3 capture.bin continuous.bin \
+    --seek 1347584 from-4s.bin --seek 1736704 from-9s.bin
+```
+
+The verifier accepts complete idle periods (zeros, or pause bursts after
+patch 0024) between matching payloads.
+It cannot establish receiver lock. A physical ALSA capture includes startup
+padding and has a different origin from the gated test. Do not substitute
+its wall clock for a pull frame count. These source tests used local files
+and do not establish HLS segment continuity.
+
+### Verify Dolby seeks offline
+
+[Patch 0020](../patches/mpv-fel-system-dv/0020-align-Dolby-seeks-to-pull-boundaries.patch)
+aligns queued flushing seeks during active Dolby playback with the end of
+an audio pull. One 4096-frame request can start two 3840-frame TrueHD
+periods. If the queue was just reset, even a 2 ms refill can therefore
+produce 40 ms of silence. The player waits up to the last pull duration
+(21.33 ms at 4096 frames and 192 kHz) before starting the seek. Later
+queued requests keep the deadline. The audio callback never waits for
+the player. Pause, automatic stepping and non-flushing seeks bypass this
+wait. A refill slower than the available interval can still require padding.
+
+Use a virtual PipeWire receiver with an ALSA file sink at 192 kHz and
+16-bit little-endian samples. Capture eight channels for TrueHD or two
+for DD+. Use a 12.5-second stereo 48 kHz fixture with identical 500 Hz
+sines, peak 960 in signed 16-bit samples. Fade in from 0.25 to 0.40 s
+and out from 12.10 to 12.25 s. Encode with FFmpeg TrueHD or E-AC-3
+at 256 kbit/s for DD+. Confirm passthrough. Send absolute exact seeks
+from 7 to 4 seconds and then from 6 to 9 seconds. Save the player events
+separately to confirm both jumps. For stress, the bench build blocks its
+control loop for 85 ms every three seconds. No delay is in the patch.
+
+Run [the fixture verifier](../tools/check_dolby_tone.py) with FFmpeg
+on the path. No TV, microphone, login session or physical sound output
+is needed.
+
+```sh
+python3 tools/check_dolby_tone.py truehd truehd.raw
+python3 tools/check_dolby_tone.py eac3 eac3.raw
+```
+
+The verifier checks whole periods starting at the first sync word.
+It extracts the small 40-sample units of this TrueHD fixture or DD+
+bursts and decodes them. It fails on a silent carrier period or any
+10 ms window below −45 dBFS at 500 Hz outside the first and last half
+second. Use only these short test signals. It cannot detect every
+repeat of an identical tone, establish seek accuracy on its own, or
+measure a receiver's lock and speaker output. The separate byte comparison
+above checks destination identity. See [digital results](../evidence/mpv-dolby-alignment-20261218.json).
+
+### Pause bursts in Dolby carrier gaps
+
+[Patch 0024](../patches/mpv-fel-system-dv/0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch)
+fills carrier gaps with IEC 61937 pause data-bursts instead of zeros. IEC
+61937 defines the pause burst for exactly this: keeping a receiver's link
+through a gap in an encoded stream. Before the patch, a slow seek refill or a
+lock miss sent whole periods of zeros, and an underrun deactivated the
+carrier, so PipeWire received no data at all until playback restarted.
+
+At carrier setup the patch builds one idle period from the stream format:
+pause bursts repeated every 4 IEC 60958 frames, the period IEC 61937-3 and -9
+recommend for E-AC-3 and MAT. Each burst is Pa, Pb, Pc (data-type 3, general
+gap fill, bitstream 0), Pd = 32 payload bits, a gap length left at 0 (it is
+optional), a reserved zero word and one zero frame. Both carriers store
+16-bit words in IEC 60958 frame order, so one 8-word pattern serves stereo
+E-AC-3 and the 8-channel TrueHD layout. Periods of 6,144 and 15,360 frames
+are multiples of 4, so the next audio burst starts on a pause boundary.
+
+A seek, a lock miss or an underrun now sends whole idle periods. After an
+underrun the carrier keeps the link but does not pull again until
+`ao_start()`. An idle period that has started is always finished, so audio
+can resume up to one carrier period later than before: 32 ms for E-AC-3,
+20 ms for TrueHD. `ao_get_delay()` includes that wait. End of stream,
+a torn period, pause and reset keep their earlier behaviour; sending the
+pause burst's stop form there is a separate change.
+
+The layout comes from free sources, because the IEC 61937-1 clause was not
+available: the free IEC 61937-1/-2/-3/-9 previews, SMPTE ST 339 and the
+patents RE44955 and RE44466, which quote the original definition. They agree
+on every field the patch sets. They disagree only on whether the gap length
+counts samples or frames, and the patch leaves that field at 0.
+
+On Linux, audio-only builds with and without the patch played to
+[a virtual PipeWire receiver](../tools/pw_iec61937_receiver.c) that writes
+each passthrough buffer verbatim. A pipe stall of about 2.75 seconds was
+filled entirely with pause bursts, 86 E-AC-3 periods or about 136 TrueHD
+periods. Without the patch, the player sent nothing during the stall and
+filled TrueHD seek gaps with zero periods. All ten patched E-AC-3 captures
+passed `--require-pause --strict-period`. Some TrueHD captures from both
+builds had a period cut short by whole 256-sample steps. The player had
+queued the missing samples, and they were lost before reaching the file on
+this non-realtime bench. A rerun on December 21 used a receiver that copies to
+a memory ring and writes from its main loop. The ring dropped nothing, yet
+whole graph cycles were still lost in both codecs. The losses hit three of
+eight captures without the patch and one of four from an older build, and none
+of eight with it. So the loss needs neither disk writes on the realtime
+thread nor this patch. Missed cycles without realtime scheduling is the likely
+cause, not proven.
+[Runs, controls and limits](../evidence/mpv-pause-burst-linux-20261219.json).
+
+[On a Hisense television](../evidence/mpv-pause-burst-hisense-20261221.json),
+test builds with and without the patch each played one seek clip and one stall
+clip per codec from the laptop, judged by its microphone. Apart from the first
+second and the deliberate pause or stall, no clip showed the tone drop by more
+than 10 dB for 100 ms or longer. After a stall, the tone returned 0.25 seconds
+after the input resumed with the patch and 0.19 without it for E-AC-3, and 0.20
+and 0.21 for TrueHD, inside the 0.2-second margin set beforehand. The patched
+build sent 86 E-AC-3 and 136 TrueHD idle periods in those stalls. The seek
+clips never needed one, so they show only that nothing else changed.
+
+No click stood out, and the stall silence was no more than 1.2 dB louder with
+the patch at 5-20 kHz. Steady noise there would have shown from about 20 dB
+below the tone. The microphone was overdriven, though: during the silence and at
+the tone's return it could not reliably detect even a planted click as loud as
+the tone. Each combination was played once, and the build without the patch
+happened to play first in every pair.
+
+[The capture scanner](../tools/scan_iec61937.py) checks a file-sink capture
+byte by byte. `--require-pause` fails any gap between two audio bursts that
+is not covered by pause bursts, so a zero-filled capture fails it. A capture
+with no audio burst always fails, and with `--require-pause` so does one with
+fewer than two. Any burst that starts inside the previous burst's repetition
+period fails, whether audio or pause follows:
+
+```sh
+python3 tools/scan_iec61937.py eac3 capture.raw --require-pause --strict-period
+```
+
+The patch compiles warning-free on the pinned base plus the audio patches.
+A unit test feeds the scanner the exact 16-byte idle unit the patch repeats,
+between synthetic audio bursts for both formats, and it passes. A check on
+an AV receiver is still pending; the television check above is by microphone
+only.
+
+### TrueHD MAT timestamps
+
+The IEC 61937 muxer packs TrueHD access units into MAT frames, 24 units to
+a frame, and returns a frame while writing the unit that starts the next
+one. mpv's `ad_spdif` gave each returned burst that packet's timestamp, so
+every MAT burst was labelled about one frame late. mpv starts and
+synchronises audio from these labels, so with TrueHD passthrough it
+started audio one frame (20 ms) after its start for decoded audio of the
+same file. E-AC-3 in six-block frames, AC-3 and DTS write one packet per
+burst and keep the packet's timestamp.
+
+Patch 0022 labels each TrueHD burst with its own first unit, the unit that
+returned the previous burst. Unit times come from the TrueHD
+`input_timing` sample clock that the muxer itself lays frames out by,
+counted from the previous unit. A container timestamp more than 2 ms off
+that clock re-anchors it; 2 ms covers two 1 ms-rounded Matroska stamps and
+a parser giving a unit its neighbour's stamp. Passthrough therefore follows
+timestamp steps and jumps over 2 ms. mpv's decoder wrapper follows steps
+over 1 ms, so a step or first-stamp error between 1 and 2 ms is followed
+by decoding but stays on the clock with passthrough. This covers multi-unit
+Matroska blocks, where most units carry no timestamp. Units written
+before the first timestamp after a reset are timed back from it. Review
+rejected three earlier versions:
+- one summed burst durations and hid jumps;
+- one used packet timestamps alone and was a frame late with multi-unit
+  blocks;
+- one re-anchored only beyond 0.1 s and ignored smaller steps (a 3 ms
+  slack that followed was narrowed to 2 ms by a fourth review).
+
+Patch 0023 carries 44.1 kHz-family TrueHD at 176.4 kHz, where the 192 kHz
+carrier had played each 21.77 ms frame in 20 ms.
+
+`probes/truehd-mat-pts/burst_labels.c` shows which packet returns each
+burst. `probes/truehd-mat-pts/measure.sh MPV DIR` compares mpv's audio
+start for passthrough and decoding at several offsets and rates. It also
+checks a backward timestamp jump. With `GROUP_UNITS` and `SHIFT_AUDIO` set
+to builds of `group_units.c` and `shift_audio.c`, it also checks
+multi-unit blocks and a +60 ms timestamp step. With 0022 and
+0023 the passthrough start equals the decoded start in every comparable
+case ([receipt](../evidence/mpv-truehd-mat-pts-20261219.json)). The
+receipt covers mpv only, offline, with synthetic streams.
+
+The built `+rogdv5.12` package gives the same result on the FFmpeg the ROG
+uses, in a container with null outputs. TrueHD passthrough starts with
+decoded audio. From the beginning of a file, `+rogdv5.11`,
+run as the control, starts it 20 ms late, or 38 ms at 44.1 kHz
+([package check](../evidence/mpv-rogdv512-truehd-timing-20261221.json)).
+There is no HDMI output or receiver measurement yet, and the steady-state
+offset is inferred.
 
 ### TrueHD MAT at end of stream
 

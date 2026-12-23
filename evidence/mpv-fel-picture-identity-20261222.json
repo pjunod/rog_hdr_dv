@@ -1,0 +1,33 @@
+{
+ "kind": "real player run of picture-identity pairing",
+ "date_utc": "2026-12-22",
+ "change": "mpv-fel-system-dv patch 0028 pair-enhancement-layers-by-picture, candidate tree 00b009de2a4e29b294326ea7dbb5f140e3c7a872",
+ "player": "0.42.0-0ubuntu0+rogdv5.12+felpair3: 5.12 plus patches 0027 and 0028 (deb sha256 37d2dcfdbc0030e039a8f1e47992d24f815bb34b98e6fedafe3c3ec9ba37a3fb). Built from the tree above except for one comment line added to demux/au_id.h afterwards. No compiler warnings. Local build, not published.",
+ "platform": "A shared fleet host under claim, not the ROG. Throwaway ubuntu:26.10 container, 2 CPUs, software decoding, vo=null, untimed, no audio, media read-only.",
+ "method": "probes/fel-pair-real. The preload shim records the identity the player gave each packet and, independently, a hash of the enhancement slice in it, and hands the player's value back unchanged.",
+ "library_titles": {
+  "titles": 16,
+  "runs": "48: 240 frames from the start, 8 seeks (4 precise), and the end of each title",
+  "seeks_completed": 128,
+  "base_packets_checked": 13360,
+  "identities_naming_two_pictures": 0,
+  "packets_without_identity": 0,
+  "displayed_base_only_pictures": 0,
+  "enhancement_pictures_discarded": 0
+ },
+ "wrong_pair_clip": {
+  "what": "synthetic clip: eight enhancement pictures lost, and the next picture repeats the timestamp of the last lost one",
+  "installed_5.11": "joins the last lost picture's base with the next picture's enhancement, then shows the next base alone",
+  "patched": "shows all eight affected pictures alone and pairs the next one correctly",
+  "read_from": "the enhancement timestamp at the head of the filter's queue in its log"
+ },
+ "other_clips": "Repeated timestamp without a loss, seeks, an enhancement decoder slowed by 60 ms a packet, and --vf=lavfi=[null] lost no picture. An earlier build of the patch lost every enhancement picture with that video filter.",
+ "offline": "30 frame sequences with zero wrong pairs (tests/test_fel_pair_filter.py). A reviewer's fuzz of the filter, 300000 sequences in each of five modes, found no wrong pair and no stall.",
+ "limits": [
+  "No hardware decoder and no ROG run.",
+  "Files with a separate enhancement track and discs were checked only with synthetic sequences of the filter, not played.",
+  "Real-time playback, audio sync, seek latency and reverse playback were not measured.",
+  "Bounded spans, not whole titles."
+ ],
+ "logs": "Kept outside the repository with checksums; titles are not named here."
+}
