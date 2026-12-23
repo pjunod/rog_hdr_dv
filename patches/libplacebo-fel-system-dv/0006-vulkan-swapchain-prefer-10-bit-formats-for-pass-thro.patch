@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude Agent <claude-agent@invalid>
+Date: Tue, 22 Dec 2026 23:08:53 -0500
+Subject: [PATCH] vulkan/swapchain: prefer 10-bit formats for pass-through
+ surfaces
+
+With VK_COLOR_SPACE_PASS_THROUGH_EXT the application describes an encoded
+signal itself, so a 10-bit format carries PQ, HLG or SDR with dithering.
+RGBA16F scored higher and was chosen instead, at twice the size.
+Score pass-through like the HDR transfers, which already prefer 10 bits.
+
+On a hybrid laptop whose compositor runs on the other GPU, RGBA16F output
+at 3840x2160 kept the GPU at 100% and mpv dropped 8 to 15 frames in
+7.5 s of upscaled 1080p60 video. With RGBA16F hidden, it chose A2B10G10R10 and dropped
+none.
+
+A caller that requests 8 alpha bits still gets RGBA16F, because the
+quantization penalty outweighs the preference.
+
+libplacebo cannot see which transfer the application describes. A caller
+that describes linear light or scRGB must request 16 color bits; at 10
+bits linear light bands, and UNORM clips scRGB below 0 and above 1.
+disable_10bit_sdr has no effect on pass-through surfaces.
+---
+ src/vulkan/swapchain.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/vulkan/swapchain.c b/src/vulkan/swapchain.c
+index c4b69522..e722c35d 100644
+--- a/src/vulkan/swapchain.c
++++ b/src/vulkan/swapchain.c
+@@ -227,7 +227,7 @@ static bool pick_surf_format(pl_swapchain sw, const struct pl_color_space *hint)
+                              space.transfer == PL_COLOR_TRC_SCRGB)
+                         continue; // avoid 10-bit linear formats
+                     else if (space.transfer == PL_COLOR_TRC_UNKNOWN)
+-                        score += 20;
++                        score += 30;
+                     else if (disable10)
+                         score += 20;
+                     else
+@@ -240,7 +240,7 @@ static bool pick_surf_format(pl_swapchain sw, const struct pl_color_space *hint)
+                              space.transfer == PL_COLOR_TRC_SCRGB)
+                         score += 30;
+                     else if (space.transfer == PL_COLOR_TRC_UNKNOWN)
+-                        score += 30;
++                        score += 20;
+                     else if (disable10)
+                         score += 10;
+                     else

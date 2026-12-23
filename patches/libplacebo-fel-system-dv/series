@@ -3,3 +3,4 @@
 0003-report-an-identity-enhancement-layer-as-reconstructed.patch
 0004-compose-admitted-native-fel-masters-with-ccm001.patch
 0005-expose-dolby-vision-enhancement-composition-reports.patch
+0006-vulkan-swapchain-prefer-10-bit-formats-for-pass-thro.patch
