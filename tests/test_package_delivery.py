@@ -238,7 +238,8 @@ class ManifestTests(unittest.TestCase):
 
     def test_unconfirmed_name_cannot_also_be_published(self):
         manifest = copy.deepcopy(self.manifest)
-        manifest["packages"][0]["binaries"].append("asus-rog-tools")
+        manifest["unconfirmed"].append({"binaries": ["pending-tool"], "reason": "source unknown in fixture"})
+        manifest["packages"][0]["binaries"].append("pending-tool")
         self.assertTrue(any("both published and unconfirmed" in e for e in delivery.validate(manifest)))
 
     def test_schema_rejects_unknown_class_and_missing_series(self):
@@ -257,10 +258,10 @@ class ManifestTests(unittest.TestCase):
             self.assertEqual(entry["class"], "imported")
             self.assertFalse(any(n in ("linux-image-generic", "linux-generic") for n in entry["binaries"]))
 
-    def test_vendor_and_unowned_packages_are_not_published(self):
+    def test_vendor_and_stock_packages_are_not_published(self):
         index = delivery.binary_index(self.manifest)
         for name in ("google-chrome-stable", "steam-launcher", "mullvad-vpn", "mainline", "libbz2-1.0",
-                     "nvidia-container-toolkit", "asus-rog-tools"):
+                     "nvidia-container-toolkit"):
             self.assertNotIn(name, index)
 
     def test_pins_are_deterministic_and_match_checked_in(self):
@@ -283,6 +284,9 @@ class ManifestTests(unittest.TestCase):
         self.assertLessEqual({"network-manager:amd64", "network-manager-tui:amd64",
                               "libnm0:amd64", "libnm0:i386"}, set(by_priority["1001"]))
         self.assertNotIn("libavfilter11:i386", by_priority["1001"])
+        asus_tools = {"asus-rog-battery:any", "asus-rog-fwupd-refresh:any", "asus-rog-tools:any"}
+        self.assertLessEqual(asus_tools, set(by_priority["500"]))
+        self.assertTrue(asus_tools.isdisjoint(by_priority["1001"]))
         self.assertIn("plurx-player:amd64", by_priority["500"])
         self.assertIn("linux-image-7.3.0-nativehdr3:amd64", by_priority["500"])
         self.assertEqual(by_priority["-1"], ["*"])
@@ -374,15 +378,16 @@ class VerifyTests(unittest.TestCase):
         self.assertTrue(any("copyright differs between amd64 and i386" in e for e in errors), errors)
 
     def test_unlisted_unconfirmed_wrong_project_arch_and_source(self):
+        self.manifest["unconfirmed"].append({"binaries": ["pending-tool"], "reason": "source unknown in fixture"})
         paths = [make_deb(self.dir, "unknown-tool", "1", "amd64"),
-                 make_deb(self.dir, "asus-rog-tools", "0.2.0", "all"),
+                 make_deb(self.dir, "pending-tool", "1", "all"),
                  make_deb(self.dir, "plurx-player", "0.5.7-1", "amd64"),
                  make_deb(self.dir, "mutter", "51.0-1ubuntu3+nativehdr18", "i386"),
                  make_deb(self.dir, "libdovi3", "3.3.2-3+rogdv2", "amd64", source="other-source")]
         errors, _ = self.check(paths)
         text = "\n".join(errors)
         self.assertIn("unknown-tool is not published (not in the manifest)", text)
-        self.assertIn("asus-rog-tools is not published (unconfirmed:", text)
+        self.assertIn("pending-tool is not published (unconfirmed:", text)
         self.assertIn("plurx-player belongs to project plurx, not rog_hdr_dv", text)
         self.assertIn("architecture i386 is not listed for mutter", text)
         self.assertIn("Source other-source is not the manifest's rust-dolby-vision", text)
@@ -408,6 +413,16 @@ class VerifyTests(unittest.TestCase):
         wrong_tui = make_deb(self.dir, "network-manager-tui", version + ".1", "amd64", "network-manager")
         self.assertIn("source release has mixed versions", "\n".join(
             self.check([daemon, wrong_tui, *libraries])[0]))
+
+    def test_asus_baseline_requires_all_three_architecture_independent_binaries(self):
+        project = "asus-rog"
+        tools = [make_deb(self.dir, name, "0.2.0", "all", source=project)
+                 for name in ("asus-rog-battery", "asus-rog-fwupd-refresh", "asus-rog-tools")]
+        self.assertEqual(self.check(tools, project=project)[0], [])
+        missing = self.check(tools[:-1], project=project)[0]
+        self.assertIn("asus-rog: incomplete source release, missing asus-rog-tools:all", missing)
+        other = make_deb(self.dir, "asus-rog-tools", "0.2.1", "all", source=project)
+        self.assertIn("asus-rog: source release has mixed versions", self.check([*tools[:-1], other], project=project)[0])
 
     def test_unknown_project_is_rejected(self):
         errors, _ = self.check([make_deb(self.dir, "plurx-player", "1", "amd64")], project="someone")

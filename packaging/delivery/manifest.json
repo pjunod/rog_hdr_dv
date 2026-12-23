@@ -15,6 +15,7 @@
     "keep_snapshots": 20
   },
   "projects": [
+    "asus-rog",
     "plurx",
     "rog_audio",
     "rog_hdr_dv"
@@ -140,7 +141,7 @@
         "all"
       ],
       "shadows_ubuntu": false,
-      "version": "1.0",
+      "version": "1.3",
       "series": "packaging/delivery/rog-apt-config",
       "note": "The ROG installs this repository's APT source, signing key, and generated package pins."
     },
@@ -730,13 +731,60 @@
       "note": "Built and released by the rog_audio repository."
     },
     {
+      "source": "firefox",
+      "project": "rog_hdr_dv",
+      "class": "imported",
+      "binaries": [
+        "firefox"
+      ],
+      "architectures": [
+        "amd64"
+      ],
+      "shadows_ubuntu": true,
+      "version": "1:161.0.1-2+rogdv5",
+      "note": "Version served by the signed feed on December 22; built outside this repository's CI."
+    },
+    {
+      "source": "rog-dovi-map",
+      "project": "rog_hdr_dv",
+      "class": "imported",
+      "binaries": [
+        "librog-dovi-map-dev",
+        "librog-dovi-map1"
+      ],
+      "architectures": [
+        "amd64"
+      ],
+      "shadows_ubuntu": false,
+      "version": "0.1.0+rogdv4",
+      "coherent_release": true,
+      "note": "Version served by the signed feed on December 22; built outside this repository's CI."
+    },
+    {
+      "source": "asus-rog",
+      "project": "asus-rog",
+      "class": "imported",
+      "binaries": [
+        "asus-rog-battery",
+        "asus-rog-fwupd-refresh",
+        "asus-rog-tools"
+      ],
+      "architectures": [
+        "all"
+      ],
+      "shadows_ubuntu": false,
+      "version": "0.2.0",
+      "coherent_release": true,
+      "note": "Imported as a complete cohort from the verified upstream 0.2.0 release."
+    },
+    {
       "source": "network-manager",
       "binaries": [
         "libnm0",
         "network-manager",
         "network-manager-tui"
       ],
-      "version": "1.58.1-1ubuntu3+rogsleep1",
+      "version": "1.58.1-1ubuntu3.1+rogsleep2",
       "architectures": [
         "amd64",
         "i386"
@@ -769,18 +817,7 @@
       "coherent_release": true
     }
   ],
-  "unconfirmed": [
-    {
-      "source": "asus-rog",
-      "binaries": [
-        "asus-rog-battery",
-        "asus-rog-fwupd-refresh",
-        "asus-rog-tools"
-      ],
-      "version": "0.2.0",
-      "reason": "Installed as local packages on the ROG; the owning project is not yet confirmed."
-    }
-  ],
+  "unconfirmed": [],
   "excluded": [
     {
       "binaries": [

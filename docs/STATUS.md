@@ -15,6 +15,15 @@ frames. libplacebo patch 0006 makes 10-bit the choice. The candidate library the
 dropped none in seven 60 fps runs, three of them 4K HDR10. It is not installed or published.
 [Cause, checks and limits](PASS_THROUGH_10BIT.md).
 
+**December 22, 2026 — APT pins reconciled with the published config.**
+The signed feed serves `rog-apt-config` 1.3, which pins Firefox and the Dolby
+Vision mapper. Its manifest entries were never committed, so a config package
+built from `main` would have stopped APT offering them. The manifest now lists
+both, and the 1.4 source adds the `dv-hdmi-tools` and GNOME Shell pins. 1.4 is
+not built or published. The feed holds neither GNOME Shell `+nativehdr1` nor
+the `7.3.5-15-nativehdr4` kernel, both recorded as installed on the ROG.
+[Package delivery](PACKAGE_DELIVERY.md).
+
 **December 22, 2026 — GNOME Shell unredirect lock fix installed on lab5.**
 Ubuntu's `gnome-shell` could leave the compositor's "unredirect inhibited"
 lock held, so variable refresh never engaged on any output. `51.0-2ubuntu3+nativehdr1`
@@ -128,6 +137,14 @@ without an enhancement layer; tonemapx reshapes only profile 5-style RPUs.
 This is a measurement only: virtual display, selected frames, no optical
 receipt. [Method, limits and tables](LIBPLACEBO_DV_BASELINE.md).
 
+**December 3, 2026 — ASUS utility baseline recovered.**
+The original 0.2.0 release contains all three Debian packages and their
+corresponding source. All three archives match the ROG's installed file
+checksums and package scripts. The signed Aptly snapshot adds the same
+runtime archives. The ROG selected all three at version 0.2.0 after upgrading
+only `rog-apt-config` to 1.2.
+[Package delivery](PACKAGE_DELIVERY.md).
+
 **December 3, 2026 — authored FLAC channel layouts.**
 The GStreamer Good candidate reads valid FLAC channel-mask metadata before
 negotiating PCM. This preserves the side-surround positions declared by a
@@ -154,7 +171,7 @@ The signed baseline contains 78 verified archives. APT kept the existing
 version for all 61 covered installed packages and proposed zero runtime
 changes. Only the config package was installed. mpv remains at 0.42 `+rogdv5.8`,
 and EasyEffects remains at `+rog3`. The previous source and pin are saved for recovery.
-The three unconfirmed ASUS utilities stay installed outside the feed.
+The three ASUS utilities remained outside the feed at that cutover.
 [Cutover and publication details](PACKAGE_DELIVERY.md).
 
 **November 28, 2026 — WebKit and Showtime pass the installed recovery suite.**
