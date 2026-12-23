@@ -1,0 +1,62 @@
+{
+ "item": "GNOME Shell releases the unredirect lock of hidden and destroyed popups",
+ "date_utc": "2026-12-22",
+ "component": "patches/ubuntu-gnome-shell-unredirect",
+ "candidate_version": "51.0-2ubuntu3+nativehdr1",
+ "upstream_commits": [
+  "e2f53842cc91f60c2775b374df2c5318449d0026",
+  "cf96728afb6d2c0b22a37a524b74be00a5e66b51"
+ ],
+ "package_build": {
+  "command": "dpkg-buildpackage -b -us -uc, DEB_BUILD_OPTIONS=parallel=6, in a clean ubuntu:26.10 amd64 container",
+  "source_steps": "apt-get source gnome-shell=51.0-2ubuntu3; both upstream patches appended to debian/patches/series as lab5-boxpointer-unredirect-mapped.patch and lab5-boxpointer-unredirect-destroy.patch; quilt push -a --fuzz=0; dch -v 51.0-2ubuntu3+nativehdr1 -D stonking",
+  "tests": "22 OK, 0 fail (GNOME meson suite; no file under its tests/ names BoxPointer)",
+  "binary_sha256": {
+   "gnome-shell_51.0-2ubuntu3+nativehdr1_amd64.deb": "358695b346633d2a8550b0ac9928457b02f85f0b6d02e7adef2525b60502aabc",
+   "gnome-shell-common_51.0-2ubuntu3+nativehdr1_all.deb": "f5f8b731814c71e906dfa26966aa3b637b3eac188ffad51e3ca98b387508eb7f"
+  },
+  "build_log_sha256": "83d4d0212f630e4b3ef5831f6f9c58257accdedcfddec3c7eed37b30994b4271"
+ },
+ "comparison_with_ubuntu_51.0-2ubuntu3": {
+  "stock_sha256": {
+   "gnome-shell_51.0-2ubuntu3_amd64.deb": "12ff9581dc4e44cb3e55dc16ffd83c52b7dddcb6c5edfa063c7706813ab325f2",
+   "gnome-shell-common_51.0-2ubuntu3_all.deb": "7fb28386579619dd71eda5b42ecdc4224d88a481b281ff40bfa9869809dc8fee"
+  },
+  "relations": "Only difference: the exact-version dependency of gnome-shell on gnome-shell-common.",
+  "libshell_scripts": "Same 166 resource names; only ui/boxpointer.js differs. The candidate tree's js/ui/boxpointer.js is contained byte for byte in the built libshell-51.so and not in the stock one.",
+  "candidate_boxpointer_sha256": "b94bf76081000d9465c2036f321d1876fc6bafaa08d20338f1d720b8656f9133",
+  "linking": "libshell-51.so and gnome-shell have the same NEEDED/RUNPATH entries and imported symbols.",
+  "files": "No file removed. gnome-shell-common adds 95 translation files under /usr/share/locale that Ubuntu strips from its build. Binaries and changelogs differ."
+ },
+ "measurements_on_lab5": {
+  "source": "Recorded laboratory notes of 2026-12-22; raw captures are retained outside Git and were not re-analysed for this receipt.",
+  "throwaway_session_before_build": "Both commits on the installed Ubuntu boxpointer.js: 121/121 and 122/122 full-screen checks accepted; lock count 0 before and after the menu.",
+  "unpatched_live_session": "456/456 TV checks reported unredirect inhibited and VRR_ENABLED was 0. The holder of the lock was not identified.",
+  "install": "Exactly two packages changed, none removed, dpkg --audit clean, the running GNOME Shell was not restarted. No hold set. Effective at the next login.",
+  "after_new_login": {
+   "test_window": "Lock count 0 while it played. TV frames accepted for variable refresh: 440, 440 and 439 of 459; the others fell in window opening and closing. VRR_ENABLED 1 in 3 of 4 samples per run, 0 in the other.",
+   "test_window_gaps_more_than_4ms_off_percent": {
+    "patched_new_login": [
+     0.0,
+     0.5,
+     1.2
+    ],
+    "lock_held": [
+     32.9,
+     57.9,
+     63.3,
+     60.0
+    ]
+   },
+   "cinema_player_60fps": "594/594 frames accepted, VRR_ENABLED 1 in all 4 samples, but 66.3% of compositor frame-update gaps were more than 4 ms off (72.6% before)."
+  }
+ },
+ "limits": [
+  "Cinema's player at 60 fps still drops frames; cause open. mpv trace logging was on in both player recordings above; a later comparison with variable refresh off found the same unevenness without it (42.1% and 45.9% of gaps, 18 and 16 drops).",
+  "The lock was held again later in the patched login: count 1 in all seven clips from 21:17 local, 0 again at 21:36. In a separate headless shell a notification pop-up shown while the user is idle held the lock until input. That it was the holder on the desktop is likely, not shown.",
+  "Test window gaps come from Wayland presentation feedback; player gaps are compositor commit times. The two are not comparable.",
+  "The lock release and the new login changed together.",
+  "Rollback to the stock packages was prepared and has not been run."
+ ],
+ "not_yet": "No publication to an APT repository, no CI build, no check that the generated APT preferences hold this version against a newer Ubuntu package."
+}

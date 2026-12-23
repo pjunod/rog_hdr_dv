@@ -1,5 +1,14 @@
 # Status — what is working and what remains
 
+**December 22, 2026 — GNOME Shell unredirect lock fix installed on lab5.**
+Ubuntu's `gnome-shell` could leave the compositor's "unredirect inhibited"
+lock held, so variable refresh never engaged on any output. `51.0-2ubuntu3+nativehdr1`
+adds upstream commits `e2f53842` and `cf96728a`. Shortly after a new login
+the test window's TV frames were accepted for variable refresh, but the lock was
+held again later in that login; a notification pop-up shown while the user is
+idle can still hold it. Cinema's player at 60 fps still drops frames; cause open.
+An Ubuntu update can replace the package without the fix. [Fault, build, results and limits](GNOME_SHELL_UNREDIRECT.md).
+
 **December 22, 2026 — mpv `+rogdv5.13` installed on the ROG.**
 The owner installed it with `apt upgrade`. The installed player is identical to the published one. In a silent run on the laptop panel with NVDEC and 12 skips, it showed every picture with its enhancement layer and dropped no frame. 5.11 did the same with the same steps. One clip and one run per version do not rule out the missing-layer fault, seen with software decoding, for 5.11 on the ROG ([receipt](../evidence/mpv-rogdv513-install-20261222.json)). Nobody has judged picture or lip sync by eye and ear. The television and a receiver are untested with this package.
 

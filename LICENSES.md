@@ -10,6 +10,8 @@ OEM components.
   notices; consult the pinned source's `COPYING` and affected file headers.
 - Linux patches retain the kernel's applicable GPL-2.0 and file-level SPDX
   terms. Preserve original authorship, assistance and signoff trailers.
+- GNOME Shell patches retain the upstream project's applicable GPL and
+  file-level notices; consult the pinned source's `COPYING`.
 - Wine patches retain LGPL-2.1-or-later notices; consult the pinned source's
   `COPYING.LIB` and affected file headers.
 - The vendored Wayland colour-management protocol XML retains its upstream

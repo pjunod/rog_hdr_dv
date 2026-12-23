@@ -1440,6 +1440,57 @@
         }
       },
       "previous_patch_sha256": "8156af903e351c3d0c9341c1960aab858590f16d936e2a2ba2b4a9da91785617"
+    },
+    {
+      "component": "ubuntu-gnome-shell-unredirect",
+      "base_commit": "7e5734f5e8a3bfe9ce74b774870877b6fbec3f77",
+      "base_tree": "c82717beaa83d6ca37f97a60c110b979702cc72a",
+      "candidate_commit": "99ac8b3a265aabb7a2aaabf895a8ed47b72f0412",
+      "candidate_tree": "e70437dd07e50718ef768f11c1dd20c6ba20d34f",
+      "patch_count": 2,
+      "patch_order": [
+        "0001-boxpointer-Use-mapped-state-to-disable-unredirection.patch",
+        "0002-boxpointer-Re-enable-unredirect-on-destroy.patch"
+      ],
+      "upstream_commits": [
+        "e2f53842cc91f60c2775b374df2c5318449d0026",
+        "cf96728afb6d2c0b22a37a524b74be00a5e66b51"
+      ],
+      "source_origin": {
+        "kind": "ubuntu-source-package",
+        "package": "gnome-shell",
+        "version": "51.0-2ubuntu3",
+        "authentication": "HTTPS acquisition and SHA256 comparison with the dsc; the dsc OpenPGP signature was not independently verified.",
+        "import_recipe": "dpkg-source extraction with distribution patches; import all extracted files except .pc, honouring the source ignore rules. Then apply the series with git am --committer-date-is-author-date under the same identity.",
+        "import_tool_note": "dpkg-source was not available. Extraction was emulated (unpack orig, unpack debian, apply debian/patches/series with git apply). The same emulation reproduced the recorded base tree and commit of ubuntu-network-manager-suspend.",
+        "artifacts": [
+          {
+            "file": "gnome-shell_51.0-2ubuntu3.dsc",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gnome-shell/gnome-shell_51.0-2ubuntu3.dsc",
+            "sha256": "d5b7ca4dd099209847519975358b5d3e1249a9eec86e204a02eabde34ff4381b"
+          },
+          {
+            "file": "gnome-shell_51.0.orig.tar.xz",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gnome-shell/gnome-shell_51.0.orig.tar.xz",
+            "sha256": "2179bab13af353427065096af8bf3d30da7b86e0c516e5ba86a14998af9575f6"
+          },
+          {
+            "file": "gnome-shell_51.0-2ubuntu3.debian.tar.xz",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gnome-shell/gnome-shell_51.0-2ubuntu3.debian.tar.xz",
+            "sha256": "fe1608aeed0ce8d58bafa2be3c8b8a37fd8c8fb3cb0923cadada02e2ca99c8e6"
+          }
+        ],
+        "source_import": {
+          "git_identity": "Claude Agent <claude-agent@invalid>",
+          "author_and_committer_date": "2026-12-22T00:00:00+00:00",
+          "commit_subject": "Import Ubuntu gnome-shell 51.0-2ubuntu3 after distribution patches, excluding .pc",
+          "include": "git add -- . ':(exclude).pc'",
+          "include_ignored": false,
+          "tree_with_ignored_files": "f92669e7eddf2a2f3f8aaff8697544da26491440"
+        }
+      },
+      "candidate_package_version": "51.0-2ubuntu3+nativehdr1",
+      "candidate_status": "Built and installed on lab5. Drop once Ubuntu ships GNOME Shell 51.1 or a package with both upstream commits. A notification pop-up shown while the user is idle can still hold the lock. Cinema's player at 60 fps still drops frames; cause open."
     }
   ]
 }
