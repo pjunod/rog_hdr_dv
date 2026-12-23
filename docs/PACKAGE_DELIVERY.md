@@ -298,6 +298,9 @@ active snapshot before retrying with a fresh directory. After an intentional
 rollback, obtain fresh approval before publishing that release again. The publisher checks
 newness and exact replays against the active snapshot while holding its lock.
 Releases that must switch together still require one combined publication.
+Only this command requires the approved commit and checksum. Retrieving without
+them and then running `publish.py` checks the release's origin and digests,
+but does not check or record that approval.
 
 **Checks on each `.deb`.** The publisher refuses the whole directory, before
 it contacts the host, when any of these fails:
