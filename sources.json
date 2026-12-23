@@ -958,15 +958,16 @@
       "upstream": "https://github.com/haasn/libplacebo.git",
       "base_commit": "275f7dea27924cdd34ab2e6c20e448b6bc4fab65",
       "base_tree": "9e95f4eff8376fa4bc5c9b932953946ee27dc443",
-      "candidate_commit": "949828680a67d0c0c8b5deefc052fd5661647a96",
-      "candidate_tree": "a1bf5cf754c38a8011ee90d683d14f5490e5255b",
-      "patch_count": 5,
+      "candidate_commit": "ab42cbfe4878ce43f52a3de126841eb78b8f7bd0",
+      "candidate_tree": "355259e7ddf1da45f735ac3ec5595c22519ff3f8",
+      "patch_count": 6,
       "patch_order": [
         "0001-map-the-native-reconstructed-dolby-master.patch",
         "0002-propagate-flipped-planes-and-contributing-frame-errors.patch",
         "0003-report-an-identity-enhancement-layer-as-reconstructed.patch",
         "0004-compose-admitted-native-fel-masters-with-ccm001.patch",
-        "0005-expose-dolby-vision-enhancement-composition-reports.patch"
+        "0005-expose-dolby-vision-enhancement-composition-reports.patch",
+        "0006-vulkan-swapchain-prefer-10-bit-formats-for-pass-thro.patch"
       ],
       "candidate_package_version": "1.0.0+private20261108-3",
       "installed_package_version": "1.0.0+private20261108-4",
@@ -975,7 +976,7 @@
       "rollback_package_version": "1.0.0+private20261108-3",
       "rollback_candidate_tree": "73b23f3fb7db47e55c659519291a6fa8d8da791b",
       "rollback_patch_count": 3,
-      "candidate_status": "candidate_package_version -3 is the patched-source build. libplacebo-rog387 -4 is installed: a content-identical metadata repack of -3 that restores the shlibs file -3 shipped empty (evidence/mel-identity-el-20261125.json, shlibs_correction); its immediate rollback is -3, and the pre-MEL -2 set stays staged. -3 was installed on the ROG with six exact-pin +depfix1 repacks; the owner-attended check passed (evidence/mel-identity-el-20261125.json): patch 0003 reports the master as reconstructed when the frame's raw RPU enables a residual that is exactly zero (linear dead-zone NLQ with zero slope and threshold, as in Profile 7 MEL), decided with libdovi from the bytes the provider reads, so the provider maps MEL titles in mpv instead of declining every frame; a build without libdovi warns once and keeps the previous behaviour. The GTK Dolby plugin gates Profile 7 on active NLQ itself, so MEL there needs a separate plugin change. FEL, base-only and HDR10 renders were pixel-identical to the stock rebuild. The pre-MEL -2 library's source equals the two-patch tree 55196f55. Private candidate adds the retained CCM 001 patch and renderer composition reporting. Earlier package identities describe historical source and runtime receipts."
+      "candidate_status": "candidate_package_version -3 is the patched-source build. libplacebo-rog387 -4 is installed: a content-identical metadata repack of -3 that restores the shlibs file -3 shipped empty (evidence/mel-identity-el-20261125.json, shlibs_correction); its immediate rollback is -3, and the pre-MEL -2 set stays staged. -3 was installed on the ROG with six exact-pin +depfix1 repacks; the owner-attended check passed (evidence/mel-identity-el-20261125.json): patch 0003 reports the master as reconstructed when the frame's raw RPU enables a residual that is exactly zero (linear dead-zone NLQ with zero slope and threshold, as in Profile 7 MEL), decided with libdovi from the bytes the provider reads, so the provider maps MEL titles in mpv instead of declining every frame; a build without libdovi warns once and keeps the previous behaviour. The GTK Dolby plugin gates Profile 7 on active NLQ itself, so MEL there needs a separate plugin change. FEL, base-only and HDR10 renders were pixel-identical to the stock rebuild. The pre-MEL -2 library's source equals the two-patch tree 55196f55. Private candidate adds the retained CCM 001 patch and renderer composition reporting. Earlier package identities describe historical source and runtime receipts. Published and installed since December 14: -4+ccm001, patches 0001-0004 (tree cb2b7a2e); the installed and rollback fields here predate it. Patch 0006 prefers 10-bit formats for pass-through surfaces. Package candidate -4+ccm001+10bit1 is 0001-0004 plus 0006 (tree c58b4f29), without 0005; it is not published or installed (evidence/pass-through-10bit-20261222.json)."
     },
     {
       "component": "mpv-fel-system-dv",
