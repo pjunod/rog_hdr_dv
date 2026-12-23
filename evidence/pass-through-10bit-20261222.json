@@ -1,0 +1,200 @@
+{
+ "kind": "libplacebo pass-through format receipt",
+ "date_utc": "2026-12-23",
+ "candidate": {
+  "component": "libplacebo-fel-system-dv",
+  "patch": "0006",
+  "series_tree": "355259e7ddf1da45f735ac3ec5595c22519ff3f8",
+  "package": "libplacebo-rog387 1.0.0+private20261108-4+ccm001+10bit1",
+  "package_tree": "c58b4f29176119431f5bf07f446df2209ce8ca77",
+  "package_patches": "0001-0004 and 0006",
+  "package_sha256": "a50f478a5310260772870202e7870f4c63705bb9d0009fb10187bdb6dfef0b17",
+  "library_sha256": "a20869905574149ccd265f8444ee77e8ea09103129a04dc6ba550354c39662af",
+  "published_or_installed": false
+ },
+ "device_run": {
+  "environment": "lab5, NVIDIA GeForce RTX 4080 Laptop GPU, driver 620.73.04, GNOME on the Intel GPU, 3840x2160 television, no CI work on the host",
+  "method": "installed mpv started with Cinema's library path and --no-config, not through Cinema; 1920x1080 clips scaled to 3840x2160; the 10-bit runs hid RGBA16F with a preload filter; drops are mpv's own count, polled over IPC",
+  "patched_library_used": false,
+  "runs": {
+   "sdr-16f-1": {
+    "seconds": 7.5,
+    "dropped": 8
+   },
+   "sdr-10bit-1": {
+    "seconds": 7.5,
+    "dropped": 0
+   },
+   "sdr-10bit-2": {
+    "seconds": 7.5,
+    "dropped": 0
+   },
+   "sdr-16f-2": {
+    "seconds": 7.5,
+    "dropped": 11
+   },
+   "hdr10-16f": {
+    "seconds": 7.5,
+    "dropped": 15
+   },
+   "hdr10-10bit": {
+    "seconds": 7.5,
+    "dropped": 0
+   },
+   "unlimited-16f": {
+    "frames_per_second": 58.6
+   },
+   "unlimited-10bit": {
+    "frames_per_second": 67.0
+   },
+   "unlimited-opengl-on-intel-gpu": {
+    "frames_per_second": 118.4,
+    "note": "another GPU and decoder; not comparable"
+   }
+  },
+  "paused_state_differences": {
+   "hdr10": [
+    "output format"
+   ],
+   "synthetic_profile7": [
+    "output format"
+   ]
+  }
+ },
+ "build_run": {
+  "environment": "Ubuntu 26.10 root with the retained build inputs, unprivileged scope capped at 4 GiB and 2 CPUs; tests on Mesa llvmpipe",
+  "tests": "tools/pass_through_format",
+  "picked": {
+   "pass-through": [
+    "R16G16B16A16_SFLOAT",
+    "A2B10G10R10_UNORM_PACK32"
+   ],
+   "pass-through, 8 alpha bits": [
+    "R16G16B16A16_SFLOAT",
+    "R16G16B16A16_SFLOAT"
+   ],
+   "HDR10": [
+    "A2B10G10R10_UNORM_PACK32",
+    "A2B10G10R10_UNORM_PACK32"
+   ],
+   "HLG": [
+    "A2B10G10R10_UNORM_PACK32",
+    "A2B10G10R10_UNORM_PACK32"
+   ],
+   "SDR sRGB": [
+    "A2B10G10R10_UNORM_PACK32",
+    "A2B10G10R10_UNORM_PACK32"
+   ],
+   "scRGB": [
+    "R16G16B16A16_SFLOAT",
+    "R16G16B16A16_SFLOAT"
+   ],
+   "linear": [
+    "R16G16B16A16_SFLOAT",
+    "R16G16B16A16_SFLOAT"
+   ]
+  },
+  "picked_order": [
+   "published library",
+   "candidate"
+  ],
+  "longest_flat_band_px": {
+   "10-bit dithered": {
+    "dark": 5,
+    "mid": 6,
+    "bright": 4
+   },
+   "RGBA16F rounded to 10 bits": {
+    "dark": 141,
+    "mid": 125,
+    "bright": 125
+   }
+  },
+  "libplacebo_tests": {
+   "ok": 14,
+   "fail": 0,
+   "note": "separate build of all six patches with libdovi, lcms and OpenGL off; vulkan.c skipped the software device; output not retained"
+  },
+  "published_library_rebuild": {
+   "library_sha256": "afb81419ca21a7508299339749af1ddd62af7254e8f2f828212cd1aa750326dd",
+   "matches_published": true
+  },
+  "compiler_warnings": 0,
+  "exports": 537,
+  "block_mean_error_codes": {
+   "10-bit dithered": {
+    "mean": 0.002,
+    "worst": 0.012
+   },
+   "RGBA16F rounded to 10 bits": {
+    "mean": 0.316,
+    "worst": 0.731
+   }
+  }
+ },
+ "device_run_candidate": {
+  "environment": "lab5 as above; a containerized compile job used one to two CPU cores",
+  "method": "candidate library loaded from a private folder, not installed; about 9.8 s counted a run; drops are mpv's own count",
+  "patched_library_used": true,
+  "dropped": {
+   "sdr-1080p60": {
+    "installed": [
+     9,
+     52,
+     15
+    ],
+    "candidate": [
+     0,
+     0,
+     0
+    ]
+   },
+   "hdr10-1080p60": {
+    "installed": [
+     56
+    ],
+    "candidate": [
+     0
+    ]
+   },
+   "hdr10-2160p60": {
+    "installed": [
+     25,
+     26
+    ],
+    "candidate": [
+     0,
+     0,
+     0
+    ]
+   },
+   "synthetic-profile7-1080p24": {
+    "installed": [
+     0
+    ],
+    "candidate": [
+     0
+    ]
+   }
+  },
+  "unlimited_frames_per_second": {
+   "synthetic-profile7": {
+    "installed": 57.3,
+    "candidate": 64.1
+   },
+   "hdr10-2160p60": {
+    "candidate": 64.5
+   }
+  },
+  "excluded": "The first Dolby Vision pair: mpv's drop counter resets when a clip loops, so its counts were not usable. It was repeated with a counter that follows resets.",
+  "paused_state_differences": {
+   "hdr10": [
+    "output format"
+   ],
+   "synthetic_profile7": [
+    "output format",
+    "number of renders and reused compositions"
+   ]
+  }
+ }
+}

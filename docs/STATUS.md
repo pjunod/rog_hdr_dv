@@ -1,12 +1,19 @@
 # Status — what is working and what remains
 
+**December 22, 2026 — 10-bit output for pass-through surfaces; candidate built.**
+mpv, started with Cinema's libraries, dropped 8 to 15 frames in 7.5 s when it
+scaled 1080p60 video to the 4K television. The GPU was at 100% with RGBA16F
+frames. libplacebo patch 0006 makes 10-bit the choice. The candidate library then
+dropped none in seven 60 fps runs, three of them 4K HDR10. It is not installed or published.
+[Cause, checks and limits](PASS_THROUGH_10BIT.md).
+
 **December 22, 2026 — GNOME Shell unredirect lock fix installed on lab5.**
 Ubuntu's `gnome-shell` could leave the compositor's "unredirect inhibited"
 lock held, so variable refresh never engaged on any output. `51.0-2ubuntu3+nativehdr1`
 adds upstream commits `e2f53842` and `cf96728a`. Shortly after a new login
 the test window's TV frames were accepted for variable refresh, but the lock was
 held again later in that login; a notification pop-up shown while the user is
-idle can still hold it. Cinema's player at 60 fps still drops frames; cause open.
+idle can still hold it. Cinema's player at 60 fps still drops frames; see the entry above.
 An Ubuntu update can replace the package without the fix. [Fault, build, results and limits](GNOME_SHELL_UNREDIRECT.md).
 
 **December 22, 2026 — mpv `+rogdv5.13` installed on the ROG.**
