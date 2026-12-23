@@ -1,18 +1,20 @@
 # Status — what is working and what remains
 
-**December 23, 2026 — automatic publication for two packages; not yet enabled.**
-A restricted account can fetch new Plurx Player and EasyEffects builds after
-they are merged and built, and the signing account can publish them without
-network access. Everything else stays manual, and nothing is installed on the
-ROG automatically. The code is tested; the server setup is still to come.
+**December 23, 2026 — automatic publication enabled for two packages.**
+New Plurx Player and EasyEffects releases are now added to the private APT
+repository automatically once they are merged and built. The first runs
+accepted the current releases, player `0.5.17-1` and EasyEffects `+rog7`. Both
+were already served, so the live snapshot did not change. No new release has
+gone through it yet. Everything else stays manual, and nothing is installed on
+the ROG automatically.
 [Rules, limits and rollback](PACKAGE_DELIVERY.md#automatic-publication).
 
 **December 23, 2026 — approved Aptly intake and package monitor.**
 The publisher can fetch, verify and publish one Forgejo release bound to an
 approved commit and checksum list. It published the EasyEffects `+rog6`
 release on December 4. The Ubuntu package monitor now reaches a Forgejo
-listener on the runner's loopback address. Signing still needs an operator;
-no project publishes to the feed automatically on merge.
+listener on the runner's loopback address. Signing needed an
+operator until the change above.
 [Package delivery](PACKAGE_DELIVERY.md#publishing).
 
 **December 22, 2026 — 10-bit output for pass-through surfaces; candidate built.**
