@@ -245,8 +245,8 @@ binaries from their release definitions:
 | `asus-rog` | 0 | 1: `asus-rog` |
 
 `dv-hdmi-tools` (`built`) and the Jellyfin runtime were added later.
-So were Firefox and the Dolby Vision mapper (`rog-dovi-map`), which `rog-apt-config` 1.3
-already pinned in the published feed.
+So were the patched GNOME Shell, Firefox and the Dolby Vision mapper (`rog-dovi-map`). The
+published `rog-apt-config` 1.3 already pinned the last two.
 
 A name missing from the manifest gets priority -1 from this origin, so building
 the config package from an incomplete manifest withdraws that package. Commit
@@ -257,8 +257,9 @@ Mutter and libdisplay-info are the only sources CI builds today. Everything else
 
 The original `asus-rog` 0.2.0 release owns the battery, firmware refresh and
 tools binaries. The release checksums, Debian source and installed package
-payload were verified before admission. Publish all three together with
-`rog-apt-config` 1.2 so the client selects them from the signed feed.
+payload were verified before admission. The three were published as one cohort,
+and `rog-apt-config` 1.2 and later pin them. Never publish a config version
+older than the served one: it would replace the newer package in the feed.
 The vendor packages and stock Ubuntu bzip2 are excluded.
 
 ### Publishing
