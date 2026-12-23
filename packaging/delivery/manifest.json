@@ -628,7 +628,7 @@
         "amd64"
       ],
       "shadows_ubuntu": false,
-      "version": "1.0.0+private20261108-4",
+      "version": "1.0.0+private20261108-4+ccm001+10bit1",
       "reconcile_with": "patches/libplacebo-fel-system-dv",
       "note": "ABI-named: the source name is the binary name."
     },

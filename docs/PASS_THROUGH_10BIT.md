@@ -7,8 +7,8 @@ chose RGBA16F, 8 bytes a pixel, over A2B10G10R10, 4 bytes a pixel. Patch
 of `libplacebo-fel-system-dv` ranks these surfaces like the HDR ones, which
 already prefer 10 bits.
 
-**Status: package candidate built and run on lab5's television without being
-installed. Not published to APT.**
+**Status: published to APT as `libplacebo-rog387 -4+ccm001+10bit1` and installed
+on lab5 on December 23, 2026.**
 
 ## Why the size matters on lab5
 
@@ -48,9 +48,27 @@ installed library reached 57.3/s. On paused HDR10 and Dolby Vision frames the
 picture parameters, Dolby target state and announced colours again matched. All
 12 candidate runs logged dithering to 10 bits.
 
+## Installed, through Cinema
+
+After the install on December 23, `plurx-player` 0.5.17 played the clips on the
+television from a local test server, without sound. Each run counted 14 s, and
+every run used the 10-bit format.
+
+| Clip | Laptop otherwise quiet | Server image build under way |
+|---|---|---|
+| 3840x2160 60 fps HDR10 | 0, 0 and 0 | 0, 6 and 9 |
+| 1080p60 HDR10 | 0 | not run |
+| 1080p60 SDR | not run | 0 |
+
+A compile started about 6 s before the first of the nine drops and averaged
+about 18 of the 22 CPU threads over its first 51 s. The load was not sampled at
+the moment of the drops, nor during the run with six, so their cause is not
+proven. In one more run during that compile the player answered too slowly to
+be measured.
+
 ## Checks of the patch
 
-The published library, `libplacebo-rog387 -4+ccm001`, is patches 0001-0004. It
+The earlier library, `libplacebo-rog387 -4+ccm001`, is patches 0001-0004. It
 was rebuilt from its retained inputs and matched byte for byte. The candidate,
 `-4+ccm001+10bit1`, is the same build plus patch 0006. It leaves out 0005,
 which has not shipped. Both builds had no compiler warnings, and the SONAME,
@@ -78,8 +96,9 @@ ran against both on Mesa's CPU Vulkan driver.
   mpv describes. If a compositor asks for linear light or scRGB, this mpv would
   now send it in 10 bits, which bands and clips. GNOME on lab5 asks for PQ. mpv
   would have to request 16 colour bits in those cases; it does not yet.
-- Runs were short, on one machine, and not started through Cinema. The spare
-  capacity at 60 fps is about 7%, so other GPU load can still cause drops.
+- Runs were short and on one machine. The spare capacity at 60 fps is about 7%,
+  so other GPU load can still cause drops. The drops during the server build are
+  not explained.
 - The picture on the television was not captured or measured, and banding was
   tested on HDR10 ramps only, not through the Dolby Vision mapper.
 - GNOME's own copy of each frame to the NVIDIA GPU remains.

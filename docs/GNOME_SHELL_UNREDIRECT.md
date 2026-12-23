@@ -3,7 +3,7 @@
 **State: patched packages installed on lab5 · December 22, 2026.** Shortly
 after the new login the test window got variable refresh. The lock was held
 again later in the same login, so these patches do not remove every cause.
-Cinema's player at 60 fps still drops frames; see [10-bit pass-through output](PASS_THROUGH_10BIT.md).
+Cinema's dropped frames at 60 fps came largely from its output format; see [10-bit pass-through output](PASS_THROUGH_10BIT.md).
 
 ## Fault
 
