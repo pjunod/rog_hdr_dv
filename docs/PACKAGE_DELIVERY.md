@@ -312,6 +312,75 @@ Only this command requires the approved commit and checksum. Retrieving without
 them and then running `publish.py` checks the release's origin and digests,
 but does not check or record that approval.
 
+### Automatic publication
+
+Two sources are published without an operator: `plurx-player` and
+`rog-audio-easyeffects`. A channel's `automatic` entry in the manifest names
+its one source. Kernels, the Cinema Jellyfin runtime and every other source
+still need the approved command above. Nothing is installed on any machine;
+`apt upgrade` remains a separate, attended step.
+
+[`auto_publish.py`](../packaging/delivery/auto_publish.py) runs on the
+repository host as two accounts, so that neither can do the other's job:
+
+| Account | Can | Cannot |
+| --- | --- | --- |
+| `rog-apt-intake` | read releases through the forge's loopback listener with a read-only token | use the signing key, reach `/srv/aptly`, or connect to another machine |
+| `aptly` | check, sign and publish what intake left in its `ready` directory | use the network, or see the forge token |
+
+Every five minutes intake looks at the highest-versioned release of each source. It
+fetches the release only if all of these hold:
+
+- its commit is the merge commit of a pull request merged into `main`, and is still on `main`;
+- the pull request passed the check named by `pull_request_check`, when the channel has one;
+- the channel's packaging workflow succeeded for that commit on `main`, and
+  every attached file was uploaded while that run was active, and did not
+  change during the download.
+
+The `aptly` half copies the bundle, repeats every check in this section on its
+copy, and publishes under the normal lock. It also refuses any binary other
+than the automatic source's, and any version that is not newer.
+
+**What these checks do not show.** The forge holds no review records for
+these projects, so a merge is the only evidence of review. `rog_audio` has no
+pull-request check; its packaging run is its only test. A person or token with
+write access to a project could replace a file during that project's build.
+A compromised intake account could offer a false build of these two packages,
+but of nothing else.
+
+A re-run build starts a new upload window, so files kept from its first
+attempt are refused. Publish such a release with the approved command.
+
+**Rolling back.** The switch below does not take the publisher's lock. Stop the
+timer, wait until both services print `inactive` or `failed` (a running one prints
+`activating`), and check that no other publisher
+holds `~/.rog-apt-publish.lock`. Then switch the snapshot back as the `aptly`
+account, and start the timer again:
+
+```bash
+systemctl stop rog-apt-intake.timer
+systemctl is-active rog-apt-intake.service rog-apt-publish.service
+aptly publish switch -batch -gpg-key=2DA6B7DE09D5671941650C1A36DDB628371F0745 stonking <older-snapshot>
+```
+
+A snapshot holds the whole repository, so this also takes back every other
+package published since. None of those is offered again automatically either.
+
+`/var/lib/rog-apt-publish/handled.json` records the result for every release
+offered. A recorded release is never offered again, so the rollback holds until
+a newer release is merged. A run interrupted while switching is recorded as
+`served` or `held`, depending on which snapshot is live, and is not repeated. To publish a refused, held or rolled-back release after all, use the
+approved command.
+
+**Installing, pausing and removing.** Run
+[`auto-publish/install.sh`](../packaging/delivery/auto-publish/install.sh) as
+root from a checkout of `main`. Repeat it after changing the manifest or the
+publisher: the host runs its own copy. Put a Forgejo token limited to reading
+the two repositories in `/etc/rog-apt-intake/forgejo-token`, then enable
+`rog-apt-intake.timer`. `systemctl disable --now rog-apt-intake.timer` stops
+automatic publication. To remove it, also delete the three units, the
+`rog-apt-intake` account, the token and `/usr/local/lib/rog-apt-auto`.
+
 **Checks on each `.deb`.** The publisher refuses the whole directory, before
 it contacts the host, when any of these fails:
 

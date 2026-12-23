@@ -23,11 +23,20 @@
   "release_channels": {
     "plurx": {
       "repository": "noirr/plurx",
-      "tag_prefix": "plurx-player-deb-"
+      "tag_prefix": "plurx-player-deb-",
+      "automatic": {
+        "source": "plurx-player",
+        "workflow": "linux-player-apt.yml",
+        "pull_request_check": "main fast lane / Main promotion gate (pull_request)"
+      }
     },
     "rog_audio": {
       "repository": "pjunod/rog_audio",
-      "tag_prefix": "rog-audio-easyeffects-deb-"
+      "tag_prefix": "rog-audio-easyeffects-deb-",
+      "automatic": {
+        "source": "rog-audio-easyeffects",
+        "workflow": "easyeffects-apt.yml"
+      }
     }
   },
   "packages": [

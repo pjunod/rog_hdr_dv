@@ -11,6 +11,9 @@ import io
 import json
 from pathlib import Path
 import re
+import gzip
+import lzma
+import zlib
 import tarfile
 
 HERE = Path(__file__).resolve().parent
@@ -55,6 +58,20 @@ def _string_list(value, pattern=NAME):
             and all(isinstance(v, str) and pattern.fullmatch(v) for v in value))
 
 
+def _automatic_errors(manifest, project, rules):
+    """Automatic publication covers one named non-kernel source of the project."""
+    if (not isinstance(rules, dict) or not {"source", "workflow"} <= rules.keys()
+            or rules.keys() - {"source", "workflow", "pull_request_check"}
+            or not all(isinstance(value, str) and value for value in rules.values())):
+        return [f"invalid automatic publication rules for project {project!r}"]
+    packages = manifest.get("packages")
+    owned = [entry for entry in packages if isinstance(entry, dict) and entry.get("source") == rules["source"]
+             and entry.get("project") == project] if isinstance(packages, list) else []
+    if len(owned) != 1 or owned[0].get("kernel"):
+        return [f"automatic source {rules['source']!r} is not one non-kernel source of {project!r}"]
+    return []
+
+
 def validate(manifest, root=None):
     """Return a list of schema errors; an empty list means valid.
 
@@ -97,6 +114,8 @@ def validate(manifest, root=None):
                     or not isinstance(channel.get("tag_prefix"), str)
                     or not re.fullmatch(r"[a-z0-9-]+-", channel["tag_prefix"])):
                 errors.append(f"invalid release channel for project {project!r}")
+            elif "automatic" in channel:
+                errors.extend(_automatic_errors(manifest, project, channel["automatic"]))
     packages = manifest.get("packages")
     if not isinstance(packages, list) or not packages:
         return errors + ["packages must be a nonempty list"]
@@ -347,10 +366,11 @@ def _tar_mode(name):
 
 
 def parse_control(text):
-    fields, current = {}, None
-    for line in text.splitlines():
+    """One control stanza. Anything another parser could read differently is refused."""
+    fields, current, seen = {}, None, set()
+    for line in text.rstrip().splitlines():
         if not line.strip():
-            continue
+            raise DebError("blank line inside the control stanza")
         if line[0] in " \t":
             if current is None:
                 raise DebError("control continuation before any field")
@@ -360,6 +380,9 @@ def parse_control(text):
         if not sep:
             raise DebError(f"malformed control line: {line!r}")
         current = key.strip()
+        if current.lower() in seen:
+            raise DebError(f"repeated control field: {current}")
+        seen.add(current.lower())
         fields[current] = value.strip()
     return fields
 
@@ -369,21 +392,29 @@ class Deb:
         self.path = Path(path)
         self._files = None
         self.control = None
+        try:
+            self._read_control()
+        except (tarfile.TarError, lzma.LZMAError, zlib.error, gzip.BadGzipFile, EOFError, UnicodeError) as error:
+            raise DebError(f"{self.path.name}: damaged control archive: {error}") from error
+        for field in ("Package", "Version", "Architecture"):
+            if not self.control.get(field):
+                raise DebError(f"{self.path.name}: control has no {field}")
+
+    def _read_control(self):
         with self.path.open("rb") as stream:
             for name, start, size in _members(stream):
                 if name.startswith("control.tar"):
                     with tarfile.open(fileobj=io.BufferedReader(_Window(stream, start, size)),
                                       mode=_tar_mode(name)) as archive:
                         for member in archive:
-                            if member.isfile() and member.name.lstrip("./") == "control":
-                                self.control = parse_control(archive.extractfile(member).read().decode("utf-8"))
-                                break
+                            if member.name not in ("control", "./control"):
+                                continue
+                            if self.control is not None or not member.isfile() or member.size > 1 << 20:
+                                raise DebError(f"{self.path.name}: needs exactly one ordinary control file")
+                            self.control = parse_control(archive.extractfile(member).read().decode("utf-8"))
                     break
         if self.control is None:
             raise DebError(f"{self.path.name}: no control file")
-        for field in ("Package", "Version", "Architecture"):
-            if not self.control.get(field):
-                raise DebError(f"{self.path.name}: control has no {field}")
 
     @property
     def name(self):

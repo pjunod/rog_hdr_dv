@@ -1,5 +1,12 @@
 # Status — what is working and what remains
 
+**December 23, 2026 — automatic publication for two packages; not yet enabled.**
+A restricted account can fetch new Plurx Player and EasyEffects builds after
+they are merged and built, and the signing account can publish them without
+network access. Everything else stays manual, and nothing is installed on the
+ROG automatically. The code is tested; the server setup is still to come.
+[Rules, limits and rollback](PACKAGE_DELIVERY.md#automatic-publication).
+
 **December 23, 2026 — approved Aptly intake and package monitor.**
 The publisher can fetch, verify and publish one Forgejo release bound to an
 approved commit and checksum list. It published the EasyEffects `+rog6`

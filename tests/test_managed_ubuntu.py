@@ -501,6 +501,7 @@ class PublisherShellRegressionTests(unittest.TestCase):
         manifest = self.recipe.parent / 'delivery/manifest.json'
         manifest.parent.mkdir()
         data = json.loads(managed.MANIFEST.read_text())
+        del data['release_channels']  # their automatic sources are not in this fixture
         data['packages'] = [{
             'source': 'fixture-source', 'project': 'rog_hdr_dv', 'class': 'imported',
             'shadows_ubuntu': True, 'version': None,

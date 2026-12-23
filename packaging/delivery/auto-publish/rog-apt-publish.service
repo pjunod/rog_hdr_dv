@@ -1,0 +1,38 @@
+[Unit]
+Description=Publish fetched project releases to the APT repository
+
+[Service]
+Type=oneshot
+User=aptly
+Group=aptly
+# Read access to the bundles that rog-apt-intake leaves in its state directory.
+SupplementaryGroups=rog-apt-intake
+Environment=HOME=/srv/aptly PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/srv/aptly
+ExecStart=/usr/bin/python3 -P /usr/local/lib/rog-apt-auto/auto_publish.py publish /var/lib/rog-apt-publish /var/lib/rog-apt-intake/ready
+StateDirectory=rog-apt-publish
+StateDirectoryMode=0755
+# A killed publisher leaves its lock for a person to inspect, so do not hurry it.
+TimeoutStartSec=30min
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/srv/aptly
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectSystem=strict
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+MemoryMax=2G
+Nice=10
