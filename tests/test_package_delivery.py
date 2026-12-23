@@ -82,6 +82,8 @@ class ReleaseIntakeTests(unittest.TestCase):
         self.asset = f"{download_path}/{self.package.name}"
         self.checksums = f"{download_path}/SHA256SUMS"
         self.release_url = f"{api}/releases/tags/{self.tag}"
+        self.tag_url = f"{api}/tags/{self.tag}"
+        self.requested = []
         self.routes = {
             self.release_url: json.dumps({
                 "draft": False, "tag_name": self.tag, "body": f"Source commit `{self.receipt}`.",
@@ -90,20 +92,30 @@ class ReleaseIntakeTests(unittest.TestCase):
                     {"name": "SHA256SUMS", "type": "attachment"},
                 ],
             }).encode(),
-            f"{api}/tags/{self.tag}": json.dumps({"commit": {"sha": self.receipt}}).encode(),
+            self.tag_url: json.dumps({"commit": {"sha": self.receipt}}).encode(),
             self.checksums: f"{publish.sha256(self.package)}  {self.package.name}\n".encode(),
             self.asset: self.package.read_bytes(),
         }
 
-    def retrieve(self):
-        def response(request, timeout):
-            self.assertEqual(request.get_header("Authorization"), "token local-fixture")
-            return io.BytesIO(self.routes[request.full_url])
+    def response(self, request, timeout):
+        self.assertEqual(request.get_header("Authorization"), "token local-fixture")
+        self.requested.append(request.full_url)
+        return io.BytesIO(self.routes[request.full_url])
 
+    def retrieve(self):
         with patch.object(self.fetch, "build_opener") as opener:
-            opener.return_value.open.side_effect = response
+            opener.return_value.open.side_effect = self.response
             self.fetch.retrieve(delivery.load_manifest(), "plurx", self.tag, self.output,
                                 self.server, "local-fixture")
+
+    def publish_with(self, *approval):
+        args = ["forgejo-release.py", "--project", "plurx", "--publish",
+                *approval, self.tag, str(self.output)]
+        with patch.object(sys, "argv", args), patch.object(self.fetch, "build_opener") as opener:
+            opener.return_value.open.side_effect = self.response
+            with patch.dict(os.environ, ROG_APT_FORGEJO_URL=self.server, ROG_APT_FORGEJO_TOKEN="local-fixture",
+                            ROG_APT_HOST="aptly@example.invalid"):
+                self.fetch.main()
 
     def test_release_preserves_verified_bytes_and_commit(self):
         self.retrieve()
@@ -132,6 +144,38 @@ class ReleaseIntakeTests(unittest.TestCase):
         package.write_bytes(b"changed after receipt")
         with self.assertRaisesRegex(ValueError, "differ from the verified release receipt"):
             publish.verify_release_receipt(self.output, [package], delivery.load_manifest(), "plurx", required=True)
+
+    def test_publish_uses_the_approved_receipt_and_existing_publisher(self):
+        checksums_digest = hashlib.sha256(self.routes[self.checksums]).hexdigest()
+        with patch.object(publish, "publish") as switch:
+            self.publish_with("--expected-commit", self.receipt, "--expected-checksums-sha256", checksums_digest)
+        switch.assert_called_once()
+        _, project, debs, remote = switch.call_args.args
+        self.assertEqual(project, "plurx")
+        self.assertEqual([deb.path for deb in debs], [self.output / self.package.name])
+        self.assertEqual(remote.host, "aptly@example.invalid")
+        self.assertEqual(switch.call_args.kwargs["release_hashes"],
+                         {self.package.name: publish.sha256(self.package)})
+        receipt = json.loads((self.output / "release.json").read_text())
+        self.assertEqual(receipt["checksums_sha256"], checksums_digest)
+
+    def test_publish_requires_both_pins_and_rejects_mismatches_before_archives(self):
+        checksums_digest = hashlib.sha256(self.routes[self.checksums]).hexdigest()
+        cases = [
+            (["--expected-commit", self.receipt], "2", []),
+            (["--expected-commit", "a" * 40, "--expected-checksums-sha256", checksums_digest],
+             "does not match the approved source commit", [self.release_url, self.tag_url]),
+            (["--expected-commit", self.receipt, "--expected-checksums-sha256", "0" * 64],
+             "does not match the approved digest", [self.release_url, self.tag_url, self.checksums]),
+        ]
+        for approval, reason, requested in cases:
+            with self.subTest(reason=reason), patch.object(publish, "publish") as switch:
+                self.requested.clear()
+                with self.assertRaisesRegex(SystemExit, reason):
+                    self.publish_with(*approval)
+                switch.assert_not_called()
+                self.assertFalse(self.output.exists())
+                self.assertEqual(self.requested, requested)
 
 
     def test_attach_publishes_only_after_the_package_and_checksum_upload(self):

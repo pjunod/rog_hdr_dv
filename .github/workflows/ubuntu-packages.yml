@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Require reviewed sources, then build and publish missing automatic families
         env:
           FORGEJO_URL: ${{ github.server_url }}

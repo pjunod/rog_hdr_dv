@@ -7,7 +7,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 export FORGEJO_URL=${FORGEJO_URL:-http://forge.lan:3000}
 export FORGEJO_OWNER=${FORGEJO_OWNER:-pjunod}
-docker run --rm --cpus=2 --memory=1g --memory-swap=1g --pids-limit=256 \
+docker_args=(--rm --cpus=2 --memory=1g --memory-swap=1g --pids-limit=256)
+# The runner's loopback Forgejo listener is outside the container's bridge.
+loopback_url='^https?://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/[^?#]*)?$'
+if [[ $FORGEJO_URL =~ $loopback_url ]]; then
+  docker_args+=(--network=host --cap-drop=NET_RAW)
+fi
+docker run "${docker_args[@]}" \
   -e FORGEJO_URL -e FORGEJO_OWNER -v "$repo:/recipe:ro" "ubuntu:$release" bash -euc '
   sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/ubuntu.sources
   dpkg --add-architecture i386
