@@ -53,7 +53,7 @@ The other sequences give the same counts with both. Every wrong pair came from t
 
 ## On real titles
 
-The installed mpv package (5.11) loses enhancement pictures on real files. In runs of 8 seeks it showed a picture without its enhancement layer in 8 of 16 library titles, one picture each. Five followed a keyframe seek and two a precise seek. One came 0.2 s into plain playback, before the first seek. The separate runs from the start and to the end showed none.
+mpv 5.11, installed until December 22, loses enhancement pictures on real files. In runs of 8 seeks it showed a picture without its enhancement layer in 8 of 16 library titles, one picture each. Five followed a keyframe seek and two a precise seek. One came 0.2 s into plain playback, before the first seek. The separate runs from the start and to the end showed none.
 
 The filter released a BL picture alone once 8 were waiting, although its EL picture was only late. That rule explains every loss. One source of lateness was the player: it gave a precise seek's target to the BL decoder only, which skipped non-reference pictures while the EL decoder decoded all of them. The logs do not show why the EL was late in the other cases. [Patch 0027](../patches/mpv-fel-system-dv/0027-wait-for-a-late-enhancement-frame.patch) removes that rule and sets the target on both decoders.
 
@@ -77,6 +77,6 @@ These runs have the same limits as those above. Files with a separate EL track, 
 
 Four titles were decoded with both layers in hardware, on the Intel and the NVIDIA GPU, with frames copied back and no display. The patched player paired every picture. One minute of desktop playback with NVDEC and 45 skips also lost no picture and dropped no frame ([receipt](../evidence/mpv-fel-rog-check-20261222.json)).
 
-The published `+rogdv5.13` is now installed there. It and 5.11 played the same clip on the laptop panel with NVDEC, null audio and the same 12 skips. Neither showed a picture without its EL or dropped a frame. After the four exact seeks 5.11 discarded 21 EL pictures and 5.13 none. Skips took about the same time ([receipt](../evidence/mpv-rogdv513-install-20261222.json)). So the missing-layer fault of the software-decoding runs did not reproduce on the ROG. Nobody has judged picture or lip sync by eye and ear.
+The published `+rogdv5.13` is now installed there. It and 5.11 played the same clip on the laptop panel with NVDEC, null audio and the same 12 skips. Neither showed a picture without its EL or dropped a frame. After the four exact seeks 5.11 discarded 21 EL pictures and 5.13 none. Skips took about the same time ([receipt](../evidence/mpv-rogdv513-install-20261222.json)). So the missing-layer fault did not appear in these runs, nor in the four-title check above. That is too little to rule it out for 5.11 on the ROG: with software decoding it showed in 8 of 16 titles, one picture each. Nobody has judged picture or lip sync by eye and ear.
 
 The tracking effort is E-9B11A1F45D in the agent effort registry.
