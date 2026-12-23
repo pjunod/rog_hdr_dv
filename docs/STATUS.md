@@ -126,6 +126,13 @@ in-progress hard-NFS reader resumed network reads.
 [Suspend test](SUSPEND_NFS_READER.md#nativehdr4-suspend-verification--december-17) ·
 [Package delivery](PACKAGE_DELIVERY.md).
 
+**December 4, 2026 — Firefox system FFmpeg packaging.**
+The `+rogdv4.5` source sets an ABI-specific minimum for libavfilter's
+libplacebo 360rog1 dependency. The Firefox decoder and TrueHD MAT source
+remain at the reviewed `+rogdv4.4` implementation. All five native packages
+were published in the signed feed and installed on the ROG the same day.
+[Packaging patch](../patches/ubuntu-ffmpeg-system-dv/0020-use-an-ABI-specific-libplacebo-minimum-for-libavfilter.patch).
+
 **December 4, 2026 — stock libplacebo and jellyfin-ffmpeg measured against Dolby's reference grade.**
 On 14 retained reconstructed frames from 8 titles, unmodified libplacebo v7.387.0
 lands at a mean ΔE ITP of 17.0 at 100-nit SDR with its default (spline) curve

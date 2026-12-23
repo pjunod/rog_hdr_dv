@@ -398,6 +398,7 @@ f36eaeae1b95e3f959f56439be8348dcbd496175264d80d9cd302f7887ef2c8e  patches/ubuntu
 8021816cbf55c2786adb1bfccf90d70d3cab35eb234f6f536670a6f70094bf4c  patches/ubuntu-gst-plugins-bad-rpu/0023-correct-DTS-core-surround-labels-in-dtsdec.patch
 2b07b14bbfbe222a82fc2d637d47c2ba8763509ed3b107b67d5c05e6c018ede9  patches/ubuntu-ffmpeg-system-dv/0018-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch
 9d1d233f7dd59562526dd96af0d85d418e0e23b01d186704cceceebb243ff047  patches/ubuntu-ffmpeg-system-dv/0019-publish-no-strict-metadata-for-a-picture-without-its-RPU.patch
+23eade99ea6f8289c76122bcb540cf17d6c15904ef6b234ca0675416841fd9cd  patches/ubuntu-ffmpeg-system-dv/0020-use-an-ABI-specific-libplacebo-minimum-for-libavfilter.patch
 0c3b0763ba3cfc6458e3578c6b2f7af588d0b49219c0170f3134ff60ae20b31d  patches/ubuntu-gst-plugins-base-rpu/0007-debian-target-Ubuntu-1.28.7-1ubuntu0.3.patch
 d55b7b9be924d7cfc2fd71f940f4f079f99a2b2a50bddd82e14365f6b6a5a3ad  patches/ubuntu-gst-plugins-good-dovi/0011-debian-target-Ubuntu-1.28.7-1ubuntu0.2.patch
 9e60dbb189acc709e6f471449d4d57a152695f4278a36c0e7d66bdd7a5c6ed90  patches/mpv-fel-system-dv/0021-report-how-each-Dolby-layer-reaches-the-renderer.patch

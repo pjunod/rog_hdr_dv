@@ -549,9 +549,9 @@
       "component": "ubuntu-ffmpeg-system-dv",
       "base_commit": "310aa258610e3acf5cdab4ade2e19e3e1b6438e8",
       "base_tree": "db3ae0877e7860f0c8e57a2500612a45b027e59d",
-      "candidate_commit": "326b4482926bccb3712b3c1c54891a1750803d05",
-      "candidate_tree": "98fa0ab321e95166cd38c5b57f468089849a75b5",
-      "patch_count": 19,
+      "candidate_commit": "076841b1f3612f44c84d252bc5c8bc9b7dc63d6f",
+      "candidate_tree": "49cbfc63aa7b3ecce3add19def6daa2e1f1b2c79",
+      "patch_count": 20,
       "patch_order": [
         "0001-ffmpeg-shared-display-management.patch",
         "0002-backport-dovi-split-bitstream-filter.patch",
@@ -571,7 +571,8 @@
         "0016-require-public-target-api-v2-sdk-contract.patch",
         "0017-preserve-pending-MAT-data-on-finalization.patch",
         "0018-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch",
-        "0019-publish-no-strict-metadata-for-a-picture-without-its-RPU.patch"
+        "0019-publish-no-strict-metadata-for-a-picture-without-its-RPU.patch",
+        "0020-use-an-ABI-specific-libplacebo-minimum-for-libavfilter.patch"
       ],
       "source_origin": {
         "kind": "ubuntu-source-package",
@@ -600,7 +601,7 @@
           }
         ]
       },
-      "candidate_status": "Patches 0018 and 0019 follow the MAT patch. 0018 locates the picture's Dolby RPU after its last VCL NAL unit, including before next-access-unit parameter sets; +rogdv4.3 was built and installed from the earlier pre-MAT 17-patch series (tree 03d649018ed522b6d65bac1364eb26e9b92bf2c3, locator as its 0017). 0019 publishes no strict Dolby metadata for a picture without an accepted RPU and accepts EOS/EOB after the RPU; +rogdv4.4 is the full 19-patch series, source prepared and replay-verified, package not built. MAT: Patch 0017 adapts the proposed FFmpeg MAT finalization change to the Ubuntu FFmpeg 8.1.2 two-buffer implementation. Its paired mpv decoder patch drains the final burst before EOF. The isolated prototype retained both complete TrueHD streams. The normal private Ubuntu package build passed. An integrated release version and publication remain pending. Previous source: Public target API v2 SDK capability and compile-time header contract; coherent version-derived sibling dependencies. Source replay prepared; revised normal package qualification pending."
+      "candidate_status": "The +rogdv4.5 source adds one Debian packaging patch to the +rogdv4.4 Firefox test series. It derives libavfilter's minimum dependency from the deployed libplacebo 360rog1 ABI and preserves the exact FFmpeg sibling dependencies. The underlying decoder, strict RPU handling and MAT finalization patches are unchanged. The five native packages passed qualification, were published in the signed Aptly feed and were installed on the ROG on December 4, 2026."
     },
     {
       "component": "ubuntu-libplacebo-system-dv",

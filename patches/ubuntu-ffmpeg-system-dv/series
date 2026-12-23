@@ -17,3 +17,4 @@
 0017-preserve-pending-MAT-data-on-finalization.patch
 0018-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch
 0019-publish-no-strict-metadata-for-a-picture-without-its-RPU.patch
+0020-use-an-ABI-specific-libplacebo-minimum-for-libavfilter.patch
