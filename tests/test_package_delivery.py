@@ -82,6 +82,8 @@ class ReleaseIntakeTests(unittest.TestCase):
         self.asset = f"{download_path}/{self.package.name}"
         self.checksums = f"{download_path}/SHA256SUMS"
         self.release_url = f"{api}/releases/tags/{self.tag}"
+        self.tag_url = f"{api}/tags/{self.tag}"
+        self.requested = []
         self.routes = {
             self.release_url: json.dumps({
                 "draft": False, "tag_name": self.tag, "body": f"Source commit `{self.receipt}`.",
@@ -90,20 +92,30 @@ class ReleaseIntakeTests(unittest.TestCase):
                     {"name": "SHA256SUMS", "type": "attachment"},
                 ],
             }).encode(),
-            f"{api}/tags/{self.tag}": json.dumps({"commit": {"sha": self.receipt}}).encode(),
+            self.tag_url: json.dumps({"commit": {"sha": self.receipt}}).encode(),
             self.checksums: f"{publish.sha256(self.package)}  {self.package.name}\n".encode(),
             self.asset: self.package.read_bytes(),
         }
 
-    def retrieve(self):
-        def response(request, timeout):
-            self.assertEqual(request.get_header("Authorization"), "token local-fixture")
-            return io.BytesIO(self.routes[request.full_url])
+    def response(self, request, timeout):
+        self.assertEqual(request.get_header("Authorization"), "token local-fixture")
+        self.requested.append(request.full_url)
+        return io.BytesIO(self.routes[request.full_url])
 
+    def retrieve(self):
         with patch.object(self.fetch, "build_opener") as opener:
-            opener.return_value.open.side_effect = response
+            opener.return_value.open.side_effect = self.response
             self.fetch.retrieve(delivery.load_manifest(), "plurx", self.tag, self.output,
                                 self.server, "local-fixture")
+
+    def publish_with(self, *approval):
+        args = ["forgejo-release.py", "--project", "plurx", "--publish",
+                *approval, self.tag, str(self.output)]
+        with patch.object(sys, "argv", args), patch.object(self.fetch, "build_opener") as opener:
+            opener.return_value.open.side_effect = self.response
+            with patch.dict(os.environ, ROG_APT_FORGEJO_URL=self.server, ROG_APT_FORGEJO_TOKEN="local-fixture",
+                            ROG_APT_HOST="aptly@example.invalid"):
+                self.fetch.main()
 
     def test_release_preserves_verified_bytes_and_commit(self):
         self.retrieve()
@@ -132,6 +144,38 @@ class ReleaseIntakeTests(unittest.TestCase):
         package.write_bytes(b"changed after receipt")
         with self.assertRaisesRegex(ValueError, "differ from the verified release receipt"):
             publish.verify_release_receipt(self.output, [package], delivery.load_manifest(), "plurx", required=True)
+
+    def test_publish_uses_the_approved_receipt_and_existing_publisher(self):
+        checksums_digest = hashlib.sha256(self.routes[self.checksums]).hexdigest()
+        with patch.object(publish, "publish") as switch:
+            self.publish_with("--expected-commit", self.receipt, "--expected-checksums-sha256", checksums_digest)
+        switch.assert_called_once()
+        _, project, debs, remote = switch.call_args.args
+        self.assertEqual(project, "plurx")
+        self.assertEqual([deb.path for deb in debs], [self.output / self.package.name])
+        self.assertEqual(remote.host, "aptly@example.invalid")
+        self.assertEqual(switch.call_args.kwargs["release_hashes"],
+                         {self.package.name: publish.sha256(self.package)})
+        receipt = json.loads((self.output / "release.json").read_text())
+        self.assertEqual(receipt["checksums_sha256"], checksums_digest)
+
+    def test_publish_requires_both_pins_and_rejects_mismatches_before_archives(self):
+        checksums_digest = hashlib.sha256(self.routes[self.checksums]).hexdigest()
+        cases = [
+            (["--expected-commit", self.receipt], "2", []),
+            (["--expected-commit", "a" * 40, "--expected-checksums-sha256", checksums_digest],
+             "does not match the approved source commit", [self.release_url, self.tag_url]),
+            (["--expected-commit", self.receipt, "--expected-checksums-sha256", "0" * 64],
+             "does not match the approved digest", [self.release_url, self.tag_url, self.checksums]),
+        ]
+        for approval, reason, requested in cases:
+            with self.subTest(reason=reason), patch.object(publish, "publish") as switch:
+                self.requested.clear()
+                with self.assertRaisesRegex(SystemExit, reason):
+                    self.publish_with(*approval)
+                switch.assert_not_called()
+                self.assertFalse(self.output.exists())
+                self.assertEqual(self.requested, requested)
 
 
     def test_attach_publishes_only_after_the_package_and_checksum_upload(self):
@@ -194,7 +238,8 @@ class ManifestTests(unittest.TestCase):
 
     def test_unconfirmed_name_cannot_also_be_published(self):
         manifest = copy.deepcopy(self.manifest)
-        manifest["packages"][0]["binaries"].append("asus-rog-tools")
+        manifest["unconfirmed"].append({"binaries": ["pending-tool"], "reason": "source unknown in fixture"})
+        manifest["packages"][0]["binaries"].append("pending-tool")
         self.assertTrue(any("both published and unconfirmed" in e for e in delivery.validate(manifest)))
 
     def test_schema_rejects_unknown_class_and_missing_series(self):
@@ -213,10 +258,10 @@ class ManifestTests(unittest.TestCase):
             self.assertEqual(entry["class"], "imported")
             self.assertFalse(any(n in ("linux-image-generic", "linux-generic") for n in entry["binaries"]))
 
-    def test_vendor_and_unowned_packages_are_not_published(self):
+    def test_vendor_and_stock_packages_are_not_published(self):
         index = delivery.binary_index(self.manifest)
         for name in ("google-chrome-stable", "steam-launcher", "mullvad-vpn", "mainline", "libbz2-1.0",
-                     "nvidia-container-toolkit", "asus-rog-tools"):
+                     "nvidia-container-toolkit"):
             self.assertNotIn(name, index)
 
     def test_pins_are_deterministic_and_match_checked_in(self):
@@ -239,6 +284,9 @@ class ManifestTests(unittest.TestCase):
         self.assertLessEqual({"network-manager:amd64", "network-manager-tui:amd64",
                               "libnm0:amd64", "libnm0:i386"}, set(by_priority["1001"]))
         self.assertNotIn("libavfilter11:i386", by_priority["1001"])
+        asus_tools = {"asus-rog-battery:any", "asus-rog-fwupd-refresh:any", "asus-rog-tools:any"}
+        self.assertLessEqual(asus_tools, set(by_priority["500"]))
+        self.assertTrue(asus_tools.isdisjoint(by_priority["1001"]))
         self.assertIn("plurx-player:amd64", by_priority["500"])
         self.assertIn("linux-image-7.3.0-nativehdr3:amd64", by_priority["500"])
         self.assertEqual(by_priority["-1"], ["*"])
@@ -330,15 +378,16 @@ class VerifyTests(unittest.TestCase):
         self.assertTrue(any("copyright differs between amd64 and i386" in e for e in errors), errors)
 
     def test_unlisted_unconfirmed_wrong_project_arch_and_source(self):
+        self.manifest["unconfirmed"].append({"binaries": ["pending-tool"], "reason": "source unknown in fixture"})
         paths = [make_deb(self.dir, "unknown-tool", "1", "amd64"),
-                 make_deb(self.dir, "asus-rog-tools", "0.2.0", "all"),
+                 make_deb(self.dir, "pending-tool", "1", "all"),
                  make_deb(self.dir, "plurx-player", "0.5.7-1", "amd64"),
                  make_deb(self.dir, "mutter", "51.0-1ubuntu3+nativehdr18", "i386"),
                  make_deb(self.dir, "libdovi3", "3.3.2-3+rogdv2", "amd64", source="other-source")]
         errors, _ = self.check(paths)
         text = "\n".join(errors)
         self.assertIn("unknown-tool is not published (not in the manifest)", text)
-        self.assertIn("asus-rog-tools is not published (unconfirmed:", text)
+        self.assertIn("pending-tool is not published (unconfirmed:", text)
         self.assertIn("plurx-player belongs to project plurx, not rog_hdr_dv", text)
         self.assertIn("architecture i386 is not listed for mutter", text)
         self.assertIn("Source other-source is not the manifest's rust-dolby-vision", text)
@@ -364,6 +413,16 @@ class VerifyTests(unittest.TestCase):
         wrong_tui = make_deb(self.dir, "network-manager-tui", version + ".1", "amd64", "network-manager")
         self.assertIn("source release has mixed versions", "\n".join(
             self.check([daemon, wrong_tui, *libraries])[0]))
+
+    def test_asus_baseline_requires_all_three_architecture_independent_binaries(self):
+        project = "asus-rog"
+        tools = [make_deb(self.dir, name, "0.2.0", "all", source=project)
+                 for name in ("asus-rog-battery", "asus-rog-fwupd-refresh", "asus-rog-tools")]
+        self.assertEqual(self.check(tools, project=project)[0], [])
+        missing = self.check(tools[:-1], project=project)[0]
+        self.assertIn("asus-rog: incomplete source release, missing asus-rog-tools:all", missing)
+        other = make_deb(self.dir, "asus-rog-tools", "0.2.1", "all", source=project)
+        self.assertIn("asus-rog: source release has mixed versions", self.check([*tools[:-1], other], project=project)[0])
 
     def test_unknown_project_is_rejected(self):
         errors, _ = self.check([make_deb(self.dir, "plurx-player", "1", "amd64")], project="someone")

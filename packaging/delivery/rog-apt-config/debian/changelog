@@ -1,7 +1,26 @@
+rog-apt-config (1.4) UNRELEASED; urgency=medium
+
+  * Add the generated priority-500 pin for dv-hdmi-tools.
+  * Pin the patched GNOME Shell packages above Ubuntu's.
+
+ -- HDR Engineering <hdr-engineering@users.noreply.github.com>  Tue, 22 Dec 2026 23:59:00 -0500
+
+rog-apt-config (1.3) UNRELEASED; urgency=medium
+
+  * Pin the native Firefox package above Ubuntu's Snap transition package.
+  * Add normal-priority pins for the Dolby Vision mapper runtime and SDK.
+
+ -- HDR Engineering <hdr-engineering@users.noreply.github.com>  Fri, 04 Dec 2026 12:42:21 -0500
+
+rog-apt-config (1.2) UNRELEASED; urgency=medium
+
+  * Add the generated priority-500 pins for the ASUS ROG utilities.
+
+ -- HDR Engineering <hdr-engineering@users.noreply.github.com>  Thu, 03 Dec 2026 20:36:03 -0500
+
 rog-apt-config (1.1) UNRELEASED; urgency=medium
 
   * Add the generated priority-500 pin for the Cinema Jellyfin runtime.
-  * Add the generated priority-500 pin for dv-hdmi-tools.
 
  -- HDR Engineering <hdr-engineering@users.noreply.github.com>  Sun, 29 Nov 2026 20:11:16 -0500
 

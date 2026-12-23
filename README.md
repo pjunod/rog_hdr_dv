@@ -252,6 +252,7 @@ has the remote and branch rules.
 | [Measurement-driven development](docs/MEASUREMENT_DRIVEN_DEVELOPMENT.md) | How the mapping is derived from reference measurements, and the rules |
 | [Historical mapping](docs/SQRTSUM_PQ_Y_POST.md) · [ABI368 delivery](docs/MAPPING_ABI368_DELIVERY.md) | Earlier frozen candidate and its source-bound evidence; not the current plurx Player product |
 | [Headless harness](docs/DOLBY_HARNESS.md) | How references are rendered and scored, and the private boundary |
+| [10-bit pass-through output](docs/PASS_THROUGH_10BIT.md) | Why mpv dropped frames at 4K 60 fps on lab5's television, and the libplacebo patch |
 | [Stock libplacebo and jellyfin-ffmpeg baseline](docs/LIBPLACEBO_DV_BASELINE.md) | How far stock libplacebo and jellyfin-ffmpeg land from Dolby's reference grade, next to the closed form |
 | [HDR reference corpus](docs/HDR_REFERENCE_CORPUS.md) | Reproducible test images, and what may leave the private area |
 | [Image-quality source stimuli](docs/IMAGE_QUALITY_STIMULI.md) | Y4M chroma-siting, scaling, dither and cadence sources; not a measurement |

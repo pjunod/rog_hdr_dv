@@ -8,9 +8,8 @@ The source-only cutover on November 28 published 78 archives and confirmed
 that all 61 covered installed versions stayed exact APT candidates. The
 only package installed was `rog-apt-config` 1.0. The live upgrade
 simulation proposed zero package changes. The earlier Forgejo source and
-pin were retained for rollback. The three ASUS utilities of unconfirmed
-origin remain installed outside this feed. The first live runtime upgrade
-is a separate qualified release.
+pin were retained for rollback. That initial snapshot excluded the three
+ASUS utilities while their original release was being located.
 
 ## Goal
 
@@ -243,14 +242,25 @@ binaries from their release definitions:
 | `rog_hdr_dv` | 3: Mutter, libdisplay-info, `rog-apt-config` | 24, including two kernels |
 | `plurx` | 0 | 1: `plurx-player` |
 | `rog_audio` | 0 | 1: `rog-audio-easyeffects` |
+| `asus-rog` | 0 | 1: `asus-rog` |
 
 `dv-hdmi-tools` (`built`) and the Jellyfin runtime were added later.
+So were the patched GNOME Shell, Firefox and the Dolby Vision mapper (`rog-dovi-map`). The
+published `rog-apt-config` 1.3 already pinned the last two.
+
+A name missing from the manifest gets priority -1 from this origin, so building
+the config package from an incomplete manifest withdraws that package. Commit
+the manifest entry before publishing a new package, and compare the generated
+pin with the served config package before releasing it.
 
 Mutter and libdisplay-info are the only sources CI builds today. Everything else installed on the ROG was built by hand, so it stays `imported` until phase 4.
 
-The asus-rog tools are `unconfirmed`. Their source and owning project
-are still open. The vendor packages, and bzip2 (a
-stock Ubuntu build), are `excluded`.
+The original `asus-rog` 0.2.0 release owns the battery, firmware refresh and
+tools binaries. The release checksums, Debian source and installed package
+payload were verified before admission. The three were published as one cohort,
+and `rog-apt-config` 1.2 and later pin them. Never publish a config version
+older than the served one: it would replace the newer package in the feed.
+The vendor packages and stock Ubuntu bzip2 are excluded.
 
 ### Publishing
 
@@ -280,6 +290,27 @@ the actual Git tag, the package digests and the delivery manifest before
 making the output directory available for publication. Invoke `publish.py`
 with `--require-release-receipt` when publishing CI bundles.
 
+The dedicated publisher can retrieve and publish one approved source release
+in a single command. Supply the exact tag, protected source commit and SHA-256
+of the release's `SHA256SUMS` attachment from the qualification receipt.
+
+```bash
+python3 packaging/delivery/forgejo-release.py --project rog_audio --publish \
+  --expected-commit "$APPROVED_COMMIT" \
+  --expected-checksums-sha256 "$APPROVED_SUMS_SHA256" \
+  "$APPROVED_TAG" "$NEW_RECEIPT_DIRECTORY"
+```
+
+Set `ROG_APT_HOST` in the publisher environment. Use the same exact inputs
+without `--publish` to rehearse retrieval and verify the bundle locally.
+Keep the receipt directory for audit. If publication is interrupted, check the
+active snapshot before retrying with a fresh directory. After an intentional
+rollback, obtain fresh approval before publishing that release again. The publisher checks
+newness and exact replays against the active snapshot while holding its lock.
+Releases that must switch together still require one combined publication.
+Only this command requires the approved commit and checksum. Retrieving without
+them and then running `publish.py` checks the release's origin and digests,
+but does not check or record that approval.
 
 **Checks on each `.deb`.** The publisher refuses the whole directory, before
 it contacts the host, when any of these fails:

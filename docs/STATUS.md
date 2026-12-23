@@ -1,12 +1,36 @@
 # Status — what is working and what remains
 
+**December 23, 2026 — approved Aptly intake and package monitor.**
+The publisher can fetch, verify and publish one Forgejo release bound to an
+approved commit and checksum list. It published the EasyEffects `+rog6`
+release on December 4. The Ubuntu package monitor now reaches a Forgejo
+listener on the runner's loopback address. Signing still needs an operator;
+no project publishes to the feed automatically on merge.
+[Package delivery](PACKAGE_DELIVERY.md#publishing).
+
+**December 22, 2026 — 10-bit output for pass-through surfaces; candidate built.**
+mpv, started with Cinema's libraries, dropped 8 to 15 frames in 7.5 s when it
+scaled 1080p60 video to the 4K television. The GPU was at 100% with RGBA16F
+frames. libplacebo patch 0006 makes 10-bit the choice. The candidate library then
+dropped none in seven 60 fps runs, three of them 4K HDR10. It is not installed or published.
+[Cause, checks and limits](PASS_THROUGH_10BIT.md).
+
+**December 22, 2026 — APT pins reconciled with the published config.**
+The signed feed serves `rog-apt-config` 1.3, which pins Firefox and the Dolby
+Vision mapper. Its manifest entries were never committed, so a config package
+built from `main` would have stopped APT offering them. The manifest now lists
+both, and the 1.4 source adds the `dv-hdmi-tools` and GNOME Shell pins. 1.4 is
+not built or published. The feed holds neither GNOME Shell `+nativehdr1` nor
+the `7.3.5-15-nativehdr4` kernel, both recorded as installed on the ROG.
+[Package delivery](PACKAGE_DELIVERY.md).
+
 **December 22, 2026 — GNOME Shell unredirect lock fix installed on lab5.**
 Ubuntu's `gnome-shell` could leave the compositor's "unredirect inhibited"
 lock held, so variable refresh never engaged on any output. `51.0-2ubuntu3+nativehdr1`
 adds upstream commits `e2f53842` and `cf96728a`. Shortly after a new login
 the test window's TV frames were accepted for variable refresh, but the lock was
 held again later in that login; a notification pop-up shown while the user is
-idle can still hold it. Cinema's player at 60 fps still drops frames; cause open.
+idle can still hold it. Cinema's player at 60 fps still drops frames; see the entry above.
 An Ubuntu update can replace the package without the fix. [Fault, build, results and limits](GNOME_SHELL_UNREDIRECT.md).
 
 **December 22, 2026 — mpv `+rogdv5.13` installed on the ROG.**
@@ -120,6 +144,14 @@ without an enhancement layer; tonemapx reshapes only profile 5-style RPUs.
 This is a measurement only: virtual display, selected frames, no optical
 receipt. [Method, limits and tables](LIBPLACEBO_DV_BASELINE.md).
 
+**December 3, 2026 — ASUS utility baseline recovered.**
+The original 0.2.0 release contains all three Debian packages and their
+corresponding source. All three archives match the ROG's installed file
+checksums and package scripts. The signed Aptly snapshot adds the same
+runtime archives. The ROG selected all three at version 0.2.0 after upgrading
+only `rog-apt-config` to 1.2.
+[Package delivery](PACKAGE_DELIVERY.md).
+
 **December 3, 2026 — authored FLAC channel layouts.**
 The GStreamer Good candidate reads valid FLAC channel-mask metadata before
 negotiating PCM. This preserves the side-surround positions declared by a
@@ -146,7 +178,7 @@ The signed baseline contains 78 verified archives. APT kept the existing
 version for all 61 covered installed packages and proposed zero runtime
 changes. Only the config package was installed. mpv remains at 0.42 `+rogdv5.8`,
 and EasyEffects remains at `+rog3`. The previous source and pin are saved for recovery.
-The three unconfirmed ASUS utilities stay installed outside the feed.
+The three ASUS utilities remained outside the feed at that cutover.
 [Cutover and publication details](PACKAGE_DELIVERY.md).
 
 **November 28, 2026 — WebKit and Showtime pass the installed recovery suite.**

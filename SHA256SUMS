@@ -414,3 +414,4 @@ fafc571c368a421985afa648f1ac4d562356f7121f0debeef9f9ac9b1c6885bd  patches/libpla
 2f3dc195e23a6d73bc85e2e686cc50d18e026ffcb3b873ed54f7145487f70092  patches/mpv-fel-system-dv/0028-pair-enhancement-layers-by-picture.patch
 bc24b0cc54c26d011e194cbf59e9bc675b91c8626f46af6ff2d298513a92847c  patches/ubuntu-gnome-shell-unredirect/0001-boxpointer-Use-mapped-state-to-disable-unredirection.patch
 27b7a337f27e61191b681f7245928271352abf877d6d93ee9fe8c72ad22776c8  patches/ubuntu-gnome-shell-unredirect/0002-boxpointer-Re-enable-unredirect-on-destroy.patch
+541324860116fcb6a082579c3f5844689e03d0966f7506b99d40d62915800c38  patches/libplacebo-fel-system-dv/0006-vulkan-swapchain-prefer-10-bit-formats-for-pass-thro.patch
