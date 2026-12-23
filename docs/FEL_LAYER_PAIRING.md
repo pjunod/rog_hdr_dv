@@ -75,6 +75,8 @@ These runs have the same limits as those above. Files with a separate EL track, 
 
 ### On the ROG
 
-Four titles were decoded with both layers in hardware, on the Intel and the NVIDIA GPU, with frames copied back and no display. The patched player paired every picture. One minute of desktop playback with NVDEC and 45 skips also lost no picture and dropped no frame. The operator has not yet judged picture or lip sync, and 5.11 was not played for comparison ([receipt](../evidence/mpv-fel-rog-check-20261222.json)).
+Four titles were decoded with both layers in hardware, on the Intel and the NVIDIA GPU, with frames copied back and no display. The patched player paired every picture. One minute of desktop playback with NVDEC and 45 skips also lost no picture and dropped no frame ([receipt](../evidence/mpv-fel-rog-check-20261222.json)).
+
+The published `+rogdv5.13` is now installed there. It and 5.11 played the same clip on the laptop panel with NVDEC, null audio and the same 12 skips. Neither showed a picture without its EL or dropped a frame. After the four exact seeks 5.11 discarded 21 EL pictures and 5.13 none. Skips took about the same time ([receipt](../evidence/mpv-rogdv513-install-20261222.json)). So the missing-layer fault of the software-decoding runs did not reproduce on the ROG. Nobody has judged picture or lip sync by eye and ear.
 
 The tracking effort is E-9B11A1F45D in the agent effort registry.
