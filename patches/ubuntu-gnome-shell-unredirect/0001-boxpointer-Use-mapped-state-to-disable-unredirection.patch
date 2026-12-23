@@ -1,0 +1,42 @@
+From e2f53842cc91f60c2775b374df2c5318449d0026 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Florian=20M=C3=BCllner?= <fmuellner@gnome.org>
+Date: Fri, 9 Oct 2026 20:38:31 +0200
+Subject: [PATCH] boxpointer: Use mapped state to disable unredirection
+
+Some popovers should show on top of unredirected fullscreen windows,
+so we disable unredirection accordingly.
+
+However the `visible` property only indicates that the actor would
+show if all its ancestors are visible, not that it is actually
+being shown.
+
+This is relevant for at least quick settings, which adds a different
+"top-level" parent to the boxpointer.
+
+We should only disable unredirection while the boxpointer is actually
+being shown, so use the `mapped` property that represents exactly that.
+
+Closes: https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/9470
+Part-of: <https://gitlab.gnome.org/GNOME/gnome-shell/-/merge_requests/4470>
+---
+ js/ui/boxpointer.js | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/js/ui/boxpointer.js b/js/ui/boxpointer.js
+index 621b3684c4..7e5fff89d5 100644
+--- a/js/ui/boxpointer.js
++++ b/js/ui/boxpointer.js
+@@ -48,8 +48,8 @@ export const BoxPointer = GObject.registerClass({
+         this.set_child_above_sibling(this.bin, this._border);
+         this._sourceAlignment = 0.5;
+ 
+-        this.connect('notify::visible', () => {
+-            if (this.visible)
++        this.connect('notify::mapped', () => {
++            if (this.mapped)
+                 global.compositor.disable_unredirect();
+             else
+                 global.compositor.enable_unredirect();
+-- 
+GitLab
+

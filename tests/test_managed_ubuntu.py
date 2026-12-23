@@ -150,13 +150,13 @@ class ManagedPolicyTests(unittest.TestCase):
 
     def test_separate_playback_releases_get_scoped_fallback_without_origin(self):
         data = {s: f for s, f in managed.families().items() if f.get('policy_only')}
-        self.assertEqual(set(data), {'mpv', 'ffmpeg', 'mesa', 'gnome-shell-ubuntu-extensions', 'network-manager'})
+        self.assertEqual(set(data), {'mpv', 'ffmpeg', 'mesa', 'gnome-shell-ubuntu-extensions', 'network-manager', 'gnome-shell'})
         policy = managed.preferences(data, 'forge.lan')
         self.assertNotIn('Pin: origin', policy)
         self.assertIn('Pin: version /.*[+]rogwsi.*/', policy)
         self.assertIn('Pin: version /.*[+]nativehdr.*/', policy)
         self.assertIn('Pin: version /.*[+]rogsleep.*/', policy)
-        for name in ('mpv', 'libavcodec62', 'libavdevice62', 'libavformat62', 'libavfilter11', 'mesa-vulkan-drivers', 'gnome-shell-ubuntu-extensions', 'network-manager'):
+        for name in ('mpv', 'libavcodec62', 'libavdevice62', 'libavformat62', 'libavfilter11', 'mesa-vulkan-drivers', 'gnome-shell-ubuntu-extensions', 'network-manager', 'gnome-shell', 'gnome-shell-common'):
             self.assertIn(name, policy)
         self.assertEqual(managed.preflight([{'Package': 'mpv', 'Architecture': 'amd64'}], [], data), [])
         with self.assertRaisesRegex(ValueError, 'preference/monitor only'):
@@ -164,6 +164,7 @@ class ManagedPolicyTests(unittest.TestCase):
         self.assertEqual(managed.reviewed_version('mpv', data['mpv']), '0.41.0-2ubuntu5')
         self.assertEqual(managed.reviewed_version('gnome-shell-ubuntu-extensions', data['gnome-shell-ubuntu-extensions']), '51.26.10.6ubuntu')
         self.assertEqual(managed.reviewed_version('network-manager', data['network-manager']), '1.58.1-1ubuntu3.1')
+        self.assertEqual(managed.reviewed_version('gnome-shell', data['gnome-shell']), '51.0-2ubuntu3')
 
     @unittest.skipUnless(shutil.which('dpkg'), 'requires Debian comparator')
     def test_separate_playback_source_drift_is_actionable(self):

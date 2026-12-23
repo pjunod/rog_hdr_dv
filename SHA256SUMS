@@ -411,3 +411,5 @@ d55b7b9be924d7cfc2fd71f940f4f079f99a2b2a50bddd82e14365f6b6a5a3ad  patches/ubuntu
 fafc571c368a421985afa648f1ac4d562356f7121f0debeef9f9ac9b1c6885bd  patches/libplacebo-fel-system-dv/0005-expose-dolby-vision-enhancement-composition-reports.patch
 6e54c9769041f9fc75a0dd500b371ab766aa48d05feaf489bb59e78e745b1863  patches/mpv-fel-system-dv/0027-wait-for-a-late-enhancement-frame.patch
 2f3dc195e23a6d73bc85e2e686cc50d18e026ffcb3b873ed54f7145487f70092  patches/mpv-fel-system-dv/0028-pair-enhancement-layers-by-picture.patch
+bc24b0cc54c26d011e194cbf59e9bc675b91c8626f46af6ff2d298513a92847c  patches/ubuntu-gnome-shell-unredirect/0001-boxpointer-Use-mapped-state-to-disable-unredirection.patch
+27b7a337f27e61191b681f7245928271352abf877d6d93ee9fe8c72ad22776c8  patches/ubuntu-gnome-shell-unredirect/0002-boxpointer-Re-enable-unredirect-on-destroy.patch

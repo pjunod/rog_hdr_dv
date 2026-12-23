@@ -270,6 +270,7 @@ has the remote and branch rules.
 | [APT repository](docs/UBUNTU_APT_REPOSITORY.md) | Installing the HDR desktop packages on a machine, and how they follow Ubuntu's updates |
 | [Software install/rollback handoff](docs/SOFTWARE_DELIVERY.md) | Current package/source hashes, recovery boundaries and retained versus remaining acceptance |
 | [Tiling animation ownership](docs/TILING_ANIMATION_OWNERSHIP.md) | Installed nativehdr2 target errors; additive nativehdr3 API correction built, target activation pending; historical offline evidence retained |
+| [GNOME Shell popups and the unredirect lock](docs/GNOME_SHELL_UNREDIRECT.md) | Patched `gnome-shell` installed on lab5 so variable refresh can engage; Cinema's player at 60 fps still uneven, cause under test |
 | [Merged Ubuntu packages](docs/MERGED_UBUNTU_PACKAGES.md) | The hand-built 2026-10-17 release and its install/rollback test |
 | [Ubuntu delivery](docs/NATIVEHDR10_UBUNTU_DELIVERY.md) · [validation receipts](docs/NATIVEHDR10_VALIDATION.md) | The nativehdr10 delivery and its scoped validation |
 | [GTK frames compatibility](docs/GTK_FRAMES_COMPATIBILITY.md) | A packaging compatibility correction and its source pins |

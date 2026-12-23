@@ -454,6 +454,36 @@
       }
     },
     {
+      "source": "gnome-shell",
+      "project": "rog_hdr_dv",
+      "class": "imported",
+      "binaries": [
+        "gnome-shell",
+        "gnome-shell-common"
+      ],
+      "architectures": [
+        "amd64",
+        "all"
+      ],
+      "binary_architectures": {
+        "gnome-shell": [
+          "amd64"
+        ],
+        "gnome-shell-common": [
+          "all"
+        ]
+      },
+      "shadows_ubuntu": true,
+      "version": "51.0-2ubuntu3+nativehdr1",
+      "reconcile_with": "patches/ubuntu-gnome-shell-unredirect",
+      "note": "lab5 has both packages installed. Built outside CI and not published to any repository. Drop when Ubuntu ships GNOME Shell 51.1 or both upstream commits.",
+      "forgejo": {
+        "policy_only": true,
+        "component": "ubuntu-gnome-shell-unredirect",
+        "derivative": "+nativehdr"
+      }
+    },
+    {
       "source": "rust-dolby-vision",
       "project": "rog_hdr_dv",
       "class": "imported",

@@ -1,5 +1,13 @@
 # Status — what is working and what remains
 
+**December 22, 2026 — GNOME Shell unredirect lock fix installed on lab5.**
+Ubuntu's `gnome-shell` could leave the compositor's "unredirect inhibited"
+lock held, so variable refresh never engaged on any output. `51.0-2ubuntu3+nativehdr1`
+adds upstream commits `e2f53842` and `cf96728a`. After a new login the test
+window's TV frames were accepted for variable refresh. Cinema's player at
+60 fps is still uneven; cause under test. An Ubuntu update can replace the
+package without the fix. [Fault, build, results and limits](GNOME_SHELL_UNREDIRECT.md).
+
 **December 21, 2026 — Dolby Vision enhancement-layer reporting candidate.**
 The private ABI 387 renderer reports composition independently of display
 mapping. The paired mpv patch also reports VA-API DRM modifiers, CCM 001
