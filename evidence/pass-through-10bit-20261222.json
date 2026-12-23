@@ -223,8 +223,8 @@
     6
    ]
   },
-  "dropped_under_full_compile": {
-   "note": "a compile using about 18 of 22 CPU threads started about 6 s before the first drop; the nine drops fell in the last 1.2 s",
+  "dropped_after_compile_started": {
+   "note": "rustc started about 6 s before the first drop and averaged about 18 of 22 CPU threads over its first 51 s; the nine drops fell in the last 1.2 s; load at the drops was not sampled",
    "hdr10-2160p60": [
     9
    ]

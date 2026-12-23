@@ -60,9 +60,11 @@ every run used the 10-bit format.
 | 1080p60 HDR10 | 0 | not run |
 | 1080p60 SDR | not run | 0 |
 
-The nine drops came a few seconds after a compile took about 18 of the 22 CPU
-threads. The load during the run with six was not sampled. In one more run
-during that compile the player answered too slowly to be measured.
+A compile started about 6 s before the first of the nine drops and averaged
+about 18 of the 22 CPU threads over its first 51 s. The load was not sampled at
+the moment of the drops, nor during the run with six, so their cause is not
+proven. In one more run during that compile the player answered too slowly to
+be measured.
 
 ## Checks of the patch
 
@@ -95,7 +97,8 @@ ran against both on Mesa's CPU Vulkan driver.
   now send it in 10 bits, which bands and clips. GNOME on lab5 asks for PQ. mpv
   would have to request 16 colour bits in those cases; it does not yet.
 - Runs were short and on one machine. The spare capacity at 60 fps is about 7%,
-  so other GPU load can still cause drops, and a full CPU load appears to.
+  so other GPU load can still cause drops. The drops during the server build are
+  not explained.
 - The picture on the television was not captured or measured, and banding was
   tested on HDR10 ramps only, not through the Dolby Vision mapper.
 - GNOME's own copy of each frame to the NVIDIA GPU remains.

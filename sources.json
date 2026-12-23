@@ -1492,7 +1492,7 @@
         }
       },
       "candidate_package_version": "51.0-2ubuntu3+nativehdr1",
-      "candidate_status": "Built and installed on lab5. Drop once Ubuntu ships GNOME Shell 51.1 or a package with both upstream commits. A notification pop-up shown while the user is idle can still hold the lock. Cinema's dropped frames at 60 fps had another cause, fixed by libplacebo patch 0006."
+      "candidate_status": "Built and installed on lab5. Drop once Ubuntu ships GNOME Shell 51.1 or a package with both upstream commits. A notification pop-up shown while the user is idle can still hold the lock. Cinema's dropped frames at 60 fps came largely from RGBA16F output: with libplacebo patch 0006, four quiet runs dropped none; drops were still seen during a server build."
     }
   ]
 }
