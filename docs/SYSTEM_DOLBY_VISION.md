@@ -392,7 +392,7 @@ receipt covers mpv only, offline, with synthetic streams.
 
 The built `+rogdv5.12` package gives the same result on the FFmpeg the ROG
 uses, in a container with null outputs. TrueHD passthrough starts with
-decoded audio. From the beginning of a file, the installed `+rogdv5.11`,
+decoded audio. From the beginning of a file, `+rogdv5.11`,
 run as the control, starts it 20 ms late, or 38 ms at 44.1 kHz
 ([package check](../evidence/mpv-rogdv512-truehd-timing-20261221.json)).
 There is no HDMI output or receiver measurement yet, and the steady-state
