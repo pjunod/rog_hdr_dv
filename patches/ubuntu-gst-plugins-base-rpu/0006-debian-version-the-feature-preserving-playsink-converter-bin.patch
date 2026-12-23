@@ -1,30 +1,15 @@
-From b36c0550faf19edc59b39f242b979186b8a50ca3 Mon Sep 17 00:00:00 2001
+From 2b41ff7a763a621b70d6133f7c1dd63950e34d7f Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Thu, 12 Nov 2026 03:27:43 +0000
-Subject: [PATCH] debian: version the feature-preserving playsink converter bin
+Subject: [PATCH 6/7] debian: version the feature-preserving playsink converter
+ bin
 
 ---
- debian/changelog                              |  7 ++++++
  ...rog-playsink-convert-filter-features.patch | 23 +++++++++++++++++++
  debian/patches/series                         |  1 +
- 3 files changed, 31 insertions(+)
+ 2 files changed, 24 insertions(+)
  create mode 100644 debian/patches/rog-playsink-convert-filter-features.patch
 
-diff --git a/debian/changelog b/debian/changelog
-index bd1cde3..fda88d1 100644
---- a/debian/changelog
-+++ b/debian/changelog
-@@ -1,3 +1,10 @@
-+gst-plugins-base1.0 (1.28.7-1+rogdv3) unstable; urgency=medium
-+
-+  * Keep caps features when playsink filters a caps query by its
-+    converters.
-+
-+ -- ROG HDR contributors <rog-hdr@invalid>  Thu, 12 Nov 2026 04:00:00 +0000
-+
- gst-plugins-base1.0 (1.28.7-1+rogdv2) unstable; urgency=medium
- 
-   * Preserve RGBA64 precision in normal GL color-balance processing.
 diff --git a/debian/patches/rog-playsink-convert-filter-features.patch b/debian/patches/rog-playsink-convert-filter-features.patch
 new file mode 100644
 index 0000000..f22e3d2
@@ -55,11 +40,11 @@ index 0000000..f22e3d2
 +             gst_caps_append (downstream_filter, tmp2);
 +             gst_caps_unref (tmp);
 diff --git a/debian/patches/series b/debian/patches/series
-index e8dbe81..0240f15 100644
+index a340501..65e0c2c 100644
 --- a/debian/patches/series
 +++ b/debian/patches/series
-@@ -8,3 +8,4 @@ CVE-2026-111183.patch
- CVE-2026-86476.patch
- CVE-2026-86476-post1.patch
+@@ -10,3 +10,4 @@ CVE-2026-86476-post1.patch
+ LP2171339-parsebin-wait-for-stream-id.patch
+ LP2171339-decodebin3-fail-gracefully-no-collection.patch
  rog-dovi-base-api-and-gl-precision.patch
 +rog-playsink-convert-filter-features.patch

@@ -1,0 +1,71 @@
+{
+ "kind": "source compile and offline test receipt",
+ "date_utc": "2026-12-20",
+ "change": "Dolby Vision over HDMI stages S2 and S1: mpv-fel-system-dv patches 0025 (--drm-lease-fd) and 0026 (--drm-vsif-metadata, --drm-hdr-metadata), tools/dv_hdmi/dv_hdmi_lease.py (dv-hdmi-lease) and tools/dv_hdmi/dv_vsif.py, and tools/dv_hdmi/dv_hdmi_reset.c (dv-hdmi-reset)",
+ "series_replay": "A replay of patches 0001-0026 onto base_commit b0841e8c4d156b8403dc1876c4cbd9011eb583f3 gives tree e7ccd8015ca95a48b26250a0689164d233b0473e (sources.json candidate_tree). Patches 0001-0024 do not touch video/out/drm_common.[ch], vo_drm.c or opengl/context_drm_egl.c; 0024 (pause bursts, merged to main first) changes only audio/out/buffer.c, so the compile runs below, made before it was rebased under these patches, cover the same DRM sources.",
+ "compile_proof": {
+  "platform": "native x86_64, fleet host under claim (released), throwaway ubuntu:26.10 container (gcc 15.3.0-4ubuntu1, libdrm 2.4.134, libdisplay-info 0.3.0); container, image and host directory removed afterwards; nothing installed on the host",
+  "source": "git archives of base_commit with the patches named in each run",
+  "scope": "The four objects that include the changed code: video/out/drm_common.c, drm_atomic.c, vo_drm.c and opengl/context_drm_egl.c, with -Ddrm, -Degl-drm, -Dgbm and -Dvulkan enabled. Ubuntu 26.10 ships libplacebo 7.360, so the container copy's meson floor was lowered from 7.387 to configure; the full link against libplacebo 7.387 belongs to the package build and has not been done. Fetching upstream libplacebo 7.387 onto the fleet host was not attempted.",
+  "runs": [
+   {
+    "compared": "base_commit vs base_commit + 0025 (first 0025 revision)",
+    "result": "4 objects each, 0 warnings"
+   },
+   {
+    "compared": "base_commit + 0025 (revised: inherited descriptor marked close-on-exec) vs + 0026 (0026 has since changed in DOCS/man/vo.rst only)",
+    "result": "4 objects each, 0 warnings; a second claim on the same host, released and cleaned the same way"
+   },
+   {
+    "compared": "tools/dv_hdmi/dv_hdmi_reset.c against libdrm 2.4.134 (Ubuntu 26.10 libdrm-dev), gcc 15.3.0, -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror",
+    "result": "built; no arguments exits 64, descriptor 0 (not KMS) exits 1; a third claim on the same host, released and cleaned the same way"
+   }
+  ]
+ },
+ "protocol_check": "Opcodes and argument types used by dv-hdmi-lease and by the test compositor match wayland-protocols' staging/drm-lease/drm-lease-v1.xml as shipped in Ubuntu 26.10.",
+ "offline_tests": {
+  "commands": [
+   "python3 -m unittest tests.test_dv_hdmi_lease",
+   "python3 -m unittest tests.test_dv_hdmi_reset",
+   "python3 -m unittest tests.test_dv_hdmi_vsif",
+   "python3 -m unittest tests.test_dv_hdmi_sink",
+   "python3 -m unittest tests.test_mpv_system_dv_series"
+  ],
+  "result": "dv_hdmi_lease 32 pass, 1 skipped (the parent-death test runs only on Linux); dv_hdmi_reset 5 pass (against a fake libdrm); dv_hdmi_vsif 4 pass; dv_hdmi_sink 10 pass; mpv series 15 pass (macOS host, Python 3.15). The helper runs in its own process against a fake compositor speaking wp_drm_lease_device_v1 over a real Unix socket and a file standing in for org.gnome.Mutter.DisplayConfig that enforces serial, connector presence, one primary, for-lease monitors left out of the desktop, a layout at the origin whose monitors touch, and the reset of omitted per-monitor settings.",
+  "mutations": "Each was caught and then reverted: skipping the final restore (10 failures), dropping wire string padding (13), dropping monitor settings (2), not shifting the layout to the origin (2), restoring over a newer configuration (1), a per-monitor neighbour check instead of a connected layout (1), sizing the leased television by its current mode (1), skipping the reset (2), and dv-hdmi-reset committing connectors that carry no InfoFrame (2). The sink model without its missing-block check errors on the version 3-7 test (5)."
+ },
+ "not_done": "Nothing ran on the ROG, under Mutter, on NVIDIA or on a television. First attended checks (S3): Mutter's response to monitors-for-lease; EGL on GBM on a lessee descriptor with NVIDIA 615; whether nvidia-drm lets a lessee set HDR_OUTPUT_METADATA and NV_HDMI_VSIF_METADATA; whether the television accepts the public Dolby payload or needs captured bytes.",
+ "patch_sha256": {
+  "0025": "864a7fe3005ac9fac1a3e481b629771ee0245d13d889c280584d4ac895d363a8",
+  "0026": "0895596cd5429af7a6f84735fa2aef61ab543eb32e2617213d8d20746e7e8d41"
+ },
+ "review": {
+  "kind": "adversarial agent review of origin/main..aae0d03 (fresh context; checked Mutter main and libdisplay-info 0.3.0 sources)",
+  "findings_fixed": [
+   "omitted per-monitor colour mode, RGB range and underscanning were reset by Mutter on lease and restore: now saved and passed back",
+   "lease and restore layouts were not shifted to the origin or checked for adjacency, which Mutter rejects: now settled, or refused when monitors would not touch",
+   "docs claimed the lease outlives the helper; Mutter revokes it with the helper's connection: docs corrected, and the player now gets SIGTERM on helper death (Linux)",
+   "a Dolby block of version 3-7 crashed dv_sink (libdisplay-info returns no block): now refused",
+   "a finished event in the same read as lease_fd was dropped: now kept for wait()",
+   "restore could race the lease teardown on error and signal paths: the lease is ended before every restore",
+   "restore could override a configuration the user or compositor applied during the lease: kept unless the helper's own configuration is still in place",
+   "a second signal while stopping escaped run(); a signal between fork and recording the child could orphan it: later signals no longer interrupt, signals are blocked around the fork",
+   "mpv left the inherited lease descriptor inheritable: 0025 now marks it close-on-exec",
+   "sources.json said 0025 was not compiled: corrected"
+  ]
+ },
+ "review_2": {
+  "kind": "second adversarial agent review of the fixes and S1 (Mutter main, nvidia open kernel modules sources)",
+  "findings_fixed": [
+   "nvidia-drm keeps NV_HDMI_VSIF_METADATA across connector states, so a killed player or a revoked lease could leave the vendor InfoFrame under the desktop: dv-hdmi-reset on a second lease before every restore, documented",
+   "restore sized the leased television by its preferred mode (no current mode while leased) and could judge the saved layout disjoint: the saved layout is reapplied as is while every monitor is present, otherwise sizes come from the record",
+   "adjacency was checked per monitor; Mutter requires one connected group: breadth-first check in the helper and the fake",
+   "original signal handlers came back before end_lease and restore: now after the restore",
+   "the parent-death check compared getppid with 1; a subreaper adopts orphans: now compared with the helper's pid",
+   "ctypes was loaded in the forked child: now in the parent",
+   "a saved file of the first format (no settings) broke restore: tolerated, record version 2",
+   "a restore Mutter refuses forever kept failing: dropped after three tries",
+   "the InfoFrame options are ignored outside --gpu-context=drm: documented in vo.rst and DV_HDMI.md"
+  ]
+ }
+}

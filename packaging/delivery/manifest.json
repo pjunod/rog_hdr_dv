@@ -115,6 +115,21 @@
       }
     },
     {
+      "source": "dv-hdmi-tools",
+      "project": "rog_hdr_dv",
+      "class": "built",
+      "binaries": [
+        "dv-hdmi-tools"
+      ],
+      "architectures": [
+        "amd64"
+      ],
+      "shadows_ubuntu": false,
+      "version": null,
+      "series": "packaging/dv-hdmi-tools",
+      "note": "Dolby Vision over HDMI route tools. Side-loaded for the attended television check first; published only after it passes."
+    },
+    {
       "source": "rog-apt-config",
       "project": "rog_hdr_dv",
       "class": "built",
@@ -144,7 +159,7 @@
         "i386"
       ],
       "shadows_ubuntu": true,
-      "version": "7:8.1.2-2ubuntu2+rogdv4.2",
+      "version": "7:8.1.2-2ubuntu2+rogdv4.5",
       "binary_versions": {
         "libavfilter11": "7:8.1.2-2ubuntu2+rogdv4.2+depfix1"
       },
@@ -238,7 +253,7 @@
         "amd64"
       ],
       "shadows_ubuntu": true,
-      "version": "1.28.7-1+rogdv4.ubuntu0.2",
+      "version": "1.28.7-1+rogdv4.ubuntu0.3",
       "reconcile_with": "patches/ubuntu-gst-plugins-base-rpu",
       "forgejo": {
         "component": "ubuntu-gst-plugins-base-rpu",
@@ -263,7 +278,7 @@
         "amd64"
       ],
       "shadows_ubuntu": true,
-      "version": "1.28.7-1ubuntu0.1+rogdv5",
+      "version": "1.28.7-1ubuntu0.2+rogdv5",
       "reconcile_with": "patches/ubuntu-gst-plugins-good-dovi",
       "forgejo": {
         "component": "ubuntu-gst-plugins-good-dovi",
@@ -439,6 +454,36 @@
       }
     },
     {
+      "source": "gnome-shell",
+      "project": "rog_hdr_dv",
+      "class": "imported",
+      "binaries": [
+        "gnome-shell",
+        "gnome-shell-common"
+      ],
+      "architectures": [
+        "amd64",
+        "all"
+      ],
+      "binary_architectures": {
+        "gnome-shell": [
+          "amd64"
+        ],
+        "gnome-shell-common": [
+          "all"
+        ]
+      },
+      "shadows_ubuntu": true,
+      "version": "51.0-2ubuntu3+nativehdr1",
+      "reconcile_with": "patches/ubuntu-gnome-shell-unredirect",
+      "note": "lab5 has both packages installed. Built outside CI and not published to any repository. Drop when Ubuntu ships GNOME Shell 51.1 or both upstream commits.",
+      "forgejo": {
+        "policy_only": true,
+        "component": "ubuntu-gnome-shell-unredirect",
+        "derivative": "+nativehdr"
+      }
+    },
+    {
       "source": "rust-dolby-vision",
       "project": "rog_hdr_dv",
       "class": "imported",
@@ -465,7 +510,7 @@
         "amd64"
       ],
       "shadows_ubuntu": true,
-      "version": "0.42.0-0ubuntu0+rogdv5.8",
+      "version": "0.42.0-0ubuntu0+rogdv5.13",
       "reconcile_with": "patches/mpv-fel-system-dv",
       "note": "All three binaries are in the interim registry. Only mpv is installed on the ROG.",
       "forgejo": {
@@ -720,7 +765,7 @@
       "multiarch_same": [
         "libnm0"
       ],
-      "note": "The ROG has patched network-manager, network-manager-tui and libnm0 on both architectures. Ubuntu has a newer security base awaiting a source rebase.",
+      "note": "The ROG has the patched daemon, TUI and both libnm0 architectures. The 1.58.1-1ubuntu3.1 security rebase is staged for package qualification.",
       "coherent_release": true
     }
   ],

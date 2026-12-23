@@ -407,8 +407,8 @@
     },
     {
       "component": "linux",
-      "base_commit": "0edb54d9220da4f863845a1d1cfdfcf652db51e1",
-      "candidate_commit": "bcb66b157687e8f6d60e6e08b66adf2412eda762",
+      "base_commit": "a53f950dcd007b6c685c09ce1a08f9f4fa50066b",
+      "candidate_commit": "02384612116af6e17c2142c3a830f6da4e1afb99",
       "candidate_identity_scope": "full local Git import of the authenticated Ubuntu source-package payload, then five display patches; import commit IDs are not official Ubuntu Git revisions",
       "patch_count": 5,
       "patch_order": [
@@ -420,6 +420,47 @@
       ],
       "upstream": "https://git.launchpad.net/~ubuntu-kernel/ubuntu/+source/linux/+git/stonking",
       "source_origin": {
+        "kind": "ubuntu-linux-source-deb",
+        "package": "linux-source-7.3.0",
+        "version": "7.3.0-15.15",
+        "source_package": "linux",
+        "underlying_release": "7.3.5",
+        "artifacts": [
+          {
+            "file": "linux-source-7.3.0_7.3.0-15.15_all.deb",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/l/linux/linux-source-7.3.0_7.3.0-15.15_all.deb",
+            "bytes": 199169582,
+            "sha256": "d684cce14481d05dfe8ed90dd14dd040da079eeb32bc64c1a26f7a7c76b5d07c",
+            "apt_metadata_sha512": "a7beec320f1b7daa207692fb9218064459eaa350aaf93a0a6b28d7aa41c874aece0c9b3023cad2ead63376acf817435743a4aaedbbf397c496deaa951e6eafa8"
+          }
+        ],
+        "source_tar": "usr/src/linux-source-7.3.0/linux-source-7.3.0.tar.bz2",
+        "source_tar_sha256": "4d91e7642401bf610ed559d0abafe0dcb0e8690452bdef435c28d8b28e196e8a",
+        "strip_components": 1,
+        "authentication": "Downloaded using the configured Ubuntu signed APT index and verified against its SHA-512. SHA-256 binds the outer package and inner archive.",
+        "import": "Extract the pinned .deb and inner tar into empty directories, then force-add the complete source tree to Git and replay the ordered series. Local commit IDs differ with committer metadata. The exact base and candidate trees must match."
+      },
+      "previous_base_commit": "0edb54d9220da4f863845a1d1cfdfcf652db51e1",
+      "previous_base_tag": "Ubuntu-7.3.0-8.8",
+      "previous_candidate_commit": "bcb66b157687e8f6d60e6e08b66adf2412eda762",
+      "previous_candidate_identity_scope": "local source-subset preparation repository",
+      "base_tree": "0b9c06711cffad2d0cd19f97d9bfcd2ba9b6cdfd",
+      "candidate_tree": "9de28037d40c7882f2fc57a9766f01e7259a7065",
+      "included_upstream_fixes": [
+        {
+          "cve": "CVE-2026-98432",
+          "commit": "e3f33b0a1d89d738e2b913dab519226eaf76e15b",
+          "url": "https://github.com/torvalds/linux/commit/e3f33b0a1d89d738e2b913dab519226eaf76e15b",
+          "verification": "Both inet_sock_destruct() and tcp_v4_reqsk_destructor() use kfree_rcu() in the authenticated Ubuntu 7.3.0-10.10 base. The display series changes neither IPv4 file. This is source verification, not a running-kernel claim."
+        }
+      ],
+      "base_package": "linux-source-7.3.0",
+      "base_version": "7.3.0-15.15",
+      "candidate_status": "All five HDR and VRR patches replay cleanly on authenticated Ubuntu 7.3.0-15.15 (Linux 7.3.5). Replay changes only the DRM display code and its parser tests.",
+      "previous_base_tree": "656fd3abd8a685548a736e87278390f63ff8c7e3",
+      "previous_candidate_tree": "b76fb4d9e81f5b44a840810ffbb341929b765c8d",
+      "previous_base_version": "7.3.0-10.10",
+      "previous_source_origin": {
         "kind": "ubuntu-linux-source-deb",
         "package": "linux-source-7.3.0",
         "version": "7.3.0-10.10",
@@ -441,13 +482,8 @@
         "import": "Extract the pinned .deb and inner tar into fresh owned directories; git add -f -- . captures the complete archive payload. Require base_tree before applying the ordered series. Local import commit IDs differ with committer metadata; exact trees must match.",
         "qualification": "Makefile is released Linux 7.3, not an rc. Ubuntu perf level-4, AppArmor user-namespace restrictions and automatic Secure Boot lockdown are retained. Both IPv4 CVE fixes exist in the unmodified base. Five reviewed display patches apply without conflicts; full source application is separate from build and boot qualification."
       },
-      "previous_base_commit": "d03cf7a92919b0e6ab4e4a756dec41542eb2040f",
-      "previous_base_tag": "Ubuntu-7.3.0-8.8",
-      "previous_candidate_commit": "cd001a94d0689c828653aa2544d19283addb3caa",
-      "previous_candidate_identity_scope": "local source-subset preparation repository",
-      "base_tree": "656fd3abd8a685548a736e87278390f63ff8c7e3",
-      "candidate_tree": "b76fb4d9e81f5b44a840810ffbb341929b765c8d",
-      "rebase": {
+      "candidate_package_version": "7.3.0-15.15+nativehdr4",
+      "previous_rebase": {
         "date": "2026-10-29",
         "previous_displayid_series_count": 4,
         "vrr_patch_import": {
@@ -473,17 +509,11 @@
           "disposition": "Preserved privately; superseded before deployment because the Ubuntu base retains existing downstream security behavior. Its earlier compiler/KUnit results do not qualify the selected Ubuntu source."
         }
       },
-      "included_upstream_fixes": [
-        {
-          "cve": "CVE-2026-98432",
-          "commit": "e3f33b0a1d89d738e2b913dab519226eaf76e15b",
-          "url": "https://github.com/torvalds/linux/commit/e3f33b0a1d89d738e2b913dab519226eaf76e15b",
-          "verification": "Both inet_sock_destruct() and tcp_v4_reqsk_destructor() use kfree_rcu() in the authenticated Ubuntu 7.3.0-10.10 base. The display series changes neither IPv4 file. This is source verification, not a running-kernel claim."
-        }
-      ],
-      "base_package": "linux-source-7.3.0",
-      "base_version": "7.3.0-10.10",
-      "candidate_status": "Ubuntu 7.3.0-10.10 plus five reviewed display patches. Fresh full-source replay, affected W=1 compilation (zero warnings), four parser KUnit tests, complete packages, packaged binary-CVE verification and five NVIDIA615.71.09 modules built against delivered headers all PASS. Urgent target config retains Intel/proprietary-NVIDIA and omits unused AMD/Radeon/Nouveau. Signing, installation and boot remain pending."
+      "rebase": {
+        "date": "2026-12-17",
+        "conflicts": [],
+        "selected_base_reason": "Match the installed Ubuntu generic ABI 15 source and preserve the five-patch custom display series."
+      }
     },
     {
       "component": "wine",
@@ -684,11 +714,11 @@
     },
     {
       "component": "ubuntu-gst-plugins-base-rpu",
-      "base_commit": "11a8782e2732b5a08dd4cfc18c678b4512e27ee4",
-      "base_tree": "0a4ffe526e3ed0e5b110ea90c04cb6040a494872",
-      "candidate_commit": "f5ba2fc4ceafab3ec7be4c5d9fc27e20f3efa649",
-      "candidate_tree": "2c9509099844166b4098296ff1d6578438a532b3",
-      "patch_count": 8,
+      "base_commit": "d5c5ae09bba2b92f38ee1fab430412d315b61289",
+      "base_tree": "962822f87fcc7ebd089b093f255ea021d0469423",
+      "candidate_commit": "dbff99518327f26762f9bbba24ab0e800574f494",
+      "candidate_tree": "086b66deecdcacb2eaca5621039396eef3aa2a5b",
+      "patch_count": 7,
       "patch_order": [
         "0001-video-carry-owned-Dolby-RPU-with-matched-codec-frames.patch",
         "0002-parse-HEVC-Dolby-decoder-configuration-in-pbutils.patch",
@@ -696,25 +726,24 @@
         "0004-preserve-through-GL-color-balance-and-package-the-quilt-series.patch",
         "0005-playsink-keep-caps-features-when-filtering-by-the-converters.patch",
         "0006-debian-version-the-feature-preserving-playsink-converter-bin.patch",
-        "0007-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch",
-        "0008-debian-preserve-private-ABI-version-ordering-on-Ubuntu-security.patch"
+        "0007-debian-target-Ubuntu-1.28.7-1ubuntu0.3.patch"
       ],
       "source_origin": {
         "kind": "ubuntu-source-package",
         "package": "gst-plugins-base1.0",
-        "version": "1.28.7-1ubuntu0.2",
-        "authentication": "Acquired by apt-get source against authenticated Ubuntu signed APT source indexes on 2026-11-20; archive hashes below bind the acquired bytes. The dsc OpenPGP signature was not independently checked.",
-        "import_recipe": "dpkg-source extraction with distribution patches; git add -f of every extracted file except .pc; neutral identity and fixed 2026-11-20T14:00:00+0000 author/committer date.",
+        "version": "1.28.7-1ubuntu0.3",
+        "authentication": "Acquired using Ubuntu's signed APT source indexes on 2026-12-17. The dsc OpenPGP signature was not independently verified.",
+        "import_recipe": "Run dpkg-source extraction with the distribution patches applied. Force-add all extracted paths except .pc to Git, then apply the ordered series. Local commit identities can vary, but the base and candidate trees must match.",
         "artifacts": [
           {
-            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.2.debian.tar.xz",
-            "sha256": "f6d5870d7a968a4e450babf7add03253e0364345982382a31451462e98f4adbd",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.2.debian.tar.xz"
+            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.3.debian.tar.xz",
+            "sha256": "ffe2930dcff09bd69d9afd97cb39e03cb7c1ec7f35ea2503c430f49c0fef914b",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.3.debian.tar.xz"
           },
           {
-            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.2.dsc",
-            "sha256": "73815b574f69e76a91acaae3f9ce92a2ac959b42fb2a6221d43096c173257f36",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.2.dsc"
+            "file": "gst-plugins-base1.0_1.28.7-1ubuntu0.3.dsc",
+            "sha256": "06f94179eaacee6b97a27768b8fe8bcd3ac4a80848d8bc60cb7612f9cb8926b0",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-base1.0/gst-plugins-base1.0_1.28.7-1ubuntu0.3.dsc"
           },
           {
             "file": "gst-plugins-base1.0_1.28.7.orig.tar.xz",
@@ -728,10 +757,10 @@
           }
         ]
       },
-      "candidate_status": "Metadata-only ordering correction to 1.28.7-1+rogdv4.ubuntu0.2 on authenticated Ubuntu source 1.28.7-1ubuntu0.2. Source-declared minima unchanged; four generated symbols restored. All 49 packaged ELFs retain every non-NOTE allocated section from the tested unpublished cohort; 300 runtime/non-ELF paths are identical. Normal no-clean base and exact-dependency consumer packages completed; consumer payload and non-control metadata are byte-identical. Strict eight-patch replay and fresh normal source-package replay match all 1442 candidate paths/modes. Original 17-case/24-assertion receipts remain retained; no extra native test, installation or publication is claimed.",
-      "previous_candidate_commit": "cba36fc4a933e550806b7be684be4b6a2ba78d79",
-      "previous_candidate_tree": "cec3a85a7a133be9ba69ff9eac587e817ec7d67e",
-      "candidate_package_version": "1.28.7-1+rogdv4.ubuntu0.2",
+      "candidate_status": "All existing custom code is retained on the newer Ubuntu source. Ubuntu's new fixes are unchanged. A fresh extraction of the rebuilt source package matches the replayed Git tree, including modes.",
+      "previous_candidate_commit": "f5ba2fc4ceafab3ec7be4c5d9fc27e20f3efa649",
+      "previous_candidate_tree": "2c9509099844166b4098296ff1d6578438a532b3",
+      "candidate_package_version": "1.28.7-1+rogdv4.ubuntu0.3",
       "previous_source_origin": {
         "kind": "ubuntu-source-package",
         "package": "gst-plugins-base1.0",
@@ -761,8 +790,17 @@
           }
         ]
       },
-      "previous_candidate_package_version": "1.28.7-1ubuntu0.2+rogdv4",
+      "previous_candidate_package_version": "1.28.7-1+rogdv4.ubuntu0.2",
       "candidate_source_package": {
+        "kind": "unsigned-private-source-package",
+        "file": "gst-plugins-base1.0_1.28.7-1+rogdv4.ubuntu0.3.dsc",
+        "sha256": "fa22cfbd44cf8ca4c6a24241d7a34ba784b61ad5d441946101a9d37ea968358b",
+        "debian_archive": {
+          "file": "gst-plugins-base1.0_1.28.7-1+rogdv4.ubuntu0.3.debian.tar.xz",
+          "sha256": "9fb9732b09620c64dc5ec217dc74eae7c8e8a61320c15ff02964a0b19cbc14d0"
+        }
+      },
+      "previous_candidate_source_package": {
         "kind": "unsigned-private-source-package",
         "file": "gst-plugins-base1.0_1.28.7-1+rogdv4.ubuntu0.2.dsc",
         "sha256": "8f2d7a3118764b6a34263106c98590e024b16b605cf8968362b124de2f71bfd9",
@@ -921,13 +959,15 @@
       "upstream": "https://github.com/haasn/libplacebo.git",
       "base_commit": "275f7dea27924cdd34ab2e6c20e448b6bc4fab65",
       "base_tree": "9e95f4eff8376fa4bc5c9b932953946ee27dc443",
-      "candidate_commit": "7ae861cbdafb5cbdccc0e1cb478292b3a5097e84",
-      "candidate_tree": "73b23f3fb7db47e55c659519291a6fa8d8da791b",
-      "patch_count": 3,
+      "candidate_commit": "949828680a67d0c0c8b5deefc052fd5661647a96",
+      "candidate_tree": "a1bf5cf754c38a8011ee90d683d14f5490e5255b",
+      "patch_count": 5,
       "patch_order": [
         "0001-map-the-native-reconstructed-dolby-master.patch",
         "0002-propagate-flipped-planes-and-contributing-frame-errors.patch",
-        "0003-report-an-identity-enhancement-layer-as-reconstructed.patch"
+        "0003-report-an-identity-enhancement-layer-as-reconstructed.patch",
+        "0004-compose-admitted-native-fel-masters-with-ccm001.patch",
+        "0005-expose-dolby-vision-enhancement-composition-reports.patch"
       ],
       "candidate_package_version": "1.0.0+private20261108-3",
       "installed_package_version": "1.0.0+private20261108-4",
@@ -936,16 +976,16 @@
       "rollback_package_version": "1.0.0+private20261108-3",
       "rollback_candidate_tree": "73b23f3fb7db47e55c659519291a6fa8d8da791b",
       "rollback_patch_count": 3,
-      "candidate_status": "candidate_package_version -3 is the patched-source build. libplacebo-rog387 -4 is installed: a content-identical metadata repack of -3 that restores the shlibs file -3 shipped empty (evidence/mel-identity-el-20261125.json, shlibs_correction); its immediate rollback is -3, and the pre-MEL -2 set stays staged. -3 was installed on the ROG with six exact-pin +depfix1 repacks; the owner-attended check passed (evidence/mel-identity-el-20261125.json): patch 0003 reports the master as reconstructed when the frame's raw RPU enables a residual that is exactly zero (linear dead-zone NLQ with zero slope and threshold, as in Profile 7 MEL), decided with libdovi from the bytes the provider reads, so the provider maps MEL titles in mpv instead of declining every frame; a build without libdovi warns once and keeps the previous behaviour. The GTK Dolby plugin gates Profile 7 on active NLQ itself, so MEL there needs a separate plugin change. FEL, base-only and HDR10 renders were pixel-identical to the stock rebuild. The pre-MEL -2 library's source equals the two-patch tree 55196f55."
+      "candidate_status": "candidate_package_version -3 is the patched-source build. libplacebo-rog387 -4 is installed: a content-identical metadata repack of -3 that restores the shlibs file -3 shipped empty (evidence/mel-identity-el-20261125.json, shlibs_correction); its immediate rollback is -3, and the pre-MEL -2 set stays staged. -3 was installed on the ROG with six exact-pin +depfix1 repacks; the owner-attended check passed (evidence/mel-identity-el-20261125.json): patch 0003 reports the master as reconstructed when the frame's raw RPU enables a residual that is exactly zero (linear dead-zone NLQ with zero slope and threshold, as in Profile 7 MEL), decided with libdovi from the bytes the provider reads, so the provider maps MEL titles in mpv instead of declining every frame; a build without libdovi warns once and keeps the previous behaviour. The GTK Dolby plugin gates Profile 7 on active NLQ itself, so MEL there needs a separate plugin change. FEL, base-only and HDR10 renders were pixel-identical to the stock rebuild. The pre-MEL -2 library's source equals the two-patch tree 55196f55. Private candidate adds the retained CCM 001 patch and renderer composition reporting. Earlier package identities describe historical source and runtime receipts."
     },
     {
       "component": "mpv-fel-system-dv",
       "upstream": "https://github.com/mpv-player/mpv.git",
       "base_commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
       "base_tree": "6ac447c92aaaab6bb72b1cf91f1e401a14c9e1df",
-      "candidate_commit": "0beefd172cfecc422bdfab89b35f17fbda5f3699",
-      "candidate_tree": "e3db6f3598754b3edb92cc11ad89d4df539a3ae2",
-      "patch_count": 16,
+      "candidate_commit": "f216a80fe2f72b28c2a30d3015da565fe391c00b",
+      "candidate_tree": "c83fd245ce0ec44c16359cc6b63d2205d5b29b9d",
+      "patch_count": 28,
       "patch_order": [
         "0001-match-enhancement-pictures-and-validate-Wayland-signals.patch",
         "0002-target-the-physical-display-and-retain-cached-PQ-signals.patch",
@@ -962,17 +1002,28 @@
         "0013-fall-back-to-pcm-when-an-encoded-stream-cannot-link.patch",
         "0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch",
         "0015-ad_spdif-drain-the-final-TrueHD-MAT-burst-before-EOF.patch",
-        "0016-keep-pcm-when-passthrough-is-unavailable.patch"
+        "0016-keep-pcm-when-passthrough-is-unavailable.patch",
+        "0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch",
+        "0018-finish-active-Dolby-carrier-periods-on-seek.patch",
+        "0019-keep-Dolby-pulls-on-the-realtime-thread.patch",
+        "0020-align-Dolby-seeks-to-pull-boundaries.patch",
+        "0021-report-how-each-Dolby-layer-reaches-the-renderer.patch",
+        "0022-give-each-TrueHD-MAT-burst-the-time-of-its-first-access-unit.patch",
+        "0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch",
+        "0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch",
+        "0025-accept-an-inherited-DRM-lease.patch",
+        "0026-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch",
+        "0027-wait-for-a-late-enhancement-frame.patch",
+        "0028-pair-enhancement-layers-by-picture.patch"
       ],
-      "installed_package_version": "0.42.0-0ubuntu0+rogdv5.8",
-      "installed_candidate_commit": "1c71fe3a68bbf7c402ace2661d2ba249b75527ff",
-      "installed_candidate_tree": "0c2bda4f2838fa88416475fe29a8d407b4fd9f52",
-      "installed_patch_count": 12,
-      "rollback_package_version": "0.42.0-0ubuntu0+rogdv5.7+depfix2",
-      "rollback_candidate_commit": "5395ceab0f09afbb0bdf1bf868a8a8fee4d5a696",
-      "rollback_candidate_tree": "7bc255d3f4372495765e706c16d8d6e96be16647",
-      "rollback_patch_count": 11,
-      "candidate_status": "Patch 0016 preserves the active PCM decoder after native fallback while the new passthrough preference cannot carry the selected track. The private matbench2 predecessor passed the DTS-HD MA continuity bench with a PCM-only route. Release publication and HDMI qualification remain deferred. Patch 0015 drains the TrueHD muxer before decoder EOF. The paired FFmpeg source patch 0017 finalizes the pending MAT burst. Together the private Cinema prototype recovered the complete Atmos and synthetic TrueHD payloads. Private Debian packages later passed the same checks. Release versions and publication remain pending. See evidence/media-cinema-truehd-eof-20261128.json. Previous source and binary status: rogdv5.9 source candidate: patches 0013 and 0014 carry PipeWire PCM fallback at startup and after the encoded output link is removed. Private upstream mpv 0.42 bench tests passed, including one AC-3 switch to a PCM-only default in the same process. The project binary package built against the retained 5.8 inputs and passed private digital transport tests (evidence/mpv-pipewire-debian-binary-20261128.json). Real-title Cinema and physical receiver acceptance remain open. Installed predecessor: rogdv5.8, installed on the ROG on November 27 through the project APT channel (forge Debian registry), rollback rogdv5.7+depfix2 (evidence/mpv-el-nlq-level-20261127.json): patch 0012 adds enhancement-layer-nlq-active to native-dovi-target-state, a level with the frame, clearing and notification rules of enhancement-layer-composed, true while the covering frame was composed and libplacebo's own mapping of its RPU marked NLQ active (a full enhancement layer); false for a composed identity-NLQ (minimal) frame. The installed source pin is this repository's replay of patches 0001-0012 onto base_commit; its 0001-0011 tree equals the installed rogdv5.7 tree. Build, install and measurement state: docs/SYSTEM_DOLBY_VISION.md. Previous candidate: rogdv5.7 built from the rogdv5.5 source package plus patches 0010 and 0011 and installed on the ROG on November 25 with the release tooling; rollback is rogdv5.6 (evidence/mpv-rogdv57-install-20261125.json). It compiled warning-free in a native x86_64 container (evidence/mpv-el-composition-level-compile-20261125.json). Patch 0011 adds enhancement-layer-composed to native-dovi-target-state, a level that follows the frame covering the presented instant (the latest at or before it): true when the presenting renderer last read that frame and privately mapped it on the physical path with its enhancement layer composed; false after a failed or blank render, a queue error, a frame-queue reset or a generation change; each change notifies. It replaces the edge-triggered success record as the source of plurx Player's EL pill, which the record could not clear on an enhancement-layer-only loss. The attended check of the EL pill on a Profile 7 FEL title is pending. Previous candidate: rogdv5.6 built from the rogdv5.5 source package plus patch 0010 and installed on the ROG on November 25 with the release tooling; rollback is rogdv5.5 (evidence/mpv-rogdv56-install-20261125.json). Patch 0010 logs the physical-target success record again after each frame-queue reset (seek, new file or queue refill), on the first successful private map. Before it, the record was logged once per render generation, so a plurx Player session re-created mid-title kept generation 1, never received a fresh record, which by the code path explains the lost local EL pill in the owner observation of 2026-11-25 (docs/DV_FALLBACK_REPRODUCTION.md). In the owner's attended re-check, a session re-created by a seek kept the EL pill. Previous candidate: The rogdv5.5 source adds patch 0009, an upstreamable fix: once the Wayland display is in a fatal error state (the compositor ended the connection over a protocol error, or it was lost), mpv's VO thread no longer spins at 100% CPU in wayland_dispatch_events(); it logs the error, asks the player to close and keeps sleeping on its wakeup pipe. A lab compositor protocol error left the rogdv5.4-equivalent tree at 102% CPU with SIGTERM ignored, and the patched tree exited. The rogdv5.5 binary build (mpv_0.42.0-0ubuntu0+rogdv5.5_amd64.deb, sha256 7ee56c748c15) was assembled from the rogdv5.2 source package plus two quilt patches (repo 0008 and 0009) and the changelog overlays; its patched source tree equals this entry's rollback_candidate_tree (the nine-patch series), its Depends match rogdv5.4 exactly and only the binary and changelog differ. It was installed on the ROG on November 12 with the release tooling (rollback: rogdv5.4). The rogdv5.4 binary build adds patch 0008 to the rogdv5.2 source package as a quilt patch (rogdv5.3 carried a narrower first version). An idle window followed by loadfile, as plurx-player opens titles, now plays on the NVIDIA Vulkan WSI instead of failing with a duplicate colour-surface protocol error. For rogdv5.2, the normal binary build and fresh normal source-package replay matched all 902 public Git-archive files and executable modes. Six focused private-compositor IPC checks pass, including paused active/inactive generation changes, read-only setter and video-output teardown notification. System-launcher package transaction and deployment remain separate.",
+      "installed_package_version": "0.42.0-0ubuntu0+rogdv5.13",
+      "installed_candidate_commit": "a51fde48066420abf6396f4140e141afe9ae5a2c",
+      "installed_candidate_tree": "00b009de2a4e29b294326ea7dbb5f140e3c7a872",
+      "installed_patch_count": 28,
+      "rollback_package_version": "0.42.0-0ubuntu0+rogdv5.11",
+      "rollback_candidate_tree": "0f062bdb2dd496f234caa47752ae2a9fe3e51df9",
+      "rollback_patch_count": 21,
+      "candidate_status": "Patch 0028 pairs the two layers by a picture identity carried from the demuxer through the decoders instead of by timestamp; it is installed in +rogdv5.13. Patch 0027 makes the enhancement-layer pairing filter wait for a late frame, gives the seek target and playback direction to both layers' decoders, and reports frames shown without their enhancement layer; it is installed in +rogdv5.13, in its form before the correction of patch 0021. Patch 0024 fills Dolby carrier gaps with IEC 61937 pause data-bursts (data-type 3, Pd 32 bits, every 4 IEC 60958 frames) instead of zeros. A seek, an underrun or a lock miss is covered in whole idle periods precomputed from the stream format. After an underrun the carrier keeps the link and pulls again only once ao_start() restarts playback; an idle period already started is finished first, so audio can resume up to one carrier period later (32 ms for E-AC-3, 20 ms for TrueHD), a delay ao_get_delay() reports. End of stream and pause keep their earlier behaviour. The series 0001-0024 replays onto base_commit to candidate_tree (0001-0023 still gives 581f026988dc3fff8d6df669fa549bebbaec9a8e). Built warning-free on Linux in an Ubuntu 26.04 container on the pinned base plus the audio patches, with and without 0024, and played into a virtual PipeWire IEC 958 receiver: every patched E-AC-3 seek and 2.75 s stall passed and every patched TrueHD stall and seek gap was pause-filled, while unpatched gaps stayed empty (evidence/mpv-pause-burst-linux-20261219.json). Packaged, unpublished, as 0.42.0-0ubuntu0+rogdv5.12 (evidence/mpv-rogdv512-build-20261221.json). On 2026-12-21, audio-only test builds played to a Hisense television, judged by a microphone: no tone dropout of 100 ms or more, tone back after a stall within 0.06 s of the same series without 0024, and no click or loud steady noise detected, within the limits in evidence/mpv-pause-burst-hisense-20261221.json. Not checked at an AV receiver. Patches 0022 and 0023 correct TrueHD passthrough timing. spdifenc returns a MAT frame while writing the unit that starts the next one, and ad_spdif labelled the frame with that unit's time, so every TrueHD burst was about one frame late and mpv started TrueHD passthrough a frame (20 ms) after its decoded start. 0022 labels each burst with its own first unit, timed on the TrueHD input_timing clock and re-anchored to any container timestamp more than 2 ms off it, so multi-unit Matroska blocks are covered and passthrough follows the same timestamp steps and jumps as decoding. 0023 carries 44.1 kHz-family TrueHD at 176.4 kHz instead of 192 kHz. Offline on the pinned base plus 0015, the passthrough start equals the decoded start for 48 and 44.1 kHz at every tested offset, for blocks of 1, 5, 7 and 30 units and across a +60 ms timestamp step, and a 50 s backward jump triggers the same reset as decoding (evidence/mpv-truehd-mat-pts-20261219.json). Packaged, unpublished, as 0.42.0-0ubuntu0+rogdv5.12 (evidence/mpv-rogdv512-build-20261221.json). Not installed or measured at a receiver. Patch 0017 waits up to three seconds for an encoded PipeWire link, where 0013 kept the 50 ms PCM deadline. Under load a late link had moved TrueHD passthrough to PulseAudio and, with Cinema Player 0.5.16's PipeWire pin, to PCM on PipeWire (E-2F9343736C attempt 6). The series replays, the patch compiles warning-free, and an unpublished 5.10+apt1+0017 package built with the 5.10 inputs changes code only in the PipeWire output's init deadline (evidence/mpv-encoded-link-deadline-20261218.json). The full series 0001-0021 built warning-free as 0.42.0-0ubuntu0+rogdv5.11 with the same inputs; its Depends and NEEDED equal the shipped 5.10+apt1. Side-loaded on the ROG, it kept TrueHD passthrough on PipeWire through a 1 h 41 min prepared-HLS run that started at load average 10 and reopened correctly after an encoded-link loss; it was then published to the project APT channel on 2026-12-19, replacing 5.10+apt1, which is the rollback (evidence/mpv-rogdv511-publish-20261219.json). Only mpv is installed on the ROG. That start linked within 50 ms, so the loaded-start A/B that would show the longer deadline is needed remains pending. Patch 0021 adds native-dovi-import-state: for the frame presented by the last successful render, how each Dolby layer reached the renderer (hwdec, upload, failed setup or none), its source, hardware and mapped formats and size, whether the interop actually acquired a hwdec layer, a process-wide generation, and monotonic render, fresh-composition and reused-composition counters, for Cinema §5.9 qualification. Revised after two adversarial reviews and compiled warning-free as a local, unpublished package on the 5.10+apt1 source with the 5.11 inputs (evidence/mpv-import-state-compile-20261218.json); installed in +rogdv5.11, whose ROG retest showed no warnings from it, but its import-state output has not been read on the ROG. A headless llvmpipe run of the same patch read both layers as upload with their formats and sizes, never decreased its render counter (redraws counted, sometimes coalesced), kept the generation across identical records, and notified five times in the run, never per frame (evidence/mpv-import-state-runtime-20261219.json); the hwdec path, its acquired flag and nonzero composition counters remain for the ROG. Patch 0016 preserves the active PCM decoder after native fallback while the new passthrough preference cannot carry the selected track. The private matbench2 predecessor passed the DTS-HD MA continuity bench with a PCM-only route. Release publication and HDMI qualification remain deferred. Patch 0015 drains the TrueHD muxer before decoder EOF. The paired FFmpeg source patch 0017 finalizes the pending MAT burst. Together the private Cinema prototype recovered the complete Atmos and synthetic TrueHD payloads. Private Debian packages later passed the same checks. Release versions and publication remain pending. See evidence/media-cinema-truehd-eof-20261128.json. Previous source and binary status: rogdv5.9 source candidate: patches 0013 and 0014 carry PipeWire PCM fallback at startup and after the encoded output link is removed. Private upstream mpv 0.42 bench tests passed, including one AC-3 switch to a PCM-only default in the same process. The project binary package built against the retained 5.8 inputs and passed private digital transport tests (evidence/mpv-pipewire-debian-binary-20261128.json). Real-title Cinema and physical receiver acceptance remain open. Installed predecessor: rogdv5.8, installed on the ROG on November 27 through the project APT channel (forge Debian registry), rollback rogdv5.7+depfix2 (evidence/mpv-el-nlq-level-20261127.json): patch 0012 adds enhancement-layer-nlq-active to native-dovi-target-state, a level with the frame, clearing and notification rules of enhancement-layer-composed, true while the covering frame was composed and libplacebo's own mapping of its RPU marked NLQ active (a full enhancement layer); false for a composed identity-NLQ (minimal) frame. The installed source pin is this repository's replay of patches 0001-0012 onto base_commit; its 0001-0011 tree equals the installed rogdv5.7 tree. Build, install and measurement state: docs/SYSTEM_DOLBY_VISION.md. Previous candidate: rogdv5.7 built from the rogdv5.5 source package plus patches 0010 and 0011 and installed on the ROG on November 25 with the release tooling; rollback is rogdv5.6 (evidence/mpv-rogdv57-install-20261125.json). It compiled warning-free in a native x86_64 container (evidence/mpv-el-composition-level-compile-20261125.json). Patch 0011 adds enhancement-layer-composed to native-dovi-target-state, a level that follows the frame covering the presented instant (the latest at or before it): true when the presenting renderer last read that frame and privately mapped it on the physical path with its enhancement layer composed; false after a failed or blank render, a queue error, a frame-queue reset or a generation change; each change notifies. It replaces the edge-triggered success record as the source of plurx Player's EL pill, which the record could not clear on an enhancement-layer-only loss. The attended check of the EL pill on a Profile 7 FEL title is pending. Previous candidate: rogdv5.6 built from the rogdv5.5 source package plus patch 0010 and installed on the ROG on November 25 with the release tooling; rollback is rogdv5.5 (evidence/mpv-rogdv56-install-20261125.json). Patch 0010 logs the physical-target success record again after each frame-queue reset (seek, new file or queue refill), on the first successful private map. Before it, the record was logged once per render generation, so a plurx Player session re-created mid-title kept generation 1, never received a fresh record, which by the code path explains the lost local EL pill in the owner observation of 2026-11-25 (docs/DV_FALLBACK_REPRODUCTION.md). In the owner's attended re-check, a session re-created by a seek kept the EL pill. Previous candidate: The rogdv5.5 source adds patch 0009, an upstreamable fix: once the Wayland display is in a fatal error state (the compositor ended the connection over a protocol error, or it was lost), mpv's VO thread no longer spins at 100% CPU in wayland_dispatch_events(); it logs the error, asks the player to close and keeps sleeping on its wakeup pipe. A lab compositor protocol error left the rogdv5.4-equivalent tree at 102% CPU with SIGTERM ignored, and the patched tree exited. The rogdv5.5 binary build (mpv_0.42.0-0ubuntu0+rogdv5.5_amd64.deb, sha256 7ee56c748c15) was assembled from the rogdv5.2 source package plus two quilt patches (repo 0008 and 0009) and the changelog overlays; its patched source tree equals this entry's rollback_candidate_tree (the nine-patch series), its Depends match rogdv5.4 exactly and only the binary and changelog differ. It was installed on the ROG on November 12 with the release tooling (rollback: rogdv5.4). The rogdv5.4 binary build adds patch 0008 to the rogdv5.2 source package as a quilt patch (rogdv5.3 carried a narrower first version). An idle window followed by loadfile, as plurx-player opens titles, now plays on the NVIDIA Vulkan WSI instead of failing with a duplicate colour-surface protocol error. For rogdv5.2, the normal binary build and fresh normal source-package replay matched all 902 public Git-archive files and executable modes. Six focused private-compositor IPC checks pass, including paused active/inactive generation changes, read-only setter and video-output teardown notification. System-launcher package transaction and deployment remain separate. Patches 0025 and 0026 are the display route and signalling for Dolby Vision over HDMI (docs/DV_HDMI.md, stages S2 and S1). 0025 adds --drm-lease-fd: the DRM backends (vo=drm and gpu/gpu-next with gpu-context=drm) use a close-on-exec copy of an inherited DRM lease descriptor, such as one a Wayland compositor grants through wp_drm_lease_device_v1, instead of opening a card. They mark the inherited descriptor close-on-exec as well, refuse a non-KMS descriptor, install no VT switcher, and neither set nor drop DRM master for a lease. 0026 adds --drm-vsif-metadata=<hex>, a vendor InfoFrame payload attached to the connector's NV_HDMI_VSIF_METADATA with HDR output and cleared for SDR and at exit, and --drm-hdr-metadata=no, which clears HDR_OUTPUT_METADATA. The changed DRM objects compile with 0 warnings in an Ubuntu 26.10 container against libplacebo 7.360, with only meson's floor lowered (evidence/dv-hdmi-lease-s2-20261220.json). Built against 7.387 and packaged, unpublished, as 0.42.0-0ubuntu0+rogdv5.12 (evidence/mpv-rogdv512-build-20261221.json). Not run against a lease or a television. Patches 0022 and 0023 correct TrueHD passthrough timing. spdifenc returns a MAT frame while writing the unit that starts the next one, and ad_spdif labelled the frame with that unit's time, so every TrueHD burst was about one frame late and mpv started TrueHD passthrough a frame (20 ms) after its decoded start. 0022 labels each burst with its own first unit, timed on the TrueHD input_timing clock and re-anchored to any container timestamp more than 2 ms off it, so multi-unit Matroska blocks are covered and passthrough follows the same timestamp steps and jumps as decoding. 0023 carries 44.1 kHz-family TrueHD at 176.4 kHz instead of 192 kHz. Offline on the pinned base plus 0015, the passthrough start equals the decoded start for 48 and 44.1 kHz at every tested offset, for blocks of 1, 5, 7 and 30 units and across a +60 ms timestamp step, and a 50 s backward jump triggers the same reset as decoding (evidence/mpv-truehd-mat-pts-20261219.json). Packaged, unpublished, as 0.42.0-0ubuntu0+rogdv5.12 (evidence/mpv-rogdv512-build-20261221.json). Not installed or measured at a receiver. Patch 0017 waits up to three seconds for an encoded PipeWire link, where 0013 kept the 50 ms PCM deadline. Under load a late link had moved TrueHD passthrough to PulseAudio and, with Cinema Player 0.5.16's PipeWire pin, to PCM on PipeWire (E-2F9343736C attempt 6). The series replays, the patch compiles warning-free, and an unpublished 5.10+apt1+0017 package built with the 5.10 inputs changes code only in the PipeWire output's init deadline (evidence/mpv-encoded-link-deadline-20261218.json). The full series 0001-0021 built warning-free as 0.42.0-0ubuntu0+rogdv5.11 with the same inputs; its Depends and NEEDED equal the shipped 5.10+apt1. Side-loaded on the ROG, it kept TrueHD passthrough on PipeWire through a 1 h 41 min prepared-HLS run that started at load average 10 and reopened correctly after an encoded-link loss; it was then published to the project APT channel on 2026-12-19, replacing 5.10+apt1, which is the rollback (evidence/mpv-rogdv511-publish-20261219.json). Only mpv is installed on the ROG. That start linked within 50 ms, so the loaded-start A/B that would show the longer deadline is needed remains pending. Patch 0021 adds native-dovi-import-state: for the frame presented by the last successful render, how each Dolby layer reached the renderer (hwdec, upload, failed setup or none), its source, hardware and mapped formats and size, whether the interop actually acquired a hwdec layer, a process-wide generation, and monotonic render, fresh-composition and reused-composition counters, for Cinema §5.9 qualification. Revised after two adversarial reviews and compiled warning-free as a local, unpublished package on the 5.10+apt1 source with the 5.11 inputs (evidence/mpv-import-state-compile-20261218.json); installed in +rogdv5.11, whose ROG retest showed no warnings from it, but its import-state output has not been read on the ROG. A headless llvmpipe run of the same patch read both layers as upload with their formats and sizes, never decreased its render counter (redraws counted, sometimes coalesced), kept the generation across identical records, and notified five times in the run, never per frame (evidence/mpv-import-state-runtime-20261219.json); the hwdec path, its acquired flag and nonzero composition counters remain for the ROG. Patch 0016 preserves the active PCM decoder after native fallback while the new passthrough preference cannot carry the selected track. The private matbench2 predecessor passed the DTS-HD MA continuity bench with a PCM-only route. Release publication and HDMI qualification remain deferred. Patch 0015 drains the TrueHD muxer before decoder EOF. The paired FFmpeg source patch 0017 finalizes the pending MAT burst. Together the private Cinema prototype recovered the complete Atmos and synthetic TrueHD payloads. Private Debian packages later passed the same checks. Release versions and publication remain pending. See evidence/media-cinema-truehd-eof-20261128.json. Previous source and binary status: rogdv5.9 source candidate: patches 0013 and 0014 carry PipeWire PCM fallback at startup and after the encoded output link is removed. Private upstream mpv 0.42 bench tests passed, including one AC-3 switch to a PCM-only default in the same process. The project binary package built against the retained 5.8 inputs and passed private digital transport tests (evidence/mpv-pipewire-debian-binary-20261128.json). Real-title Cinema and physical receiver acceptance remain open. Installed predecessor: rogdv5.8, installed on the ROG on November 27 through the project APT channel (forge Debian registry), rollback rogdv5.7+depfix2 (evidence/mpv-el-nlq-level-20261127.json): patch 0012 adds enhancement-layer-nlq-active to native-dovi-target-state, a level with the frame, clearing and notification rules of enhancement-layer-composed, true while the covering frame was composed and libplacebo's own mapping of its RPU marked NLQ active (a full enhancement layer); false for a composed identity-NLQ (minimal) frame. The installed source pin is this repository's replay of patches 0001-0012 onto base_commit; its 0001-0011 tree equals the installed rogdv5.7 tree. Build, install and measurement state: docs/SYSTEM_DOLBY_VISION.md. Previous candidate: rogdv5.7 built from the rogdv5.5 source package plus patches 0010 and 0011 and installed on the ROG on November 25 with the release tooling; rollback is rogdv5.6 (evidence/mpv-rogdv57-install-20261125.json). It compiled warning-free in a native x86_64 container (evidence/mpv-el-composition-level-compile-20261125.json). Patch 0011 adds enhancement-layer-composed to native-dovi-target-state, a level that follows the frame covering the presented instant (the latest at or before it): true when the presenting renderer last read that frame and privately mapped it on the physical path with its enhancement layer composed; false after a failed or blank render, a queue error, a frame-queue reset or a generation change; each change notifies. It replaces the edge-triggered success record as the source of plurx Player's EL pill, which the record could not clear on an enhancement-layer-only loss. The attended check of the EL pill on a Profile 7 FEL title is pending. Previous candidate: rogdv5.6 built from the rogdv5.5 source package plus patch 0010 and installed on the ROG on November 25 with the release tooling; rollback is rogdv5.5 (evidence/mpv-rogdv56-install-20261125.json). Patch 0010 logs the physical-target success record again after each frame-queue reset (seek, new file or queue refill), on the first successful private map. Before it, the record was logged once per render generation, so a plurx Player session re-created mid-title kept generation 1, never received a fresh record, which by the code path explains the lost local EL pill in the owner observation of 2026-11-25 (docs/DV_FALLBACK_REPRODUCTION.md). In the owner's attended re-check, a session re-created by a seek kept the EL pill. Previous candidate: The rogdv5.5 source adds patch 0009, an upstreamable fix: once the Wayland display is in a fatal error state (the compositor ended the connection over a protocol error, or it was lost), mpv's VO thread no longer spins at 100% CPU in wayland_dispatch_events(); it logs the error, asks the player to close and keeps sleeping on its wakeup pipe. A lab compositor protocol error left the rogdv5.4-equivalent tree at 102% CPU with SIGTERM ignored, and the patched tree exited. The rogdv5.5 binary build (mpv_0.42.0-0ubuntu0+rogdv5.5_amd64.deb, sha256 7ee56c748c15) was assembled from the rogdv5.2 source package plus two quilt patches (repo 0008 and 0009) and the changelog overlays; its patched source tree equals this entry's rollback_candidate_tree (the nine-patch series), its Depends match rogdv5.4 exactly and only the binary and changelog differ. It was installed on the ROG on November 12 with the release tooling (rollback: rogdv5.4). The rogdv5.4 binary build adds patch 0008 to the rogdv5.2 source package as a quilt patch (rogdv5.3 carried a narrower first version). An idle window followed by loadfile, as plurx-player opens titles, now plays on the NVIDIA Vulkan WSI instead of failing with a duplicate colour-surface protocol error. For rogdv5.2, the normal binary build and fresh normal source-package replay matched all 902 public Git-archive files and executable modes. Six focused private-compositor IPC checks pass, including paused active/inactive generation changes, read-only setter and video-output teardown notification. System-launcher package transaction and deployment remain separate. The series revises 0021 to use the renderer report and expose VA-API modifiers. +rogdv5.11, the unpublished +rogdv5.12 (evidence/mpv-rogdv512-build-20261221.json) and the installed +rogdv5.13 carry the earlier 0021; no package contains this revision. A headless Intel VA-API run attested every render and read both layers' modifiers (evidence/mpv-composition-report-vaapi-20261221.json), and a headless NVDEC run on the RTX 4080 attested every render (evidence/mpv-composition-report-nvdec-20261222.json). The first runs in those receipts used builds of patches 0001-0026. The review before merging then corrected three reporting defects in this patch and libplacebo patch 0005, and the later runs in the receipts use the corrected series 0001-0027, and the last Intel run adds 0028. Adding 0027 on top needed only refreshed context lines in player/command.c.",
       "built_package_version": "0.42.0-0ubuntu0+rogdv5.9",
       "built_candidate_commit": "6eeaf8c2e3f224b92736219d799c3839951ec084",
       "built_candidate_tree": "8be74f9a3984ae73652afb61e57d415a662ddde9",
@@ -980,11 +1031,58 @@
     },
     {
       "component": "ubuntu-gst-plugins-good-dovi",
-      "base_commit": "3b885453eb48ba92afb374e6445ce2853dfe32af",
-      "base_tree": "c82eb36cbfd3367a4c350956c86322c1be29bd98",
-      "candidate_commit": "0e8344b3f7a5cb4bddb4e818f80d6ed03a9fd71a",
-      "candidate_tree": "aafd8cf3479522a9bddf2a124cdddcdf6d8ed121",
+      "base_commit": "f9e1d0abbbfe5e7233f5863464acdb2a83fc025b",
+      "base_tree": "48577be291798d5d6d82cb345c3cb4229d4a7e64",
+      "candidate_commit": "96b08ea64e6cf8908f90ae70308583619afc2755",
+      "candidate_tree": "3a38d512c0f378ee21a98d2c3718dd2c4b2f3bdc",
       "source_origin": {
+        "kind": "ubuntu-source-package",
+        "package": "gst-plugins-good1.0",
+        "version": "1.28.7-1ubuntu0.2",
+        "authentication": "Acquired using Ubuntu's signed APT source indexes on 2026-12-17. The dsc OpenPGP signature was not independently verified.",
+        "import_recipe": "Run dpkg-source extraction with the distribution patches applied. Force-add all extracted paths except .pc to Git, then apply the ordered series. Local commit identities can vary, but the base and candidate trees must match.",
+        "artifacts": [
+          {
+            "file": "gst-plugins-good1.0_1.28.7-1ubuntu0.2.debian.tar.xz",
+            "sha256": "1bbf90a8f60b2a23a7baf25fb3017a10514c621eff2defaec953850f962e0b11",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7-1ubuntu0.2.debian.tar.xz"
+          },
+          {
+            "file": "gst-plugins-good1.0_1.28.7-1ubuntu0.2.dsc",
+            "sha256": "c7afab0031659e0f03a70a64cf86c0fd82b96ec4dbcf9c997786639b3fbc5d6a",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7-1ubuntu0.2.dsc"
+          },
+          {
+            "file": "gst-plugins-good1.0_1.28.7.orig.tar.xz",
+            "sha256": "87256969c82cf3bc8574301f3e7044a90de0ac500a5a27d8ba38c4dde894dd8b",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7.orig.tar.xz"
+          },
+          {
+            "file": "gst-plugins-good1.0_1.28.7.orig.tar.xz.asc",
+            "sha256": "93ba387fd360430a21463ad416649d5feff3d8a129e235bfe074b48f5f52b147",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7.orig.tar.xz.asc"
+          }
+        ]
+      },
+      "patch_order": [
+        "0001-carry-Dolby-configuration-per-sample-entry.patch",
+        "0002-use-the-shared-HEVC-configuration-parser.patch",
+        "0003-declare-the-Dolby-runtime-dependencies-in-Ubuntu-packages.patch",
+        "0004-matroska-preserve-bounded-track-Dolby-configuration.patch",
+        "0005-package-the-reviewed-Matroska-configuration-series.patch",
+        "0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch",
+        "0007-debian-version-the-filter-forwarding-deinterlacer.patch",
+        "0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch",
+        "0010-flacdec-preserve-authored-channel-positions.patch",
+        "0011-debian-retain-the-adaptive-HLS-crypto-backend.patch",
+        "0011-debian-target-Ubuntu-1.28.7-1ubuntu0.2.patch"
+      ],
+      "patch_count": 11,
+      "candidate_status": "All existing custom code is retained on the newer Ubuntu source. Ubuntu's new fixes are unchanged. A fresh extraction of the rebuilt source package matches the replayed Git tree, including modes.",
+      "previous_candidate_commit": "0e8344b3f7a5cb4bddb4e818f80d6ed03a9fd71a",
+      "previous_candidate_tree": "aafd8cf3479522a9bddf2a124cdddcdf6d8ed121",
+      "candidate_package_version": "1.28.7-1ubuntu0.2+rogdv5",
+      "previous_source_origin": {
         "kind": "ubuntu-source-package",
         "package": "gst-plugins-good1.0",
         "version": "1.28.7-1ubuntu0.1",
@@ -1013,52 +1111,6 @@
           }
         ]
       },
-      "patch_order": [
-        "0001-carry-Dolby-configuration-per-sample-entry.patch",
-        "0002-use-the-shared-HEVC-configuration-parser.patch",
-        "0003-declare-the-Dolby-runtime-dependencies-in-Ubuntu-packages.patch",
-        "0004-matroska-preserve-bounded-track-Dolby-configuration.patch",
-        "0005-package-the-reviewed-Matroska-configuration-series.patch",
-        "0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch",
-        "0007-debian-version-the-filter-forwarding-deinterlacer.patch",
-        "0008-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch",
-        "0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch",
-        "0010-flacdec-preserve-authored-channel-positions.patch",
-        "0011-debian-retain-the-adaptive-HLS-crypto-backend.patch"
-      ],
-      "patch_count": 11,
-      "candidate_status": "The next GStreamer Good build interprets authored FLAC channel masks before PCM negotiation, retaining default order for missing or inconsistent masks. The in-tree regression uses a synthetic six-channel fixture to verify tags, fallback and unchanged samples. Debian packaging explicitly retains the installed adaptive HLS libgcrypt backend. The prior installed rogdv4 source remains the rollback pin, including Ubuntu RTP channel-count security fixes. Normal Debian build and signed package qualification are pending.",
-      "previous_candidate_commit": "a77b312a829f9896d2fb0b246cb0017e085aea6b",
-      "previous_candidate_tree": "ae1db6c29a9e547172bc7693ec698b9b5ade03dd",
-      "candidate_package_version": "1.28.7-1ubuntu0.1+rogdv5",
-      "previous_source_origin": {
-        "kind": "ubuntu-source-package",
-        "artifacts": [
-          {
-            "file": "gst-plugins-good1.0_1.28.7-1build1.debian.tar.xz",
-            "sha256": "2ab86c0bd75f42a0092759590eba79cf22795834cad84dc6c4257605d264f0ef",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7-1build1.debian.tar.xz"
-          },
-          {
-            "file": "gst-plugins-good1.0_1.28.7-1build1.dsc",
-            "sha256": "2056c0fa9ad443f28d16d61ac82563ab5c6f73b97ef36610ba3dafa340b32e50",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7-1build1.dsc"
-          },
-          {
-            "file": "gst-plugins-good1.0_1.28.7.orig.tar.xz",
-            "sha256": "87256969c82cf3bc8574301f3e7044a90de0ac500a5a27d8ba38c4dde894dd8b",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7.orig.tar.xz"
-          },
-          {
-            "file": "gst-plugins-good1.0_1.28.7.orig.tar.xz.asc",
-            "sha256": "93ba387fd360430a21463ad416649d5feff3d8a129e235bfe074b48f5f52b147",
-            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gst-plugins-good1.0/gst-plugins-good1.0_1.28.7.orig.tar.xz.asc"
-          }
-        ],
-        "package": "gst-plugins-good1.0",
-        "version": "1.28.7-1build1",
-        "authentication": "Downloaded through configured Ubuntu APT source indexes and SHA256 pinned."
-      },
       "previous_candidate_source_package": {
         "kind": "unsigned-private-source-package",
         "file": "gst-plugins-good1.0_1.28.7-1build1+rogdv3.dsc",
@@ -1068,6 +1120,16 @@
           "sha256": "cc5a2783f3796fc36662e57d156c677a40ecf79cf92b29b297161b29685054ec"
         },
         "rogdv2_replay_receipt": "evidence/gstreamer-matroska-distribution-replay-20261108.json"
+      },
+      "previous_candidate_package_version": "1.28.7-1ubuntu0.1+rogdv5",
+      "candidate_source_package": {
+        "kind": "unsigned-private-source-package",
+        "file": "gst-plugins-good1.0_1.28.7-1ubuntu0.2+rogdv5.dsc",
+        "sha256": "a31fc69afa5b9ee044b9577fdc96f5adbbbeff3b3116ed7604d4b98616e333dc",
+        "debian_archive": {
+          "file": "gst-plugins-good1.0_1.28.7-1ubuntu0.2+rogdv5.debian.tar.xz",
+          "sha256": "cba68530f1e021d292833fc66db9c2fdd2a5e79a2a3af7dea7b408f6182d654b"
+        }
       }
     },
     {
@@ -1300,15 +1362,54 @@
     },
     {
       "component": "ubuntu-network-manager-suspend",
-      "base_commit": "752d39234cec23c836e865775639da91b290f480",
-      "base_tree": "e551e1ad4d39d19acad8a19e82e0a80c9b729eb1",
-      "candidate_commit": "8c9269bf355763d4ec8eea31ba114ce88cb852ff",
-      "candidate_tree": "92ffc992b3ea08e1e8d04a4de5d911f170668323",
+      "base_commit": "708003a669021d138a1910e19b8b7a4bb9d25c49",
+      "base_tree": "c3aff3323a32a98f6f56ca1e9fcdea4f97f68191",
+      "candidate_commit": "aa11d1021d75692365c514377b4b9a4ea00e2aff",
+      "candidate_tree": "05921dc927f96d5df7e35b49a49b9fa65227da74",
       "patch_count": 1,
       "patch_order": [
         "0001-keep-network-filesystem-devices-up-through-suspend.patch"
       ],
       "source_origin": {
+        "kind": "ubuntu-source-package",
+        "package": "network-manager",
+        "version": "1.58.1-1ubuntu3.1",
+        "authentication": "Retrieved through signed Ubuntu APT source indexes. The archive hashes bind the retrieved bytes. The inline dsc signature could not be verified with the available Ubuntu archive keyring.",
+        "import_recipe": "dpkg-source extraction with distribution patches. Import all extracted files except .pc, including ignored files, with the identity and timestamp below.",
+        "artifacts": [
+          {
+            "file": "network-manager_1.58.1-1ubuntu3.1.dsc",
+            "sha256": "8efa726c1a9c7a9b224e49c7c8883cef21a0b114814da1d7233fb141bb0884ae",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/n/network-manager/network-manager_1.58.1-1ubuntu3.1.dsc"
+          },
+          {
+            "file": "network-manager_1.58.1.orig.tar.bz2",
+            "sha256": "50f0beefa02ff16159177e88379d7819edf6527b2cc25639ab4e62d8a15ca127",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/n/network-manager/network-manager_1.58.1.orig.tar.bz2"
+          },
+          {
+            "file": "network-manager_1.58.1-1ubuntu3.1.debian.tar.xz",
+            "sha256": "066555c5445c1a2db6511721f01c91726532ac8e708107d8c335d523a187a5d3",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/n/network-manager/network-manager_1.58.1-1ubuntu3.1.debian.tar.xz"
+          }
+        ],
+        "source_import": {
+          "git_identity": "ROG HDR contributors <rog-hdr@invalid>",
+          "author_and_committer_date": "2026-12-03T20:35:00-05:00",
+          "commit_subject": "Import Ubuntu network-manager 1.58.1-1ubuntu3.1 after distribution patches, excluding .pc",
+          "include": "git add -f -- . ':(exclude).pc'",
+          "include_ignored": true
+        }
+      },
+      "candidate_package_version": "1.58.1-1ubuntu3.1+rogsleep2",
+      "candidate_status": "The existing network-filesystem suspend patch replays on Ubuntu 1.58.1-1ubuntu3.1. The source retains Ubuntu's removal of the Whoopsie D-Bus policy patch for CVE-2026-127930 and the unchanged upstream archive. The signed NetworkManager cohort with amd64 and i386 libraries was installed on the ROG. The running daemon, Wi-Fi and SSH were verified. One physical s2idle cycle on 7.3.5-15-nativehdr4 passed on December 17, 2026. Wi-Fi reconnected and the same buffered hard-NFS reader resumed network reads.",
+      "previous_base_commit": "752d39234cec23c836e865775639da91b290f480",
+      "previous_base_tree": "e551e1ad4d39d19acad8a19e82e0a80c9b729eb1",
+      "previous_candidate_commit": "8c9269bf355763d4ec8eea31ba114ce88cb852ff",
+      "previous_candidate_tree": "92ffc992b3ea08e1e8d04a4de5d911f170668323",
+      "previous_candidate_package_version": "1.58.1-1ubuntu3+rogsleep1",
+      "previous_candidate_status": "Built cleanly with the package test suite (85 OK, 0 fail; no test of the new function). In a KVM guest with NetworkManager running, a hard-NFS buffered reader, Sleep(true) and pm_test=freezer: stock 1.58.1-1ubuntu3 takes the NIC (or the bridge port) down and the freeze fails (-EBUSY); the candidate keeps it up and the freeze completes; without an NFS mount the candidate takes the device down as before. Installed on the ROG (amd64 plus a native i386 libnm0 build, nocheck); one real suspend/resume with a hard-NFS reader blocked mid-read passed: freeze 0.025 s, Wi-Fi re-checked and reconnected in about 5 s, reader continued.",
+      "previous_source_origin": {
         "kind": "ubuntu-source-package",
         "package": "network-manager",
         "version": "1.58.1-1ubuntu3",
@@ -1339,8 +1440,58 @@
           "include_ignored": true
         }
       },
-      "candidate_package_version": "1.58.1-1ubuntu3+rogsleep1",
-      "candidate_status": "Built cleanly with the package test suite (85 OK, 0 fail; no test of the new function). In a KVM guest with NetworkManager running, a hard-NFS buffered reader, Sleep(true) and pm_test=freezer: stock 1.58.1-1ubuntu3 takes the NIC (or the bridge port) down and the freeze fails (-EBUSY); the candidate keeps it up and the freeze completes; without an NFS mount the candidate takes the device down as before. Installed on the ROG (amd64 plus a native i386 libnm0 build, nocheck); one real suspend/resume with a hard-NFS reader blocked mid-read passed: freeze 0.025 s, Wi-Fi re-checked and reconnected in about 5 s, reader continued."
+      "previous_patch_sha256": "8156af903e351c3d0c9341c1960aab858590f16d936e2a2ba2b4a9da91785617"
+    },
+    {
+      "component": "ubuntu-gnome-shell-unredirect",
+      "base_commit": "7e5734f5e8a3bfe9ce74b774870877b6fbec3f77",
+      "base_tree": "c82717beaa83d6ca37f97a60c110b979702cc72a",
+      "candidate_commit": "99ac8b3a265aabb7a2aaabf895a8ed47b72f0412",
+      "candidate_tree": "e70437dd07e50718ef768f11c1dd20c6ba20d34f",
+      "patch_count": 2,
+      "patch_order": [
+        "0001-boxpointer-Use-mapped-state-to-disable-unredirection.patch",
+        "0002-boxpointer-Re-enable-unredirect-on-destroy.patch"
+      ],
+      "upstream_commits": [
+        "e2f53842cc91f60c2775b374df2c5318449d0026",
+        "cf96728afb6d2c0b22a37a524b74be00a5e66b51"
+      ],
+      "source_origin": {
+        "kind": "ubuntu-source-package",
+        "package": "gnome-shell",
+        "version": "51.0-2ubuntu3",
+        "authentication": "HTTPS acquisition and SHA256 comparison with the dsc; the dsc OpenPGP signature was not independently verified.",
+        "import_recipe": "dpkg-source extraction with distribution patches; import all extracted files except .pc, honouring the source ignore rules. Then apply the series with git am --committer-date-is-author-date under the same identity.",
+        "import_tool_note": "dpkg-source was not available. Extraction was emulated (unpack orig, unpack debian, apply debian/patches/series with git apply). The same emulation reproduced the recorded base tree and commit of ubuntu-network-manager-suspend.",
+        "artifacts": [
+          {
+            "file": "gnome-shell_51.0-2ubuntu3.dsc",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gnome-shell/gnome-shell_51.0-2ubuntu3.dsc",
+            "sha256": "d5b7ca4dd099209847519975358b5d3e1249a9eec86e204a02eabde34ff4381b"
+          },
+          {
+            "file": "gnome-shell_51.0.orig.tar.xz",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gnome-shell/gnome-shell_51.0.orig.tar.xz",
+            "sha256": "2179bab13af353427065096af8bf3d30da7b86e0c516e5ba86a14998af9575f6"
+          },
+          {
+            "file": "gnome-shell_51.0-2ubuntu3.debian.tar.xz",
+            "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gnome-shell/gnome-shell_51.0-2ubuntu3.debian.tar.xz",
+            "sha256": "fe1608aeed0ce8d58bafa2be3c8b8a37fd8c8fb3cb0923cadada02e2ca99c8e6"
+          }
+        ],
+        "source_import": {
+          "git_identity": "Claude Agent <claude-agent@invalid>",
+          "author_and_committer_date": "2026-12-22T00:00:00+00:00",
+          "commit_subject": "Import Ubuntu gnome-shell 51.0-2ubuntu3 after distribution patches, excluding .pc",
+          "include": "git add -- . ':(exclude).pc'",
+          "include_ignored": false,
+          "tree_with_ignored_files": "f92669e7eddf2a2f3f8aaff8697544da26491440"
+        }
+      },
+      "candidate_package_version": "51.0-2ubuntu3+nativehdr1",
+      "candidate_status": "Built and installed on lab5. Drop once Ubuntu ships GNOME Shell 51.1 or a package with both upstream commits. A notification pop-up shown while the user is idle can still hold the lock. Cinema's player at 60 fps still drops frames; cause open."
     }
   ]
 }

@@ -1,7 +1,8 @@
-From 41acb082acb70907168a4a9bab3ab7037c4a61f9 Mon Sep 17 00:00:00 2001
+From fb7672a64b1d21729f20154f3cbeab6ba75e478e Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Thu, 12 Nov 2026 03:27:43 +0000
-Subject: [PATCH] playsink: keep caps features when filtering by the converters
+Subject: [PATCH 5/7] playsink: keep caps features when filtering by the
+ converters
 
 ---
  gst/playback/gstplaysinkconvertbin.c | 9 ++++++++-

@@ -229,6 +229,108 @@ class Models(unittest.TestCase):
         self.assertEqual(cadence.lfc_multiplier(Fraction(60), 48, 240), 1)
 
 
+class PeriodMetrics(unittest.TestCase):
+    """Fields measured against the source period, not the run median."""
+
+    def test_even_frames_all_within_period(self):
+        starts = [k / 24 for k in range(241)]
+        report = cadence.summarise(starts, [], Fraction(24), 0.75)
+        self.assertEqual(report["within_1ms_of_period"], 1.0)
+        self.assertEqual(report["held_over_period_12pct"], 0.0)
+        self.assertEqual(report["collision_fraction"], 0.0)
+        self.assertEqual(report["long_hold_times_s"], [])
+
+    def test_collision_long_hold_and_short_frame(self):
+        p = 1 / 24
+        durations = [p] * 100
+        durations[10] = p + 0.006       # 14% long: collision and held over 12%
+        durations[20] = p + 0.0015      # collision, not held over 12%
+        durations[30] = 2 * p           # long hold
+        durations[31] = p - 0.0042
+        starts = [0.0]
+        for d in durations:
+            starts.append(starts[-1] + d)
+        report = cadence.summarise(starts, [], Fraction(24), 0.75)
+        self.assertEqual(report["within_1ms_of_period"], 0.96)
+        self.assertEqual(report["collision_fraction"], 0.02)
+        self.assertEqual(report["held_over_period_12pct"], 0.02)
+        self.assertEqual(report["long_hold_times_s"], [round(starts[30], 3)])
+        self.assertEqual(report["long_holds"], 1)
+
+    def test_long_hold_times_are_capped(self):
+        starts = [0.0]
+        for k in range(600):
+            starts.append(starts[-1] + (0.1 if k % 2 else 1 / 24))
+        report = cadence.summarise(starts, [], Fraction(24), 0.75)
+        self.assertEqual(report["long_holds"], 300)
+        self.assertEqual(len(report["long_hold_times_s"]), cadence.LONG_HOLD_TIMES_CAP)
+
+
+class ModelDepartures(unittest.TestCase):
+    def test_fixed_refresh_model_has_no_departures(self):
+        for rate in (Fraction(24000, 1001), Fraction(25), Fraction(30), Fraction(50)):
+            starts = cadence.model(rate, 30, refresh_hz=240, phase=0.6)
+            found = cadence.model_departures([100 + t for t in starts], rate)
+            self.assertEqual(found["departures"], 0, rate)
+            self.assertEqual(found["fraction"], 0.0)
+
+    def test_one_refresh_offset_is_not_a_departure(self):
+        rate = Fraction(25)
+        starts = cadence.model(rate, 20, refresh_hz=240)
+        starts = starts[:100] + [t + 1 / 240 for t in starts[100:]]   # beat moved one refresh
+        self.assertEqual(cadence.model_departures(starts, rate)["departures"], 0)
+
+    def test_two_refresh_stall_and_dropped_frame_depart(self):
+        rate = Fraction(25)
+        starts = cadence.model(rate, 20, refresh_hz=240)
+        stalled = starts[:200] + [t + 2 / 240 for t in starts[200:]]
+        found = cadence.model_departures(stalled, rate)
+        self.assertEqual(found["departures"], 1)
+        self.assertAlmostEqual(found["fraction"], 1 / (len(starts) - 1), places=4)
+        dropped = starts[:300] + starts[301:]
+        self.assertEqual(cadence.model_departures(dropped, rate)["departures"], 1)
+
+    def test_fitted_phase_recovers_model_phase(self):
+        for phase in (0.05, 0.37, 0.81):
+            rate = Fraction(24000, 1001)
+            starts = cadence.model(rate, 40, refresh_hz=240, phase=phase)
+            self.assertEqual(cadence.model_departures(starts, rate)["departures_ge1"], 0, phase)
+
+    def test_one_refresh_departures_counted_separately(self):
+        rate = Fraction(25)
+        starts = cadence.model(rate, 20, refresh_hz=240)
+        ideal = cadence.model_departures(starts, rate)
+        self.assertEqual(ideal["departures_ge1"], 0)
+        repeat = starts[:200] + [t + 1 / 240 for t in starts[200:]]   # one panel repeat
+        found = cadence.model_departures(repeat, rate)
+        self.assertEqual(found["departures"], 0)
+        self.assertGreaterEqual(found["departures_ge1"], 1)
+        self.assertAlmostEqual(found["fraction_ge1"], found["departures_ge1"] / (len(starts) - 1),
+                               places=4)
+
+    def test_summarise_exposes_fixed_refresh_fields(self):
+        rate = Fraction(24000, 1001)
+        starts = cadence.model(rate, 10, refresh_hz=240)       # default phase 0.37
+        report = cadence.summarise(starts, [], rate, 0.75)
+        self.assertEqual(report["fixed_refresh_hz"], 240)
+        self.assertEqual(report["fixed_refresh_departures"], 0)
+        self.assertEqual(report["fixed_refresh_departure_fraction"], 0.0)
+        self.assertEqual(report["fixed_refresh_departures_ge1"], 0)
+        self.assertEqual(report["window_first_s"], round(starts[0], 6))
+        self.assertEqual(report["window_last_s"], round(starts[-1], 6))
+
+
+class AnalyzeTail(unittest.TestCase):
+    def test_tail_trims_the_end_of_the_window(self):
+        times = [1000 + k / 24 for k in range(24 * 30)]
+        times += [times[-1] + 0.2 + k / 24 for k in range(24 * 3)]   # stall near the end
+        whole = cadence.analyze(flips(times), Fraction(24), skip_s=1)
+        trimmed = cadence.analyze(flips(times), Fraction(24), skip_s=1, tail_s=4)
+        self.assertEqual(whole["long_holds"], 1)
+        self.assertEqual(trimmed["long_holds"], 0)
+        self.assertEqual(trimmed["verdict"], "even")
+
+
 class CaptureGuard(unittest.TestCase):
     def test_output_inside_repository_refused(self):
         with self.assertRaises(SystemExit):
@@ -251,6 +353,40 @@ def _snap(**over):
             "monitors_xml": {"path": "m", "state": "present", "sha256": "ab", "size": 10}}
     base.update(over)
     return base
+
+
+class VrrValidity(unittest.TestCase):
+    def capture(self, info, samples):
+        return {"before": {"i915_display_info": info}, "vrr_samples": samples}
+
+    def test_uses_the_active_crtc_whatever_its_id(self):
+        info = _info().replace("CRTC:152", "CRTC:201")
+        on = cadence.vrr_validity(self.capture(info, [[1.0, [152, 0], [201, 1]]]))
+        self.assertEqual((on["valid"], on["crtc"]), (True, 201))
+        off = cadence.vrr_validity(self.capture(info, [[1.0, [152, 1], [201, 0]]]))
+        self.assertFalse(off["valid"])
+        self.assertIn("CRTC 201", off["reason"])
+
+    def test_unknown_or_ambiguous_crtc_is_invalid(self):
+        two = _info().replace("enable=no, active=no", "enable=yes, active=yes")
+        for info in ("unreadable: denied", _info(active="no"), two):
+            result = cadence.vrr_validity(self.capture(info, [[1.0, [152, 1], [160, 1]]]))
+            self.assertFalse(result["valid"])
+            self.assertIsNone(result["crtc"])
+        self.assertFalse(cadence.vrr_validity({})["valid"])
+
+    def test_sustained_engagement(self):
+        def check(states):
+            samples = [[i * 0.5, [152, state]] for i, state in enumerate(states)]
+            return cadence.vrr_validity(self.capture(_info(), samples), 7)
+        self.assertTrue(check([0] * 4 + [1] * 16 + [0] * 4)["valid"])
+        self.assertIn("stayed on for 3.5 s", check([0] + [1] * 8 + [0] + [1] * 8)["reason"])
+        self.assertIn("already on", check([1] * 20)["reason"])
+
+    def test_after_snapshot_is_used_when_the_panel_was_asleep_before(self):
+        capture = self.capture(_info(active="no"), [[1.0, [152, 1]]])
+        capture["after"] = {"i915_display_info": _info()}
+        self.assertTrue(cadence.vrr_validity(capture)["valid"])
 
 
 class LifecycleTests(unittest.TestCase):

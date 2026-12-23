@@ -1,0 +1,22 @@
+{
+ "kind": "package publication and runtime receipt",
+ "date_utc": "2026-12-19",
+ "package": "mpv 0.42.0-0ubuntu0+rogdv5.11 (mpv, libmpv2, libmpv-dev; amd64)",
+ "source": {
+  "series": "patches/mpv-fel-system-dv 0001-0021",
+  "candidate_tree": "0f062bdb2dd496f234caa47752ae2a9fe3e51df9",
+  "build": "evidence/mpv-encoded-link-deadline-20261218.json full_series_package"
+ },
+ "sha256": {
+  "mpv_0.42.0-0ubuntu0+rogdv5.11_amd64.deb": "ede87b5778262874529c4a3f491449010a26cc9392779bfe2face2037376cd93",
+  "libmpv2_0.42.0-0ubuntu0+rogdv5.11_amd64.deb": "438b85f54800d645c220f0db0e68495db850c73fea42c95b7ff31cd17eb14d4b",
+  "libmpv-dev_0.42.0-0ubuntu0+rogdv5.11_amd64.deb": "7e2b67595a3e16731bfd28ce27389590b778051b17d8e7a037c32993f9ab1ce5"
+ },
+ "runtime_before_publication": "Side-loaded mpv only (libmpv2 is not installed on the ROG) and ran the Cinema prepared-HLS TrueHD retest (E-2F9343736C attempt 7, plurx Player 0.5.16): spdif-truehd on PipeWire in all 202 samples over 6046 s, maximum A/V offset 2.97 ms, no 'Could not wait for initialization'. Startup ran at load average 10.1 and the encoded stream linked in about 34 ms, inside the old 50 ms deadline, so this run shows no regression but does not prove the longer deadline was needed. One encoded-link loss, caused by a renderer failure outside mpv, reopened through PCM and returned to spdif-truehd once the renderer recovered (patch 0014). No warnings from the 0018-0021 seek, real-time pull or import-state paths. The run itself failed outside mpv: prepared-HLS producer restarts dropped TrueHD samples and the spatial renderer crashed once.",
+ "publication": "rog_hdr_dv packaging/delivery/publish.py --project rog_hdr_dv; the publisher replaced 0.42.0-0ubuntu0+rogdv5.10+apt1 for all three names. The signed index was verified over authenticated HTTPS before and after; only the three mpv packages changed, and the served archives match the hashes above.",
+ "installed": "mpv 0.42.0-0ubuntu0+rogdv5.11 on the ROG (the same bytes, side-loaded before publication). The ROG's unattended-upgrades does not cover the project origin.",
+ "rollback": "0.42.0-0ubuntu0+rogdv5.10+apt1 (series 0001-0016, tree e3db6f3598754b3edb92cc11ad89d4df539a3ae2); its deb is retained on the ROG.",
+ "pending": [
+  "Loaded-start A/B: installed 5.10+apt1 against 5.11 under CPU load, counting 'Could not wait for initialization'."
+ ]
+}

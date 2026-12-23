@@ -1,0 +1,38 @@
+{
+ "kind": "installation and playback receipt",
+ "date_utc": "2026-12-22/23",
+ "package": "mpv 0.42.0-0ubuntu0+rogdv5.13 (amd64)",
+ "install": {
+  "by": "The owner, with apt upgrade, 2026-12-22 17:06 EST, together with other pending updates. Nothing was removed.",
+  "binary_sha256": "cd04414c5228fa69247cda67345c28185f3b563d67c087b14217995fcfcc8097",
+  "binary_matches_published_package": true,
+  "dpkg_audit": "clean",
+  "dpkg_verify": "Only the local configuration file /etc/mpv/mpv.conf differs from the package.",
+  "previous_version": "0.42.0-0ubuntu0+rogdv5.11"
+ },
+ "playback": {
+  "setup": "Desktop session on the laptop panel, gpu-next, nvdec without copy-back, null audio output, a 4K Profile 7 FEL clip of one library title. 25 s steady, 8 keyframe skips, 4 exact seeks, 15 s steady. One run per version; 5.11 was a copy extracted from its package.",
+  "5.13": {
+   "displayed_base_only_pictures": 0,
+   "enhancement_pictures_discarded": 0,
+   "dropped_frames": 0,
+   "keyframe_skip_ms": "58 to 65",
+   "exact_seek_ms": "70 to 94"
+  },
+  "5.11": {
+   "displayed_base_only_pictures": 0,
+   "enhancement_pictures_discarded": 21,
+   "dropped_frames": 0,
+   "keyframe_skip_ms": "59 to 66",
+   "exact_seek_ms": "65 to 101",
+   "note": "The discarded pictures all follow the exact seeks. None was reported as leaving a base picture alone."
+  }
+ },
+ "limits": [
+  "Counters and logs only: nobody judged picture or lip sync.",
+  "Null audio: no sound path was exercised, and the player's own sync figure says nothing about the speakers.",
+  "One title, about 67 seconds a run, one run per version.",
+  "The television, a receiver and the DRM lease and InfoFrame options were not tested."
+ ],
+ "logs": "Kept outside the repository with checksums; the title is not named here."
+}

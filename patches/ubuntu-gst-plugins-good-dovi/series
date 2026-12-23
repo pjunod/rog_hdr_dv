@@ -5,7 +5,7 @@
 0005-package-the-reviewed-Matroska-configuration-series.patch
 0006-deinterlace-forward-the-producers-candidates-to-downstream-caps-queries.patch
 0007-debian-version-the-filter-forwarding-deinterlacer.patch
-0008-debian-retain-Ubuntu-security-fixes-as-rogdv4.patch
 0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch
 0010-flacdec-preserve-authored-channel-positions.patch
 0011-debian-retain-the-adaptive-HLS-crypto-backend.patch
+0011-debian-target-Ubuntu-1.28.7-1ubuntu0.2.patch

@@ -1,4 +1,4 @@
-From d808abf8c144ad8182722aa4a2d8d733643c1844 Mon Sep 17 00:00:00 2001
+From 13ee1c6b741f0369aceffde740a880dd2b1c0994 Mon Sep 17 00:00:00 2001
 From: claude-agent <claude-agent@users.noreply.invalid>
 Date: Fri, 4 Dec 2026 01:20:28 -0500
 Subject: [PATCH 7/9] kms/impl-device: Hold stable-cadence VRR content to a
@@ -27,20 +27,29 @@ as possible, whatever produces it.
 
 After 8 consecutive intervals within that window, it assigns each update
 the previous slot plus the interval, or plus a multiple of it where the
-client dropped updates. The first slot lies 1 ms after the second largest
-lead of the earliest target over the content time seen while the interval
-was measured, so that a single slow composite does not set the phase.
-No slot leaves more slack after the update's earliest target than the
-interval less the 1 ms jitter window and the 1 ms margin: the next update
-is not ready before that in steady state, so an update is posted before
-the next one would be merged into it. The first slot is capped there, and
-an update that cannot make its slot, or whose slot lies beyond it, moves
-the phase to 1 ms after its earliest target (a re-phase). Every 16
-slotted updates, the phase moves half way towards leaving 1 ms as the
-smallest slack of the last 128 updates: earlier to give back latency (a
-pull-in), or later where render times grew (a push-out). The slack of
-the slot that locks or re-phases the cadence starts that record, so a
-late first slot is pulled in after 16 updates rather than 128.
+client dropped updates, moved by a quarter of its distance from the
+update's content time plus the phase (a first-order phase-locked loop).
+Without that correction the grid adds up any error of the estimate: at
+start-up a video client's first intervals ran about 38 ms against a true
+33.3 ms, the estimate locked about 0.45 ms long, and the slack rose
+steadily from about 6 ms to the cap and stayed there for 3-4 s until
+pull-ins brought it back, adding up to one interval of latency. With it,
+a steady estimate error e leaves the slots 3e from the phase, and the
+content time jitter (±0.3 ms) moves a slot by a quarter of it. The first
+slot lies 1 ms after the second largest lead of the earliest target over
+the content time seen while the interval was measured, so that a single
+slow composite does not set the phase. No slot leaves more slack after
+the update's earliest target than the interval less the 1 ms jitter
+window and the 1 ms margin: the next update is not ready before that in
+steady state, so an update is posted before the next one would be merged
+into it. The first slot is capped there, and an update that cannot make
+its slot, or whose slot lies beyond it, moves the phase to 1 ms after
+its earliest target (a re-phase). Every 16 slotted updates, the phase
+moves half way towards leaving 1 ms as the smallest slack of the last
+128 updates: earlier to give back latency (a pull-in), or later where
+render times grew (a push-out). The slack of the slot that locks or
+re-phases the cadence starts that record, so a late first slot is pulled
+in after 16 updates rather than 128.
 
 An update off the cadence once locked, e.g. a repaint of an on-screen
 display or a popup, gets no target, leaves the phase and the estimate
@@ -84,13 +93,13 @@ well.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- src/backends/native/meta-kms-crtc-private.h |   2 +
- src/backends/native/meta-kms-crtc.c         |  14 +
- src/backends/native/meta-kms-impl-device.c  | 226 +++++
- src/backends/native/meta-kms-utils.c        | 357 ++++++++
- src/backends/native/meta-kms-utils.h        |  58 ++
- src/tests/kms-utils-unit-tests.c            | 864 ++++++++++++++++++++
- 6 files changed, 1521 insertions(+)
+ src/backends/native/meta-kms-crtc-private.h |    2 +
+ src/backends/native/meta-kms-crtc.c         |   14 +
+ src/backends/native/meta-kms-impl-device.c  |  226 ++++
+ src/backends/native/meta-kms-utils.c        |  382 +++++++
+ src/backends/native/meta-kms-utils.h        |   62 ++
+ src/tests/kms-utils-unit-tests.c            | 1021 +++++++++++++++++++
+ 6 files changed, 1707 insertions(+)
 
 diff --git a/src/backends/native/meta-kms-crtc-private.h b/src/backends/native/meta-kms-crtc-private.h
 index 6551024..baaf4aa 100644
@@ -424,10 +433,10 @@ index 3e03b14..62baf67 100644
  
        if (crtc_frame->pending_page_flip ||
 diff --git a/src/backends/native/meta-kms-utils.c b/src/backends/native/meta-kms-utils.c
-index 6ccc922..be88476 100644
+index 6ccc922..dbed2cc 100644
 --- a/src/backends/native/meta-kms-utils.c
 +++ b/src/backends/native/meta-kms-utils.c
-@@ -339,3 +339,360 @@ meta_estimate_vrr_content_interval (const int64_t *intervals_us,
+@@ -339,3 +339,385 @@ meta_estimate_vrr_content_interval (const int64_t *intervals_us,
  }
  
  
@@ -467,6 +476,19 @@ index 6ccc922..be88476 100644
 + * the first sample's jitter does not linger in the estimate.
 + */
 +#define CADENCE_LOCK_EMA_DIVISOR 16
++
++/*
++ * Divisor of the phase correction: each slotted update moves its slot by
++ * this fraction of its distance from the update's content time plus the
++ * phase. The grid advances by the estimated interval, so an estimate off by
++ * e would otherwise move the slot away from the content by e with every
++ * update, until the largest slack re-phases it. With the correction, a
++ * steady error e leaves the slots (CADENCE_LOCK_PHASE_DIVISOR - 1) times e
++ * from the phase, and content time jitter moves a slot by a quarter of it.
++ * A larger divisor would follow less of the jitter but leave a larger
++ * offset; a measured start-up estimate error of 0.45 ms leaves 1.35 ms.
++ */
++#define CADENCE_LOCK_PHASE_DIVISOR 4
 +
 +/*
 + * Consecutive interval samples within CADENCE_LOCK_JITTER_US of the
@@ -571,7 +593,11 @@ index 6ccc922..be88476 100644
 + *
 + * This assigns such updates target presentation times on a grid spaced by
 + * the content interval, which it estimates from the content times, i.e.
-+ * before render times are added. The grid starts CADENCE_LOCK_MARGIN_US
++ * before render times are added. Each slot also moves by
++ * 1/CADENCE_LOCK_PHASE_DIVISOR of its distance from the update's content
++ * time plus the phase, so that an error of the estimate leaves a bounded
++ * phase offset instead of adding up from slot to slot (a first-order
++ * phase-locked loop). The grid starts CADENCE_LOCK_MARGIN_US
 + * after the second latest earliest target, relative to the content time,
 + * seen while the interval was measured, and no later than the largest
 + * slack after @earliest_target_us, the content interval less
@@ -697,6 +723,12 @@ index 6ccc922..be88476 100644
 +      n_slots = ((content_time_us - lock->slot_content_us) +
 +                 lock->interval_us / 2) / lock->interval_us;
 +      next_us = lock->slot_us + MAX (n_slots, 1) * lock->interval_us;
++
++      /* Steer the grid towards the phase, so that an error of the
++       * estimate does not add up from slot to slot.
++       */
++      next_us += (content_time_us + lock->phase_us - next_us) /
++                 CADENCE_LOCK_PHASE_DIVISOR;
 +    }
 +
 +  if (!next_us ||
@@ -734,6 +766,7 @@ index 6ccc922..be88476 100644
 +      lock->window_idx = 0;
 +      lock->min_slack_us[0] = target_us - earliest_target_us;
 +      lock->n_window = 0;
++      lock->phase_us = target_us - content_time_us;
 +    }
 +  else
 +    {
@@ -767,6 +800,7 @@ index 6ccc922..be88476 100644
 +            step = META_VRR_CADENCE_LOCK_STEP_PUSH_OUT;
 +
 +          target_us -= shift_us;
++          lock->phase_us -= shift_us;
 +          for (k = 0; k < META_VRR_CADENCE_LOCK_N_WINDOWS; k++)
 +            {
 +              if (lock->min_slack_us[k] != INT64_MAX)
@@ -789,10 +823,10 @@ index 6ccc922..be88476 100644
 +  return target_us;
 +}
 diff --git a/src/backends/native/meta-kms-utils.h b/src/backends/native/meta-kms-utils.h
-index 8993d91..7e1ae17 100644
+index 8993d91..67504a5 100644
 --- a/src/backends/native/meta-kms-utils.h
 +++ b/src/backends/native/meta-kms-utils.h
-@@ -59,3 +59,61 @@ META_EXPORT_TEST
+@@ -59,3 +59,65 @@ META_EXPORT_TEST
  int64_t meta_estimate_vrr_content_interval (const int64_t *intervals_us,
                                              int            n_intervals,
                                              int64_t        max_refresh_interval_us);
@@ -826,6 +860,10 @@ index 8993d91..7e1ae17 100644
 +  int64_t slot_us;
 +  /* Content time of the update targeted at slot_us */
 +  int64_t slot_content_us;
++  /* Offset of a slot from its update's content time that the grid is
++   * steered towards
++   */
++  int64_t phase_us;
 +  /* Largest and second largest lead of the earliest target over the
 +   * content time while the content interval is measured
 +   */
@@ -855,10 +893,10 @@ index 8993d91..7e1ae17 100644
 +                                      int64_t                 min_refresh_interval_us,
 +                                      MetaVrrCadenceLockStep *out_step);
 diff --git a/src/tests/kms-utils-unit-tests.c b/src/tests/kms-utils-unit-tests.c
-index 5305412..f4a0094 100644
+index 5305412..b51a80d 100644
 --- a/src/tests/kms-utils-unit-tests.c
 +++ b/src/tests/kms-utils-unit-tests.c
-@@ -601,6 +601,846 @@ meta_test_kms_vrr_content_interval (void)
+@@ -601,6 +601,999 @@ meta_test_kms_vrr_content_interval (void)
                     0);
  }
  
@@ -878,6 +916,9 @@ index 5305412..f4a0094 100644
 +
 +/* Mirrors CADENCE_LOCK_WINDOW */
 +#define CADENCE_WINDOW 16
++
++/* Mirrors CADENCE_LOCK_PHASE_DIVISOR */
++#define CADENCE_PHASE_DIVISOR 4
 +
 +/* Largest slack after the earliest target a slot may leave */
 +#define CADENCE_MAX_SLACK(interval_us) \
@@ -956,7 +997,12 @@ index 5305412..f4a0094 100644
 + * measured more than once before it locks
 + */
 +#define STEADY_MAX_LOCK_UPDATE 40
-+#define STEADY_MAX_SPACING_ERROR_US 100
++/* The phase correction moves a slot by a fraction of its update's content
++ * time jitter, the jitter relative to the smoothed phase being at most
++ * twice the content time jitter
++ */
++#define STEADY_MAX_SPACING_ERROR_US \
++  (2 * STEADY_CONTENT_JITTER_US / CADENCE_PHASE_DIVISOR + 100)
 +#define STEADY_N_SEEDS 8
 +
 +static void
@@ -1702,10 +1748,155 @@ index 5305412..f4a0094 100644
 +    }
 +}
 +
++/*
++ * 30 fps content whose first intervals run long and then converge to the
++ * content interval within the jitter window, as a video client's commits
++ * did at start-up on hardware, with ±0.3 ms content time jitter and a
++ * constant lead from the content time to the earliest target
++ */
++#define STARTUP_INTERVAL_US 33333
++#define STARTUP_FIRST_EXCESS_US 4567
++#define STARTUP_N_FIRST 10
++#define STARTUP_LEAD_US 4000
++#define STARTUP_N_UPDATES 400
++#define STARTUP_N_SEEDS 8
++/* Allowed slack over the margin, from the remaining estimate error */
++#define STARTUP_MAX_EXCESS_US 2000
++
++static void
++check_startup_cadence (uint32_t seed)
++{
++  MetaVrrCadenceLock lock = {};
++  int64_t content_us = CADENCE_START_US;
++  int64_t excess_us = STARTUP_FIRST_EXCESS_US;
++  gboolean locked = FALSE;
++  int i;
++
++  for (i = 0; i < STARTUP_N_UPDATES; i++)
++    {
++      MetaVrrCadenceLockStep step;
++      int64_t jittered_us;
++      int64_t earliest_us;
++      int64_t target_us;
++
++      /* The excess of the intervals over the content interval decays by
++       * a quarter per update after the first ones
++       */
++      if (i > 0)
++        {
++          content_us += STARTUP_INTERVAL_US + excess_us;
++          if (i >= STARTUP_N_FIRST)
++            excess_us = excess_us * 3 / 4;
++        }
++
++      jittered_us = content_us +
++                    next_cadence_random (&seed,
++                                         -STEADY_CONTENT_JITTER_US,
++                                         STEADY_CONTENT_JITTER_US);
++      earliest_us = jittered_us + STARTUP_LEAD_US;
++      target_us = meta_vrr_cadence_lock_assign (&lock,
++                                                jittered_us,
++                                                earliest_us,
++                                                VRR_MIN_REFRESH_INTERVAL_US,
++                                                &step);
++
++      /* The cadence measured at the first intervals is given up */
++      if (i <= STARTUP_N_FIRST + CADENCE_N_LOCK_SAMPLES)
++        continue;
++
++      if (step == META_VRR_CADENCE_LOCK_STEP_LOCK)
++        locked = TRUE;
++
++      if (!locked || !target_us)
++        continue;
++
++      /* Locked on the converging intervals, the estimate starts long,
++       * but the slots do not drift away from the content
++       */
++      g_assert_cmpint (step, !=, META_VRR_CADENCE_LOCK_STEP_REPHASE);
++      g_assert_cmpint (target_us, >=, earliest_us);
++      g_assert_cmpint (target_us - earliest_us,
++                       <=,
++                       CADENCE_MARGIN_US + STARTUP_MAX_EXCESS_US);
++    }
++
++  g_assert_true (locked);
++}
++
++static void
++meta_test_kms_vrr_cadence_lock_startup (void)
++{
++  uint32_t seed;
++
++  for (seed = 1; seed <= STARTUP_N_SEEDS; seed++)
++    check_startup_cadence (seed);
++}
++
++/* Content interval change within the jitter window after the lock */
++#define BIAS_ERROR_US 500
++#define BIAS_N_UPDATES 400
++
++static void
++meta_test_kms_vrr_cadence_lock_bias (void)
++{
++  MetaVrrCadenceLock lock = {};
++  MetaVrrCadenceLockStep step;
++  int64_t content_us = CADENCE_START_US;
++  int64_t target_us = 0;
++  int64_t slack_us;
++  int i;
++
++  for (i = 0; i <= CADENCE_N_LOCK_SAMPLES; i++)
++    {
++      if (i > 0)
++        content_us += STARTUP_INTERVAL_US;
++      target_us = meta_vrr_cadence_lock_assign (&lock,
++                                                content_us,
++                                                content_us + STARTUP_LEAD_US,
++                                                VRR_MIN_REFRESH_INTERVAL_US,
++                                                &step);
++    }
++  g_assert_cmpint (step, ==, META_VRR_CADENCE_LOCK_STEP_LOCK);
++  g_assert_cmpint (target_us - content_us,
++                   ==,
++                   STARTUP_LEAD_US + CADENCE_MARGIN_US);
++
++  /* The content interval shortens by 0.5 ms: the estimate runs long by up
++   * to that while it follows, and the slack stays within the phase
++   * correction's bound for that error instead of adding it up.
++   */
++  for (i = 0; i < BIAS_N_UPDATES; i++)
++    {
++      content_us += STARTUP_INTERVAL_US - BIAS_ERROR_US;
++      target_us = meta_vrr_cadence_lock_assign (&lock,
++                                                content_us,
++                                                content_us + STARTUP_LEAD_US,
++                                                VRR_MIN_REFRESH_INTERVAL_US,
++                                                &step);
++      g_assert_true (step == META_VRR_CADENCE_LOCK_STEP_SLOT ||
++                     step == META_VRR_CADENCE_LOCK_STEP_PULL_IN ||
++                     step == META_VRR_CADENCE_LOCK_STEP_PUSH_OUT);
++
++      slack_us = target_us - (content_us + STARTUP_LEAD_US);
++      g_assert_cmpint (slack_us, >=, 0);
++      g_assert_cmpint (slack_us,
++                       <=,
++                       CADENCE_MARGIN_US +
++                       CADENCE_PHASE_DIVISOR * BIAS_ERROR_US);
++    }
++
++  /* The estimate has caught up, and the pull-ins left the margin */
++  g_assert_cmpint (ABS (lock.interval_us -
++                        (STARTUP_INTERVAL_US - BIAS_ERROR_US)),
++                   <=,
++                   1);
++  g_assert_cmpint (ABS (slack_us - CADENCE_MARGIN_US), <=, 2);
++}
++
  static void
  init_kms_utils_tests (void)
  {
-@@ -622,6 +1462,30 @@ init_kms_utils_tests (void)
+@@ -622,6 +1615,34 @@ init_kms_utils_tests (void)
                     meta_test_kms_vrr_repeat_pending);
    g_test_add_func ("/backends/native/kms/vrr-content-interval",
                     meta_test_kms_vrr_content_interval);
@@ -1733,6 +1924,10 @@ index 5305412..f4a0094 100644
 +                   meta_test_kms_vrr_cadence_lock_rate_change);
 +  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/fast",
 +                   meta_test_kms_vrr_cadence_lock_fast);
++  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/startup",
++                   meta_test_kms_vrr_cadence_lock_startup);
++  g_test_add_func ("/backends/native/kms/vrr-cadence-lock/bias",
++                   meta_test_kms_vrr_cadence_lock_bias);
  }
  
  int

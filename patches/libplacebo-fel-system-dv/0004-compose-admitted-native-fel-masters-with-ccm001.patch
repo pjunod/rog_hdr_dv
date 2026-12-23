@@ -1,0 +1,1215 @@
+From 12956a5848001b8452a47d21fbc9c795f2e97640 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 13:05:36 -0500
+Subject: [PATCH] renderer: compose admitted native FEL masters with CCM 001
+
+---
+ src/fel_compose.h     | 719 ++++++++++++++++++++++++++++++++++++++++++
+ src/fel_compose_rpu.h | 161 ++++++++++
+ src/renderer.c        | 228 ++++++++++++--
+ 3 files changed, 1082 insertions(+), 26 deletions(-)
+ create mode 100644 src/fel_compose.h
+ create mode 100644 src/fel_compose_rpu.h
+
+diff --git a/src/fel_compose.h b/src/fel_compose.h
+new file mode 100644
+index 00000000..9b505d24
+--- /dev/null
++++ b/src/fel_compose.h
+@@ -0,0 +1,719 @@
++// SPDX-License-Identifier: Apache-2.0
++// Imported from noirr/plurx 789272ec325776ff3f16ded6d25f81befb4b5421,
++// tools/dv_processing/fel_compose.h, SHA256
++// 95687c2b17b23044018ec37a6c2fbed1f01bb489f025f79221f9d8a6d4aa8287.
++// The renderer supplies stream metadata, transport geometry and scratch.
++// Dual-layer (FEL) composition on the GPU as ETSI GS CCM 001 V1.1.1 specifies
++// it, for the pq-ccm001-* representation identities.
++//
++// Fragment passes, each in exact integer arithmetic:
++//   EL vertical (half-size EL only): Annex B.3's vertical filters, once per
++//           EL column and output row, into R16 (Y) and RG16 (Cb, Cr);
++//   luma:   W x H        BL Y, EL Y          -> R16  holding h << (16 - hdr)
++//   chroma: W/2 x H/2    BL Y/Cb/Cr, EL Cb/Cr -> RG16 holding Cb, Cr likewise
++// The luma and chroma passes finish Annex B's up-sampling with the horizontal
++// filter, map the BL sample (clause 5.4.2: polynomial pieces from a per-frame
++// table of every BL code, MMR in the shader with the luma down-sampled to the
++// chroma grid), add the LINEAR_DZ residual clamped
++// at vdr_in_max (clause 5.4.3.2) and round to hdr_bit_depth (clause 5.4.3.3). The result is the 4:2:0 picture before chroma
++// up-sampling. fel_compose_frame() hands it back to libplacebo as a Dolby
++// Vision frame with no reshaping, no NLQ and no enhancement layer, so
++// libplacebo performs only chroma up-sampling and the RPU colour matrices.
++//
++// The fixed-point coefficients are used as transmitted, within clause
++// 5.3.3's ranges. Mapping sums run in a 96-bit two's-complement accumulator
++// built from 32-bit words (MMR terms reach 2^69), so no result depends on GPU
++// float precision or on optional 64-bit shader support.
++//
++// Cinema’s fel_reference_composer.h is the independent CPU
++// reference this stage is checked against (controls/fel_compose_control.c);
++// the two share no code. Cinema’s FEL-REFERENCE-COMPOSITION-PLAN.md
++// sections 8 and 10 record the clause readings and the parity evidence.
++#ifndef ROG_FEL_COMPOSE_H
++#define ROG_FEL_COMPOSE_H
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++// FEL_COMPOSE_CPU_ONLY keeps the parameters, checks, mapping table, uniform
++// packing and GLSL, without libplacebo: the CPU port of the shader
++// (controls/fel_compose_cpu_port.py) builds on it.
++#ifndef FEL_COMPOSE_CPU_ONLY
++#include <libplacebo/dispatch.h>
++#include <libplacebo/renderer.h>
++#include <libplacebo/shaders/custom.h>
++#endif
++
++#define FEL_COMPOSE_METHOD "ccm001-integer-v1"
++
++enum {
++  FEL_COMPOSE_PIECES = 8,                        // AV_DOVI_MAX_PIECES
++  FEL_COMPOSE_PIVOTS = FEL_COMPOSE_PIECES + 1,
++  FEL_COMPOSE_TERMS = 22,                        // MMR constant + 3 x 7
++  FEL_COMPOSE_TABLE_WIDTH = 2048,
++  FEL_COMPOSE_TABLE_ROWS = 3,
++};
++
++
++// Exact parameters of one frame, in the specification's fixed-point units.
++struct fel_compose_params {
++  int coefficient_log2_denom, bl_bit_depth, el_bit_depth, hdr_bit_depth;
++  bool disable_residual;
++  struct {
++    int num_pivots;
++    int pivot[FEL_COMPOSE_PIVOTS];
++    int mapping_idc[FEL_COMPOSE_PIECES];   // 0 polynomial, 1 MMR
++    int order[FEL_COMPOSE_PIECES];         // poly_order or mmr_order (1..)
++    // Polynomial: coef[0..order]. MMR: coef[0] is the constant, then
++    // coef[1 + 7 * (i - 1) + j] for order i and term j.
++    int64_t coef[FEL_COMPOSE_PIECES][FEL_COMPOSE_TERMS];
++  } map[3];
++  struct {
++    int offset;
++    uint64_t slope, threshold, hdr_in_max;
++  } nlq[3];
++};
++
++// Returns NULL when the stage implements the parameters, else why not.
++static inline const char *fel_compose_check(const struct fel_compose_params *p) {
++  if ((p->bl_bit_depth != 8 && p->bl_bit_depth != 10) ||
++      (p->el_bit_depth != 8 && p->el_bit_depth != 10) ||
++      (p->hdr_bit_depth != 10 && p->hdr_bit_depth != 12))
++    return "CCM 001 composition: bit depths outside clause 5.3.2";
++  if (p->coefficient_log2_denom < p->el_bit_depth + 5 || p->coefficient_log2_denom > 32)
++    return "CCM 001 composition: coefficient_log2_denom outside clause 5.3.2";
++  for (int c = 0; c < 3; c++) {
++    int n = p->map[c].num_pivots;
++    if (n < 2 || n > FEL_COMPOSE_PIVOTS)
++      return "CCM 001 composition: pivot count";
++    if (p->map[c].pivot[0] < 0 || p->map[c].pivot[n - 1] > (1 << p->bl_bit_depth) - 1)
++      return "CCM 001 composition: pivots outside the BL code range";
++    for (int i = 1; i < n; i++)
++      if (p->map[c].pivot[i] < p->map[c].pivot[i - 1])
++        return "CCM 001 composition: decreasing pivots";
++    for (int k = 0; k < n - 1; k++) {
++      int idc = p->map[c].mapping_idc[k], order = p->map[c].order[k];
++      if (idc == 0 ? (order < 1 || order > 2) :
++          idc == 1 ? (c == 0 || order < 1 || order > 3) : true)
++        return "CCM 001 composition: mapping method or order";
++      // Clause 5.3.3's integer-part ranges: polynomial -64..63, MMR
++      // -65536..65535. MMR terms then reach 2^69, inside the accumulator.
++      int64_t limit = (idc == 0 ? INT64_C(64) : INT64_C(65536)) << p->coefficient_log2_denom;
++      int terms = idc == 0 ? order + 1 : 1 + 7 * order;
++      for (int t = 0; t < terms; t++)
++        if (p->map[c].coef[k][t] < -limit || p->map[c].coef[k][t] >= limit)
++          return "CCM 001 composition: coefficient outside clause 5.3.3's range";
++    }
++    if (p->nlq[c].offset < 0 || p->nlq[c].offset > (1 << p->el_bit_depth) - 1)
++      return "CCM 001 composition: nlq_offset outside clause 5.3.4";
++    // 2^12 residual magnitudes times the slope stay below 2^63, so adding the
++    // shifted threshold (below 2^63) cannot carry out of 64 bits.
++    int up = 11 - p->el_bit_depth;
++    if (p->nlq[c].slope >= (UINT64_C(1) << 51) ||
++        p->nlq[c].threshold >= (UINT64_C(1) << (63 - up)) ||
++        p->nlq[c].hdr_in_max >= (UINT64_C(1) << (63 - up)))
++      return "CCM 001 composition: NLQ parameter range";
++  }
++  return NULL;
++}
++
++
++
++// Clauses 5.4.2.2 and 5.4.2.3.2 for every BL code of every component: the
++// piece the code selects and, for a polynomial piece, its mapped value; an
++// MMR piece is marked 1 + its index for the shader, which has the other two
++// BL samples MMR needs. Within clause 5.3.3.2's coefficient range each term
++// is below 2^58, so int64 is exact. Computed once per frame on the CPU, it
++// replaces a per-pixel pivot search and 96-bit polynomial on the GPU.
++static inline void fel_compose_table(const struct fel_compose_params *p,
++                                     int32_t table[FEL_COMPOSE_TABLE_ROWS][FEL_COMPOSE_TABLE_WIDTH][2]) {
++  memset(table, 0, sizeof(int32_t) * FEL_COMPOSE_TABLE_ROWS * FEL_COMPOSE_TABLE_WIDTH * 2);
++  const int bd = p->bl_bit_depth;
++  for (int c = 0; c < 3; c++) {
++    const int n = p->map[c].num_pivots;
++    const int lo = p->map[c].pivot[0], hi = p->map[c].pivot[n - 1];
++    for (int s = 0; s < (1 << bd); s++) {
++      int k = n - 2;
++      for (int i = 0; i < n - 1; i++)
++        if (s < p->map[c].pivot[i + 1]) { k = i; break; }
++      if (p->map[c].mapping_idc[k] != 0) {
++        table[c][s][0] = -(k + 1);
++        continue;
++      }
++      int64_t clamped = s < lo ? lo : s > hi ? hi : s, ss = 1, vv = 0;
++      int shift = 20;
++      for (int i = 0; i <= p->map[c].order[k]; i++) {
++        vv += p->map[c].coef[k][i] * (ss << shift);
++        ss *= clamped;
++        shift -= bd;
++      }
++      int64_t v = vv < 0 ? 0 : vv >> (4 + p->coefficient_log2_denom);
++      table[c][s][0] = (int32_t)(v > 0xffff ? 0xffff : v);
++    }
++
++    // Annex B's positive tap sums bound filtered EL to fewer than 2^(EL+1)
++    // codes: the vertical luma bound is 140/128 of full scale, then the
++    // horizontal bound is 5144/4096 of that. Chroma has a no-larger bound.
++    // At either bit depth the scaled residual magnitude is below 2^12.
++    int up = 11 - p->el_bit_depth;
++    int shift = p->coefficient_log2_denom - 5 - p->el_bit_depth;
++    uint64_t threshold = p->nlq[c].threshold << up;
++    uint64_t limit = p->nlq[c].hdr_in_max << up;
++    for (int e = 0; e < (1 << (p->el_bit_depth + 1)); e++) {
++      int r = e - p->nlq[c].offset;
++      if (r == 0)
++        continue;
++      uint64_t mag = (uint64_t)(2 * (r < 0 ? -r : r) - 1) << (10 - p->el_bit_depth);
++      uint64_t num = mag * p->nlq[c].slope + threshold;
++      if (num > limit)
++        num = limit;
++      // A negative residual floors toward minus infinity.
++      if (r < 0)
++        num += (UINT64_C(1) << shift) - 1;
++      uint64_t q = num >> shift;
++      const uint32_t cap = UINT32_C(1) << 30;
++      int32_t value = (int32_t)(q > cap ? cap : q);
++      table[c][e][1] = r < 0 ? -value : value;
++    }
++  }
++}
++
++// Luma admits only polynomial pieces. Chroma needs the general shader only
++// when one of its admitted pieces uses MMR.
++static inline bool fel_compose_chroma_has_mmr(const struct fel_compose_params *p) {
++  for (int c = 1; c < 3; c++)
++    for (int k = 0; k < p->map[c].num_pivots - 1; k++)
++      if (p->map[c].mapping_idc[k] == 1)
++        return true;
++  return false;
++}
++
++// Uniform layout, ivec4 slots. An int64 is (low word, high word).
++enum {
++  FC_U_HEADER = 0,   // (denom, bl depth, el depth, hdr depth)
++  FC_U_FLAGS = 1,    // (el scale, disable residual, 16 - bl depth, 16 - el depth)
++  FC_U_CHANNEL = 2,  // BL channels (Y, Cb, Cr, -), then EL channels at 3
++  FC_U_PIVOTS = 4,   // component c: slots 4 + 3c .. 6 + 3c: count, pivots
++  FC_U_PIECES = 13,  // component c: slots 13 + 2c, 14 + 2c: idc << 8 | order
++  FC_U_COEF = 19,    // ((c * 8 + k) * 22 + t) int64s, two per slot
++  FC_U_TRANSPORT = FC_U_COEF + 3 * FEL_COMPOSE_PIECES * FEL_COMPOSE_TERMS / 2,
++  FC_U_SIZE = FC_U_TRANSPORT + 2, // each layer: visible dimensions, shift, flip mask
++};
++
++static inline void fel_compose_pack(const struct fel_compose_params *p, int el_scale,
++                                    const int bl_channel[3], const int el_channel[3],
++                                    int32_t u[FC_U_SIZE][4]) {
++  memset(u, 0, sizeof(int32_t) * FC_U_SIZE * 4);
++  u[FC_U_HEADER][0] = p->coefficient_log2_denom;
++  u[FC_U_HEADER][1] = p->bl_bit_depth;
++  u[FC_U_HEADER][2] = p->el_bit_depth;
++  u[FC_U_HEADER][3] = p->hdr_bit_depth;
++  u[FC_U_FLAGS][0] = el_scale;
++  u[FC_U_FLAGS][1] = p->disable_residual;
++  u[FC_U_FLAGS][2] = 16 - p->bl_bit_depth;
++  u[FC_U_FLAGS][3] = 16 - p->el_bit_depth;
++  int32_t *ints = &u[0][0];
++  for (int c = 0; c < 3; c++) {
++    u[FC_U_CHANNEL][c] = bl_channel[c];
++    u[FC_U_CHANNEL + 1][c] = el_channel[c];
++    int32_t *pv = ints + 4 * (FC_U_PIVOTS + 3 * c);
++    pv[0] = p->map[c].num_pivots;
++    for (int i = 0; i < p->map[c].num_pivots; i++)
++      pv[1 + i] = p->map[c].pivot[i];
++    int32_t *pc = ints + 4 * (FC_U_PIECES + 2 * c);
++    for (int k = 0; k < FEL_COMPOSE_PIECES; k++)
++      pc[k] = p->map[c].mapping_idc[k] << 8 | p->map[c].order[k];
++    for (int k = 0; k < FEL_COMPOSE_PIECES; k++)
++      for (int t = 0; t < FEL_COMPOSE_TERMS; t++) {
++        uint64_t bits = (uint64_t)p->map[c].coef[k][t];
++        int32_t *slot = ints + 4 * FC_U_COEF + 2 * ((c * FEL_COMPOSE_PIECES + k) * FEL_COMPOSE_TERMS + t);
++        slot[0] = (int32_t)(uint32_t)bits;
++        slot[1] = (int32_t)(uint32_t)(bits >> 32);
++      }
++  }
++}
++
++// GLSL shared by the passes. Descriptors: bl0..bl2 and el0..el2 (nearest,
++// clamped), ev0/ev1 (the vertical pass), lut (signed map and NLQ table),
++// uniform fc[] as laid out above. Signed >> in GLSL extends the
++// sign, so it is clause 3.2.2's floor shift.
++static const char fel_compose_glsl_header[] =
++  "int fc_code(sampler2D t, int ch, int c, ivec4 mem, ivec2 p) {\n"
++  "  ivec2 dim = c == 0 ? mem.xy : mem.xy / 2;\n"
++  "  p = clamp(p, ivec2(0), dim - 1);\n"
++  "  if ((mem.w & (1 << c)) != 0) p.y = dim.y - 1 - p.y;\n"
++  // For 10-bit codes, the bias absorbs FP32 rounding and stays below the
++  // nearest lower code's fractional gap at either packed alignment.
++  "  float step = 65535.0 / float(1 << mem.z);\n"
++  "  return int(texelFetch(t, p, 0)[ch] * step + 0.0009765625);\n"
++  "}\n"
++  "int fc_bl(int c, ivec2 p) {\n"
++  "  ivec4 mem = fc[fc_transport];\n"
++  "  if (c == 0) return fc_code(bl0, fc[2].x, c, mem, p);\n"
++  "  if (c == 1) return fc_code(bl1, fc[2].y, c, mem, p);\n"
++  "  return fc_code(bl2, fc[2].z, c, mem, p);\n"
++  "}\n"
++  "int fc_el(int c, ivec2 p) {\n"
++  "  ivec4 mem = fc[fc_transport + 1];\n"
++  "  if (c == 0) return fc_code(el0, fc[3].x, c, mem, p);\n"
++  "  if (c == 1) return fc_code(el1, fc[3].y, c, mem, p);\n"
++  "  return fc_code(el2, fc[3].z, c, mem, p);\n"
++  "}\n"
++  // Annex B.3: vertical EL filter of column x at output row y, clipped.
++  "int fc_el_v(int c, int x, int y) {\n"
++  "  int k = y >> 1, v;\n"
++  "  if (c == 0) {\n"
++  "    v = (y & 1) == 0 ?\n"
++  "      (-3 * fc_el(0, ivec2(x, k - 2)) + 29 * fc_el(0, ivec2(x, k - 1)) + 111 * fc_el(0, ivec2(x, k)) - 9 * fc_el(0, ivec2(x, k + 1)) + 64) >> 7 :\n"
++  "      (-9 * fc_el(0, ivec2(x, k - 1)) + 111 * fc_el(0, ivec2(x, k)) + 29 * fc_el(0, ivec2(x, k + 1)) - 3 * fc_el(0, ivec2(x, k + 2)) + 64) >> 7;\n"
++  "  } else {\n"
++  "    v = (y & 1) == 0 ?\n"
++  "      (64 * fc_el(c, ivec2(x, k - 1)) + 192 * fc_el(c, ivec2(x, k)) + 128) >> 8 :\n"
++  "      (192 * fc_el(c, ivec2(x, k)) + 64 * fc_el(c, ivec2(x, k + 1)) + 128) >> 8;\n"
++  "  }\n"
++  "  return clamp(v, 0, 65535);\n"
++  "}\n"
++  // Annex B.2 horizontal filter after the vertical one; the clamp of the
++  // column index is the edge replication of both filters.
++  // The vertical pass's result (ev0: Y, ev1: Cb and Cr), column-clamped,
++  // which is the horizontal filter's edge replication.
++  "int fc_ev(int c, ivec2 p) {\n"
++  "  if (c == 0) { p = clamp(p, ivec2(0), textureSize(ev0, 0) - 1); return int(round(texelFetch(ev0, p, 0).r * 65535.0)); }\n"
++  "  p = clamp(p, ivec2(0), textureSize(ev1, 0) - 1);\n"
++  "  vec2 v = texelFetch(ev1, p, 0).rg;\n"
++  "  return int(round((c == 1 ? v.x : v.y) * 65535.0));\n"
++  "}\n"
++  "int fc_el_up(int c, ivec2 q) {\n"
++  "  int k = q.x >> 1;\n"
++  "  if ((q.x & 1) == 0) return fc_ev(c, ivec2(k, q.y));\n"
++  "  const int tap[8] = int[8](22, 94, -524, 2456, 2456, -524, 94, 22);\n"
++  "  int s = 2048;\n"
++  "  for (int i = 0; i < 8; i++) s += tap[i] * fc_ev(c, ivec2(k - 3 + i, q.y));\n"
++  "  return clamp(s >> 12, 0, 65535);\n"
++  "}\n"
++  "int fc_el_at(int c, ivec2 q) { return fc[1].x == 1 ? fc_el(c, q) : fc_el_up(c, q); }\n"
++  "int fc_int(int c, int i) { return fc[4 + 3 * c + (i >> 2)][i & 3]; }\n"
++  "int fc_npiv(int c) { return fc_int(c, 0); }\n"
++  "int fc_piv(int c, int i) { return fc_int(c, 1 + i); }\n"
++  "int fc_piece_word(int c, int k) { return fc[13 + 2 * c + (k >> 2)][k & 3]; }\n"
++  "ivec2 fc_coef(int c, int k, int t) {\n"
++  "  int e = (c * 8 + k) * 22 + t;\n"
++  "  ivec4 s = fc[19 + (e >> 1)];\n"
++  "  return (e & 1) == 0 ? s.xy : s.zw;\n"
++  "}\n"
++  "int fc_clamp_piv(int c, int s) { return clamp(s, fc_piv(c, 0), fc_piv(c, fc_npiv(c) - 1)); }\n"
++  // a (96-bit two's complement, x lowest) += coefficient * t, t < 2^21.
++  "void fc_madd(inout uvec3 a, ivec2 coef, uint t) {\n"
++  "  uint m, l, c0, c1, c2;\n"
++  "  umulExtended(uint(coef.x), t, m, l);\n"
++  "  a.x = uaddCarry(a.x, l, c0);\n"
++  "  a.y = uaddCarry(a.y, m, c1);\n"
++  "  a.y = uaddCarry(a.y, c0, c2);\n"
++  "  a.z += c1 + c2;\n"
++  "  int mh, lh;\n"
++  "  imulExtended(coef.y, int(t), mh, lh);\n"
++  "  a.y = uaddCarry(a.y, uint(lh), c0);\n"
++  "  a.z += uint(mh) + c0;\n"
++  "}\n"
++  // max(a, 0) >> n, clipped to 0xFFFF (clauses 5.4.2.3.2 and 5.4.2.3.3).
++  "int fc_mapped(uvec3 a, int n) {\n"
++  "  if (int(a.z) < 0) return 0;\n"
++  "  uvec3 r;\n"
++  "  if (n >= 64) { r = uvec3(a.z >> (n - 64), 0u, 0u); }\n"
++  "  else if (n >= 32) { int k = n - 32; r = uvec3(k == 0 ? a.y : (a.y >> k) | (a.z << (32 - k)), a.z >> k, 0u); }\n"
++  "  else { int k = n; r = uvec3(k == 0 ? a.x : (a.x >> k) | (a.y << (32 - k)), k == 0 ? a.y : (a.y >> k) | (a.z << (32 - k)), a.z >> k); }\n"
++  "  if (r.y != 0u || r.z != 0u || r.x > 65535u) return 65535;\n"
++  "  return int(r.x);\n"
++  "}\n"
++  // (a * b) >> 20 for a, b < 2^21.
++  "uint fc_mul20(uint a, uint b) { uint m, l; umulExtended(a, b, m, l); return (m << 12) | (l >> 20); }\n"
++  // Clause 5.4.2.3.3; s0 is the down-sampled BL luma.
++  "int fc_mmr(int c, int k, int s0, int s1, int s2) {\n"
++  "  int bd = fc[0].y, order = fc_piece_word(c, k) & 255;\n"
++  "  uint a0 = uint(fc_clamp_piv(0, s0)), a1 = uint(fc_clamp_piv(1, s1)), a2 = uint(fc_clamp_piv(2, s2));\n"
++  "  uint t[22];\n"
++  "  for (int i = 0; i < 22; i++) t[i] = 0u;\n"
++  "  t[0] = 1u << 20;\n"
++  "  uint b1 = uint(20 - bd), b2 = uint(20 - 2 * bd);\n"
++  "  t[1] = a0 << b1; t[2] = a1 << b1; t[3] = a2 << b1;\n"
++  "  t[4] = (a0 * a1) << b2; t[5] = (a0 * a2) << b2; t[6] = (a1 * a2) << b2;\n"
++  "  t[7] = fc_mul20(t[4], t[3]);\n"
++  "  if (order >= 2) {\n"
++  "    t[8] = (a0 * a0) << b2; t[9] = (a1 * a1) << b2; t[10] = (a2 * a2) << b2;\n"
++  "    t[11] = fc_mul20(t[4], t[4]); t[12] = fc_mul20(t[5], t[5]); t[13] = fc_mul20(t[6], t[6]); t[14] = fc_mul20(t[7], t[7]);\n"
++  "  }\n"
++  "  if (order >= 3) {\n"
++  "    t[15] = fc_mul20(t[1], t[8]); t[16] = fc_mul20(t[2], t[9]); t[17] = fc_mul20(t[3], t[10]);\n"
++  "    t[18] = fc_mul20(t[4], t[11]); t[19] = fc_mul20(t[5], t[12]); t[20] = fc_mul20(t[6], t[13]); t[21] = fc_mul20(t[7], t[14]);\n"
++  "  }\n"
++  "  uvec3 a = uvec3(0u);\n"
++  "  int n = 1 + 7 * order;\n"
++  "  for (int i = 0; i < n; i++) fc_madd(a, fc_coef(c, k, i), t[i]);\n"
++  "  return fc_mapped(a, 4 + fc[0].x);\n"
++  "}\n"
++  // Clause 5.4.2.3.3's BL luma at chroma position q: [1 2 1] on two rows.
++  "int fc_down(ivec2 q) {\n"
++  "  int x = 2 * q.x, y = 2 * q.y;\n"
++  "  int top = (fc_bl(0, ivec2(x - 1, y)) + 2 * fc_bl(0, ivec2(x, y)) + fc_bl(0, ivec2(x + 1, y)) + 2) >> 2;\n"
++  "  int bot = (fc_bl(0, ivec2(x - 1, y + 1)) + 2 * fc_bl(0, ivec2(x, y + 1)) + fc_bl(0, ivec2(x + 1, y + 1)) + 2) >> 2;\n"
++  "  return (top + bot + 1) >> 1;\n"
++  "}\n"
++  // Clause 5.4.3.2 LINEAR_DZ, clamped at vdr_in_max; saturated at 2^30,
++  // beyond which clause 5.4.3.3 clips the same way.
++  "int fc_nlq(int c, int e) {\n"
++  "  return texelFetch(lut, ivec2(e, c), 0).g;\n"
++  "}\n"
++  // Clause 5.4.3.3 for a PQ base layer; returns h << (16 - hdr) / 65535.
++  "float fc_out(int v, int r) {\n"
++  "  int hdr = fc[0].w;\n"
++  "  int h = v + (fc[1].y != 0 ? 0 : r) + (1 << (15 - hdr));\n"
++  "  h = clamp(h >> (16 - hdr), 0, (1 << hdr) - 1);\n"
++  "  return float(h << (16 - hdr)) / 65535.0;\n"
++  "}\n"
++  // The frame's table (fel_compose_table): the mapped value of a
++  // polynomial piece, or the negative of 1 + the MMR piece index. MMR needs
++  // the three BL samples and is computed here.
++  "int fc_map_poly(int c, int s) {\n"
++  "  return texelFetch(lut, ivec2(s, c), 0).r;\n"
++  "}\n"
++  "int fc_map(int c, ivec2 q, int s) {\n"
++  "  int value = texelFetch(lut, ivec2(s, c), 0).r;\n"
++  "  if (value >= 0) return value;\n"
++  "  return fc_mmr(c, -value - 1, fc_down(q), fc_bl(1, q), fc_bl(2, q));\n"
++  "}\n";
++
++// Annex B.3's vertical EL filters: EL width x BL height (Y) or half of each
++// (Cb, Cr), clipped to 0..0xFFFF.
++static const char fel_compose_glsl_v_luma[] =
++  "ivec2 q = ivec2(gl_FragCoord.xy);\n"
++  "color = vec4(float(fc_el_v(0, q.x, q.y)) / 65535.0, 0.0, 0.0, 1.0);\n";
++
++static const char fel_compose_glsl_v_chroma[] =
++  "ivec2 q = ivec2(gl_FragCoord.xy);\n"
++  "color = vec4(float(fc_el_v(1, q.x, q.y)) / 65535.0, float(fc_el_v(2, q.x, q.y)) / 65535.0, 0.0, 1.0);\n";
++
++static const char fel_compose_glsl_luma[] =
++  "ivec2 q = ivec2(gl_FragCoord.xy);\n"
++  "int v = fc_map_poly(0, fc_bl(0, q));\n"
++  "color = vec4(fc_out(v, fc_nlq(0, fc_el_at(0, q))), 0.0, 0.0, 1.0);\n";
++
++static const char fel_compose_glsl_chroma_poly[] =
++  "ivec2 q = ivec2(gl_FragCoord.xy);\n"
++  "int vb = fc_map_poly(1, fc_bl(1, q)), vr = fc_map_poly(2, fc_bl(2, q));\n"
++  "color = vec4(fc_out(vb, fc_nlq(1, fc_el_at(1, q))), fc_out(vr, fc_nlq(2, fc_el_at(2, q))), 0.0, 1.0);\n";
++
++static const char fel_compose_glsl_chroma[] =
++  "ivec2 q = ivec2(gl_FragCoord.xy);\n"
++  "int vb = fc_map(1, q, fc_bl(1, q)), vr = fc_map(2, q, fc_bl(2, q));\n"
++  "color = vec4(fc_out(vb, fc_nlq(1, fc_el_at(1, q))), fc_out(vr, fc_nlq(2, fc_el_at(2, q))), 0.0, 1.0);\n";
++
++#ifndef FEL_COMPOSE_CPU_ONLY
++// Each workgroup writes 64 by 8 pixels. Its 32 EL columns and seven halo
++// columns fit in a row of shared memory. Reuse the source rows for vertical
++// filtering, and clip that intermediate result before the horizontal taps.
++enum {
++  FC_TILE_X = 32,
++  FC_TILE_Y = 8,
++  FC_TILE_SHARED_BYTES = 2 * FC_TILE_Y * (FC_TILE_X + 7) * sizeof(uint32_t),
++};
++static const char fel_compose_glsl_tile_header[] =
++  "shared uint tile[8][39], raw_tile[8][39];\n"
++  "int fc_shared_v(int c, int x, int local_y) {\n"
++  "  int k = (local_y >> 1) + 2;\n"
++  "  uint part = c <= 1 ? 0u : 16u;\n"
++  "  int a = int((raw_tile[k - 1][x] >> part) & 65535u);\n"
++  "  int b = int((raw_tile[k][x] >> part) & 65535u);\n"
++  "  int d = int((raw_tile[k + 1][x] >> part) & 65535u);\n"
++  "  int v;\n"
++  "  if (c == 0) {\n"
++  "    v = (local_y & 1) == 0 ? (-3 * int(raw_tile[k - 2][x]) + 29 * a + 111 * b - 9 * d + 64) >> 7 :\n"
++  "      (-9 * a + 111 * b + 29 * d - 3 * int(raw_tile[k + 2][x]) + 64) >> 7;\n"
++  "  } else {\n"
++  "    v = ((local_y & 1) == 0 ? 64 * a + 192 * b + 128 : 192 * b + 64 * d + 128) >> 8;\n"
++  "  }\n"
++  "  return clamp(v, 0, 65535);\n"
++  "}\n"
++  "int fc_tile_odd(int c, ivec2 local) {\n"
++  "  uint part = c <= 1 ? 0u : 16u;\n"
++  "  const int tap[4] = int[4](22, 94, -524, 2456);\n"
++  "  int s = 2048;\n"
++  "  for (int i = 0; i < 4; i++) {\n"
++  "    int a = int((tile[local.y][local.x + i] >> part) & 65535u);\n"
++  "    int b = int((tile[local.y][local.x + 7 - i] >> part) & 65535u);\n"
++  "    s += tap[i] * (a + b);\n"
++  "  }\n"
++  "  return clamp(s >> 12, 0, 65535);\n"
++  "}\n"
++  "uint fc_tile_chroma_in(int x, int y) { return uint(fc_el(1, ivec2(x, y))) | (uint(fc_el(2, ivec2(x, y))) << 16); }\n"
++  "uint fc_tile_chroma_v(int x, int y) { return uint(fc_shared_v(1, x, y)) | (uint(fc_shared_v(2, x, y)) << 16); }\n";
++
++static const char fel_compose_glsl_tile_luma[] =
++  "ivec2 g = ivec2(gl_GlobalInvocationID.xy);\n"
++  "ivec2 local = ivec2(gl_LocalInvocationID.xy);\n"
++  "int last = imageSize(fc_target).x / 2 - 1;\n"
++  "int x = g.x - 3;\n"
++  "int y0 = int(gl_WorkGroupID.y) * 4 + local.y - 2;\n"
++  "raw_tile[local.y][local.x] = uint(fc_el(0, ivec2(clamp(x, 0, last), y0)));\n"
++  "if (local.x < 7) raw_tile[local.y][local.x + 32] = uint(fc_el(0, ivec2(clamp(x + 32, 0, last), y0)));\n"
++  "barrier();\n"
++  "tile[local.y][local.x] = uint(fc_shared_v(0, local.x, local.y));\n"
++  "if (local.x < 7) tile[local.y][local.x + 32] = uint(fc_shared_v(0, local.x + 32, local.y));\n"
++  "barrier();\n"
++  "ivec2 q = ivec2(2 * g.x, g.y);\n"
++  "if (all(lessThan(q, imageSize(fc_target)))) {\n"
++  "  int even_el = int(tile[local.y][local.x + 3]);\n"
++  "  float y = fc_out(fc_map_poly(0, fc_bl(0, q)), fc_nlq(0, even_el));\n"
++  "  imageStore(fc_target, q, vec4(y, 0.0, 0.0, 1.0));\n"
++  "  q.x++;\n"
++  "  y = fc_out(fc_map_poly(0, fc_bl(0, q)), fc_nlq(0, fc_tile_odd(0, local)));\n"
++  "  imageStore(fc_target, q, vec4(y, 0.0, 0.0, 1.0));\n"
++  "}\n";
++
++static const char fel_compose_glsl_tile_chroma[] =
++  "ivec2 g = ivec2(gl_GlobalInvocationID.xy);\n"
++  "ivec2 local = ivec2(gl_LocalInvocationID.xy);\n"
++  "int last = imageSize(fc_target).x / 2 - 1;\n"
++  "int x = g.x - 3;\n"
++  "int y0 = int(gl_WorkGroupID.y) * 4 + local.y - 2;\n"
++  "raw_tile[local.y][local.x] = fc_tile_chroma_in(clamp(x, 0, last), y0);\n"
++  "if (local.x < 7) raw_tile[local.y][local.x + 32] = fc_tile_chroma_in(clamp(x + 32, 0, last), y0);\n"
++  "barrier();\n"
++  "tile[local.y][local.x] = fc_tile_chroma_v(local.x, local.y);\n"
++  "if (local.x < 7) tile[local.y][local.x + 32] = fc_tile_chroma_v(local.x + 32, local.y);\n"
++  "barrier();\n"
++  "ivec2 q = ivec2(2 * g.x, g.y);\n"
++  "if (all(lessThan(q, imageSize(fc_target)))) {\n"
++  "  uint even_el = tile[local.y][local.x + 3];\n"
++  "  float cb = fc_out(fc_map_poly(1, fc_bl(1, q)), fc_nlq(1, int(even_el & 65535u)));\n"
++  "  float cr = fc_out(fc_map_poly(2, fc_bl(2, q)), fc_nlq(2, int(even_el >> 16)));\n"
++  "  imageStore(fc_target, q, vec4(cb, cr, 0.0, 1.0));\n"
++  "  q.x++;\n"
++  "  cb = fc_out(fc_map_poly(1, fc_bl(1, q)), fc_nlq(1, fc_tile_odd(1, local)));\n"
++  "  cr = fc_out(fc_map_poly(2, fc_bl(2, q)), fc_nlq(2, fc_tile_odd(2, local)));\n"
++  "  imageStore(fc_target, q, vec4(cb, cr, 0.0, 1.0));\n"
++  "}\n";
++
++// One layer's planes: the texture and channel holding each component, as
++// UNORM16 with the code shifted left by packed_shift.
++struct fel_compose_layer {
++  pl_tex tex[3];
++  int channel[3];
++  int packed_shift, flipped_components;
++};
++
++struct fel_compose_gpu {
++  pl_dispatch dispatch;
++  pl_tex luma, chroma, v_luma, v_chroma, unused, table;
++  int32_t u[FC_U_SIZE][4];
++  int32_t table_data[FEL_COMPOSE_TABLE_ROWS][FEL_COMPOSE_TABLE_WIDTH][2];
++  struct fel_compose_params table_params;
++  bool table_valid;
++};
++
++struct fel_compose_formats {
++  pl_fmt luma, chroma, table;
++};
++
++static inline bool fel_compose_find_formats(pl_gpu gpu, struct fel_compose_formats *formats) {
++  const enum pl_fmt_caps scratch = PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_SAMPLEABLE |
++                                   PL_FMT_CAP_LINEAR;
++  if (gpu->limits.max_tex_2d_dim < FEL_COMPOSE_TABLE_WIDTH)
++    return false;
++  // Host bits select a non-opaque, unpadded format with ordered 32-bit
++  // components, which is the upload layout of table_data.
++  *formats = (struct fel_compose_formats) {
++      .luma = pl_find_fmt(gpu, PL_FMT_UNORM, 1, 16, 16, scratch),
++      .chroma = pl_find_fmt(gpu, PL_FMT_UNORM, 2, 16, 16, scratch),
++      .table = pl_find_fmt(gpu, PL_FMT_SINT, 2, 32, 32, PL_FMT_CAP_SAMPLEABLE),
++  };
++  return formats->luma && formats->chroma && formats->table;
++}
++
++static inline bool fel_compose_prepare_table(struct fel_compose_gpu *state, pl_gpu gpu,
++                                            const struct fel_compose_formats *formats) {
++  if (!state->table) {
++    state->table = pl_tex_create(gpu, pl_tex_params(
++        .w = FEL_COMPOSE_TABLE_WIDTH, .h = FEL_COMPOSE_TABLE_ROWS,
++        .format = formats->table, .sampleable = true, .host_writable = true));
++  }
++  return state->table && state->table->params.sampleable &&
++         state->table->params.host_writable;
++}
++
++static inline pl_tex fel_compose_target(pl_gpu gpu, pl_tex *t, int w, int h, pl_fmt fmt) {
++  if (*t && ((*t)->params.w != w || (*t)->params.h != h)) pl_tex_destroy(gpu, t);
++  if (!*t) {
++    *t = pl_tex_create(gpu, pl_tex_params(.w = w, .h = h, .format = fmt,
++                                          .sampleable = true, .renderable = true,
++                                          .storable = fmt->caps & PL_FMT_CAP_STORABLE,
++                                          .host_readable = fmt->caps & PL_FMT_CAP_HOST_READABLE));
++  }
++  return *t;
++}
++
++// ev0/ev1 are the vertical pass's results, or (an EL at BL size, or the
++// vertical pass itself) a 1x1 placeholder the body never reads. libplacebo
++// binds each texture once, and the layers often share one (Cb and Cr
++// interleaved in a mapped P010 surface), so each distinct texture becomes
++// one descriptor fct<n> and the shader's names are #defined onto them.
++static inline bool fel_compose_pass(struct fel_compose_gpu *state, pl_tex target, const struct fel_compose_layer *bl,
++                                    const struct fel_compose_layer *el, pl_tex ev0, pl_tex ev1,
++                                    const char *body) {
++  static const char *names[9] = {"bl0", "bl1", "bl2", "el0", "el1", "el2", "ev0", "ev1", "lut"};
++  static const char *slots[9] = {"fct0", "fct1", "fct2", "fct3", "fct4", "fct5", "fct6", "fct7", "fct8"};
++  const pl_tex objects[9] = {bl->tex[0], bl->tex[1], bl->tex[2], el->tex[0], el->tex[1], el->tex[2],
++                             ev0 ? ev0 : state->unused, ev1 ? ev1 : state->unused,
++                             state->table};
++  struct pl_shader_desc d[10];
++  int count = 0;
++  bool tiled = body == fel_compose_glsl_tile_luma || body == fel_compose_glsl_tile_chroma;
++  char header[sizeof(fel_compose_glsl_header) + sizeof(fel_compose_glsl_tile_header) + 10 * 32];
++  int used = snprintf(header, sizeof(header), "#define fc_transport %d\n", FC_U_TRANSPORT);
++  for (int i = 0; i < 9; i++) {
++    int slot = 0;
++    while (slot < count && d[slot].binding.object != objects[i]) slot++;
++    if (slot == count)
++      d[count++] = (struct pl_shader_desc){
++          .desc = {.name = slots[slot], .type = PL_DESC_SAMPLED_TEX},
++          .binding = {.object = objects[i],
++                      .address_mode = PL_TEX_ADDRESS_CLAMP,
++                      .sample_mode = PL_TEX_SAMPLE_NEAREST}};
++    used += snprintf(header + used, sizeof(header) - used, "#define %s %s\n", names[i], slots[slot]);
++  }
++  snprintf(header + used, sizeof(header) - used, "%s%s", fel_compose_glsl_header,
++           tiled ? fel_compose_glsl_tile_header : "");
++  if (tiled)
++    d[count++] = (struct pl_shader_desc){
++        .desc = {.name = "fc_target", .type = PL_DESC_STORAGE_IMG,
++                 .access = PL_DESC_ACCESS_WRITEONLY},
++        .binding = {.object = target}};
++  struct pl_var var = pl_var_ivec4("fc");
++  var.dim_a = FC_U_SIZE;
++  struct pl_shader_var v = {.var = var, .data = state->u, .dynamic = true};
++  pl_shader sh = pl_dispatch_begin(state->dispatch);
++  bool ok = pl_shader_custom(sh, &(struct pl_custom_shader){
++      .description = FEL_COMPOSE_METHOD, .header = header, .body = body,
++      .input = PL_SHADER_SIG_NONE, .output = tiled ? PL_SHADER_SIG_NONE : PL_SHADER_SIG_COLOR,
++      .descriptors = d, .num_descriptors = count, .variables = &v, .num_variables = 1,
++      .output_w = tiled ? 0 : target->params.w, .output_h = tiled ? 0 : target->params.h,
++      .compute = tiled, .compute_shmem = tiled ? FC_TILE_SHARED_BYTES : 0,
++      .compute_group_size = {tiled ? FC_TILE_X : 0, tiled ? FC_TILE_Y : 0}});
++  if (!ok) {
++    pl_dispatch_abort(state->dispatch, &sh);
++    return false;
++  }
++  if (tiled) {
++    const int block_w = FC_TILE_X * 2;
++    int w = target->params.w, h = target->params.h;
++    return pl_dispatch_compute(state->dispatch, pl_dispatch_compute_params(
++        .shader = &sh,
++        .dispatch_size = {(w + block_w - 1) / block_w, (h + FC_TILE_Y - 1) / FC_TILE_Y, 1}));
++  }
++  return pl_dispatch_finish(state->dispatch,
++                            pl_dispatch_params(.shader = &sh, .target = target));
++}
++
++// Composes one frame. width x height is the BL; the EL is the same size or
++// half of it. On success *luma (R16) and *chroma (RG16, Cb then Cr) hold the
++// composed codes << (16 - hdr_bit_depth). Returns NULL or why it refused.
++static inline const char *fel_compose_render(struct fel_compose_gpu *state, pl_log log, pl_gpu gpu,
++                                             const struct fel_compose_params *p,
++                                             const struct fel_compose_formats *formats,
++                                             const struct fel_compose_layer *bl,
++                                             const struct fel_compose_layer *el,
++                                             int width, int height, int el_width, int el_height,
++                                             pl_tex *luma, pl_tex *chroma) {
++  const char *why = fel_compose_check(p);
++  if (why) return why;
++  if (gpu->glsl.version < 400 || !gpu->glsl.vulkan)
++    return "CCM 001 composition needs Vulkan GLSL 4.00 integer arithmetic";
++  if (width < 2 || height < 2 || (width & 1) || (height & 1))
++    return "CCM 001 composition: BL must have positive even dimensions";
++  int scale = el_width == width && el_height == height ? 1 :
++              2 * el_width == width && 2 * el_height == height ? 2 : 0;
++  if (!scale) return "CCM 001 composition: EL must be BL size or half of it";
++  if (!state->dispatch) state->dispatch = pl_dispatch_create(log, gpu);
++  if (!state->dispatch ||
++      !fel_compose_target(gpu, &state->luma, width, height, formats->luma) ||
++      !fel_compose_target(gpu, &state->chroma, width / 2, height / 2, formats->chroma) ||
++      !fel_compose_target(gpu, &state->unused, 1, 1, formats->chroma))
++    return "CCM 001 composition: renderable UNORM16 R and RG targets";
++  // The same composition parameters can accompany different per-frame
++  // display metadata. Reuse the table only on an exact parameter match.
++  if (!state->table_valid ||
++      memcmp(&state->table_params, p, sizeof(*p)) != 0) {
++    fel_compose_table(p, state->table_data);
++    if (!pl_tex_upload(gpu, pl_tex_transfer_params(.tex = state->table,
++                                                    .ptr = state->table_data)))
++      return "CCM 001 composition: mapping table upload";
++    memcpy(&state->table_params, p, sizeof(*p));
++    state->table_valid = true;
++  }
++  fel_compose_pack(p, scale, bl->channel, el->channel, state->u);
++  const int32_t transport[2][4] = {
++      {width, height, bl->packed_shift, bl->flipped_components},
++      {el_width, el_height, el->packed_shift, el->flipped_components},
++  };
++  memcpy(&state->u[FC_U_TRANSPORT], transport, sizeof(transport));
++  bool mmr = fel_compose_chroma_has_mmr(p);
++  // Both output planes must have an even width for adjacent-pixel writes.
++  bool tiled = scale == 2 && width % 4 == 0 && !mmr && gpu->glsl.compute &&
++               gpu->glsl.max_shmem_size >= FC_TILE_SHARED_BYTES &&
++               gpu->glsl.max_group_threads >= FC_TILE_X * FC_TILE_Y &&
++               gpu->glsl.max_group_size[0] >= FC_TILE_X && gpu->glsl.max_group_size[1] >= FC_TILE_Y &&
++               state->luma->params.storable && state->chroma->params.storable;
++  pl_tex ev0 = NULL, ev1 = NULL;
++  if (scale == 2 && !tiled) {
++    if (!(ev0 = fel_compose_target(gpu, &state->v_luma, el_width, height, formats->luma)) ||
++        !(ev1 = fel_compose_target(gpu, &state->v_chroma, el_width / 2, height / 2, formats->chroma)))
++      return "CCM 001 composition: renderable UNORM16 R and RG targets";
++    if (!fel_compose_pass(state, ev0, bl, el, NULL, NULL, fel_compose_glsl_v_luma) ||
++        !fel_compose_pass(state, ev1, bl, el, NULL, NULL, fel_compose_glsl_v_chroma))
++      return "CCM 001 composition shader dispatch";
++  }
++  const char *luma_body = tiled ? fel_compose_glsl_tile_luma : fel_compose_glsl_luma;
++  const char *chroma_body = tiled ? fel_compose_glsl_tile_chroma :
++                            mmr ? fel_compose_glsl_chroma : fel_compose_glsl_chroma_poly;
++  if (!fel_compose_pass(state, state->luma, bl, el, ev0, ev1, luma_body) ||
++      !fel_compose_pass(state, state->chroma, bl, el, ev0, ev1, chroma_body))
++    return "CCM 001 composition shader dispatch";
++  *luma = state->luma;
++  *chroma = state->chroma;
++  return NULL;
++}
++
++// The composed picture as a libplacebo frame: Dolby Vision colour with the
++// RPU's matrices and offsets, no reshaping (no pivots), no NLQ and no
++// enhancement layer. *dovi receives the metadata the frame points at.
++static inline struct pl_frame fel_compose_frame(pl_tex luma, pl_tex chroma, int hdr_bit_depth,
++                                                const struct pl_dovi_metadata *rpu,
++                                                struct pl_dovi_metadata *dovi) {
++  *dovi = *rpu;
++  for (int c = 0; c < 3; c++)
++    dovi->comp[c].num_pivots = 0;
++  dovi->nlq_active = false;
++  return (struct pl_frame){
++      .num_planes = 2,
++      .planes = {{.texture = luma, .components = 1,
++                  .component_mapping = {0, PL_CHANNEL_NONE, PL_CHANNEL_NONE, PL_CHANNEL_NONE}},
++                 {.texture = chroma, .components = 2,
++                  .component_mapping = {1, 2, PL_CHANNEL_NONE, PL_CHANNEL_NONE}}},
++      .repr = {.sys = PL_COLOR_SYSTEM_DOLBYVISION, .levels = PL_COLOR_LEVELS_FULL,
++               .alpha = PL_ALPHA_NONE, .dovi = dovi,
++               .bits = {.sample_depth = 16, .color_depth = hdr_bit_depth,
++                        .bit_shift = 16 - hdr_bit_depth}}};
++}
++
++static inline void fel_compose_destroy(struct fel_compose_gpu *state, pl_gpu gpu) {
++  pl_tex_destroy(gpu, &state->luma);
++  pl_tex_destroy(gpu, &state->chroma);
++  pl_tex_destroy(gpu, &state->v_luma);
++  pl_tex_destroy(gpu, &state->v_chroma);
++  pl_tex_destroy(gpu, &state->unused);
++  pl_tex_destroy(gpu, &state->table);
++  state->table_valid = false;
++  pl_dispatch_destroy(&state->dispatch);
++  state->table_valid = false;
++}
++#endif  // FEL_COMPOSE_CPU_ONLY
++#endif
+diff --git a/src/fel_compose_rpu.h b/src/fel_compose_rpu.h
+new file mode 100644
+index 00000000..5187c48d
+--- /dev/null
++++ b/src/fel_compose_rpu.h
+@@ -0,0 +1,161 @@
++// SPDX-License-Identifier: Apache-2.0
++#ifndef ROG_FEL_COMPOSE_RPU_H
++#define ROG_FEL_COMPOSE_RPU_H
++
++#include <libdovi/rpu_parser.h>
++#include "fel_compose.h"
++
++// libdovi preserves the transmitted fixed-point fields but splits each
++// coefficient into its signed integer and unsigned fractional parts.
++static inline bool fel_rpu_coefficients(int64_t *out, const DoviI64Data *whole,
++                                        const DoviU64Data *frac, size_t count,
++                                        int64_t bound, int64_t unit)
++{
++    if (!whole || !frac || whole->len != count || frac->len != count ||
++        !whole->data || !frac->data)
++        return false;
++    for (size_t i = 0; i < count; i++) {
++        if (whole->data[i] < -bound || whole->data[i] >= bound ||
++            frac->data[i] >= (uint64_t) unit)
++            return false;
++        out[i] = whole->data[i] * unit + (int64_t) frac->data[i];
++    }
++    return true;
++}
++
++static inline bool fel_rpu_curve(struct fel_compose_params *out,
++                                 const DoviReshapingCurve *curve, int c,
++                                 int64_t unit)
++{
++    size_t count = curve->pivots.len;
++    if (count < 2 || count > FEL_COMPOSE_PIVOTS ||
++        curve->num_pivots_minus2 != count - 2 || !curve->pivots.data)
++        return false;
++
++    // The bitstream carries pivot deltas, not absolute sample codes.
++    out->map[c].num_pivots = count;
++    int pivot = 0;
++    for (size_t i = 0; i < count; i++) {
++        pivot += curve->pivots.data[i];
++        if (pivot > 1023)
++            return false;
++        out->map[c].pivot[i] = pivot;
++    }
++
++    size_t pieces = count - 1;
++    const DoviPolynomialCurve *polynomial = curve->polynomial;
++    const DoviMMRCurve *mmr = curve->mmr;
++    // libdovi's ABI exposes one mapping method per component. A curve
++    // containing both methods loses its piece order, so keep the prior route.
++    if (curve->mapping_idc == 0 && polynomial && !mmr) {
++        if (polynomial->poly_order_minus1.len != pieces ||
++            polynomial->linear_interp_flag.len != pieces ||
++            polynomial->poly_coef_int.len != pieces ||
++            polynomial->poly_coef.len != pieces)
++            return false;
++        for (size_t k = 0; k < pieces; k++) {
++            uint64_t order = polynomial->poly_order_minus1.data[k];
++            if (order > 1 || polynomial->linear_interp_flag.data[k] ||
++                !fel_rpu_coefficients(out->map[c].coef[k],
++                                      polynomial->poly_coef_int.list[k],
++                                      polynomial->poly_coef.list[k],
++                                      order + 2, 64, unit))
++                return false;
++            out->map[c].order[k] = order + 1;
++        }
++        return true;
++    }
++    if (curve->mapping_idc != 1 || !mmr || polynomial || c == 0 ||
++        mmr->mmr_order_minus1.len != pieces ||
++        mmr->mmr_constant_int.len != pieces || mmr->mmr_constant.len != pieces ||
++        mmr->mmr_coef_int.len != pieces || mmr->mmr_coef.len != pieces)
++        return false;
++
++    for (size_t k = 0; k < pieces; k++) {
++        unsigned order = (unsigned) mmr->mmr_order_minus1.data[k] + 1;
++        const DoviI64Data2D *whole = mmr->mmr_coef_int.list[k];
++        const DoviU64Data2D *frac = mmr->mmr_coef.list[k];
++        int64_t constant = mmr->mmr_constant_int.data[k];
++        uint64_t fraction = mmr->mmr_constant.data[k];
++        if (order > 3 || !whole || !frac || whole->len != order ||
++            frac->len != order || constant < -65536 || constant >= 65536 ||
++            fraction >= (uint64_t) unit)
++            return false;
++        out->map[c].mapping_idc[k] = 1;
++        out->map[c].order[k] = order;
++        out->map[c].coef[k][0] = constant * unit + (int64_t) fraction;
++        for (unsigned i = 0; i < order; i++) {
++            if (!fel_rpu_coefficients(&out->map[c].coef[k][1 + 7 * i],
++                                      whole->list[i], frac->list[i],
++                                      7, 65536, unit))
++                return false;
++        }
++    }
++    return true;
++}
++
++static inline bool fel_rpu_mapping(struct fel_compose_params *out,
++                                   const DoviRpuDataMapping *mapping)
++{
++    if (!mapping || !mapping->nlq || mapping->nlq_method_idc != 0 ||
++        mapping->nlq_num_pivots_minus2 != 0 ||
++        mapping->num_x_partitions_minus1 || mapping->num_y_partitions_minus1 ||
++        mapping->mapping_color_space || mapping->mapping_chroma_format_idc)
++        return false;
++    const DoviRpuDataNlq *nlq = mapping->nlq;
++    const int64_t unit = INT64_C(1) << out->coefficient_log2_denom;
++    bool has_residual = false;
++    for (int c = 0; c < 3; c++) {
++        if (!fel_rpu_curve(out, &mapping->curves[c], c, unit) ||
++            nlq->nlq_offset[c] > 1023 ||
++            nlq->linear_deadzone_slope_int[c] || nlq->linear_deadzone_threshold_int[c] ||
++            nlq->linear_deadzone_slope[c] >= (uint64_t) unit ||
++            nlq->linear_deadzone_threshold[c] >= (uint64_t) unit ||
++            nlq->vdr_in_max_int[c] > 1 || nlq->vdr_in_max[c] >= (uint64_t) unit)
++            return false;
++        out->nlq[c].offset = nlq->nlq_offset[c];
++        out->nlq[c].slope = nlq->linear_deadzone_slope[c];
++        out->nlq[c].threshold = nlq->linear_deadzone_threshold[c];
++        out->nlq[c].hdr_in_max = nlq->vdr_in_max_int[c] * unit + nlq->vdr_in_max[c];
++        has_residual |= out->nlq[c].slope || out->nlq[c].threshold;
++    }
++    return has_residual && !fel_compose_check(out);
++}
++
++// Match Cinema's bounded, fresh fixed-point P7 FEL subset. Do not alter
++// the established path for MEL or frames this decoder cannot represent
++// exactly with the libdovi ABI's per-component mapping kind.
++static inline bool fel_rpu_parameters(struct fel_compose_params *out,
++                                      const uint8_t *bytes, size_t size)
++{
++    if (!bytes || !size || size > 65536)
++        return false;
++    DoviRpuOpaque *rpu = dovi_parse_unspec62_nalu(bytes, size);
++    if (!rpu)
++        return false;
++    const DoviRpuDataHeader *h = dovi_rpu_get_header(rpu);
++    bool supported = false;
++    if (h && h->guessed_profile == 7 && h->el_type && !strcmp(h->el_type, "FEL") &&
++        !h->disable_residual_flag && !h->use_prev_vdr_rpu_flag &&
++        h->vdr_dm_metadata_present_flag && h->rpu_type == 2 && h->rpu_format == 18 &&
++        h->vdr_rpu_profile == 1 && !h->vdr_rpu_level && h->vdr_seq_info_present_flag &&
++        !h->chroma_resampling_explicit_filter_flag && h->vdr_rpu_normalized_idc == 1 &&
++        !h->reserved_zero_3bits && !h->bl_video_full_range_flag &&
++        !h->spatial_resampling_filter_flag && h->el_spatial_resampling_filter_flag &&
++        !h->coefficient_data_type && h->coefficient_log2_denom == 23 &&
++        h->bl_bit_depth_minus8 == 2 && h->el_bit_depth_minus8 == 2 &&
++        h->vdr_bit_depth_minus8 == 4) {
++        const DoviRpuDataMapping *mapping = dovi_rpu_get_data_mapping(rpu);
++        memset(out, 0, sizeof(*out));
++        out->coefficient_log2_denom = 23;
++        out->bl_bit_depth = out->el_bit_depth = 10;
++        out->hdr_bit_depth = 12;
++        supported = fel_rpu_mapping(out, mapping);
++        dovi_rpu_free_data_mapping(mapping);
++    }
++    dovi_rpu_free_header(h);
++    dovi_rpu_free(rpu);
++    return supported;
++}
++
++#endif
+diff --git a/src/renderer.c b/src/renderer.c
+index 73d57767..9ebd64a7 100644
+--- a/src/renderer.c
++++ b/src/renderer.c
+@@ -28,6 +28,9 @@
+ 
+ #ifdef PL_HAVE_LIBDOVI
+ #include <libdovi/rpu_parser.h>
++#ifdef PL_HAVE_DOVI
++#include "fel_compose_rpu.h"
++#endif
+ #endif
+ 
+ struct cached_frame {
+@@ -95,6 +98,9 @@ struct pl_renderer_t {
+     int prev_dither;
+     bool dovi_override_warned;
+     bool dovi_residual_warned;
++#if defined(PL_HAVE_DOVI) && defined(PL_HAVE_LIBDOVI)
++    struct fel_compose_gpu fel_compose;
++#endif
+ 
+     // For backwards compatibility
+     struct icc_state icc_fallback[2];
+@@ -187,6 +193,9 @@ static void renderer_uninit(pl_renderer rr)
+         rr->icc_fallback[i].error = 0;
+     }
+ 
++#if defined(PL_HAVE_DOVI) && defined(PL_HAVE_LIBDOVI)
++    fel_compose_destroy(&rr->fel_compose, rr->gpu);
++#endif
+     pl_dispatch_destroy(&rr->dp);
+ }
+ 
+@@ -401,6 +410,9 @@ struct pass_state {
+ 
+     // Cached copy of the `image->enhancement_layer`, so we can acquire/release it.
+     struct pl_frame enhancement_layer;
++#if defined(PL_HAVE_DOVI) && defined(PL_HAVE_LIBDOVI)
++    struct pl_dovi_metadata fel_composed_metadata;
++#endif
+ 
+     // Some extra plane metadata, inferred from `planes`
+     enum plane_type src_type[4];
+@@ -1431,7 +1443,8 @@ static bool plane_film_grain(struct pass_state *pass, int plane_idx,
+ {
+     const struct pl_frame *image = &pass->image;
+     pl_renderer rr = pass->rr;
+-    if (rr->errors & PL_RENDER_ERR_FILM_GRAIN)
++    if (image->film_grain.type == PL_FILM_GRAIN_NONE ||
++        (rr->errors & PL_RENDER_ERR_FILM_GRAIN))
+         return false;
+ 
+     struct img *img = &st->img;
+@@ -1456,7 +1469,6 @@ static bool plane_film_grain(struct pass_state *pass, int plane_idx,
+     };
+ 
+     switch (image->film_grain.type) {
+-    case PL_FILM_GRAIN_NONE: return false;
+     case PL_FILM_GRAIN_H274: break;
+     case PL_FILM_GRAIN_AV1:
+         grain_params.luma_tex = ref->plane.texture;
+@@ -1776,6 +1788,151 @@ static pl_shader sample_el(struct pass_state *pass, const struct pl_frame *el,
+ }
+ #endif // PL_HAVE_DOVI
+ 
++#if defined(PL_HAVE_DOVI) && defined(PL_HAVE_LIBDOVI)
++// Infer the effective format with the same integer texture ratios used by
++// pass_read_image. The visible-size checks below separately allow padding.
++static bool fel_compose_subsampled_by_two(int luma, int chroma)
++{
++    return chroma < luma && roundf((float) luma / chroma) == 2.0f;
++}
++
++static bool fel_compose_matching_siting(const struct pl_plane *bl,
++                                        const struct pl_plane *el)
++{
++    if (bl->shift_x != el->shift_x || bl->shift_y != el->shift_y)
++        return false;
++
++    // These are the effective locations admitted by the helper decoder.
++    return (bl->shift_x == -0.5f && (bl->shift_y == 0 || bl->shift_y == -0.5f)) ||
++           (bl->shift_x == 0 && bl->shift_y == 0);
++}
++
++static bool fel_compose_layer_from_frame(const struct pl_frame *frame,
++                                         int width, int height,
++                                         struct fel_compose_layer *layer,
++                                         const struct pl_plane *components[3])
++{
++    struct pl_bit_encoding bits = frame->repr.bits;
++    if (width < 2 || height < 2 || width % 2 || height % 2 ||
++        bits.sample_depth != 16 || bits.color_depth != 10 ||
++        (bits.bit_shift != 0 && bits.bit_shift != 6))
++        return false;
++    layer->packed_shift = bits.bit_shift;
++    for (int p = 0; p < frame->num_planes; p++) {
++        const struct pl_plane *plane = &frame->planes[p];
++        pl_tex tex = plane->texture;
++        if (!tex || !tex->params.sampleable || tex->params.format->type != PL_FMT_UNORM)
++            return false;
++        pl_fmt format = tex->params.format;
++        for (int k = 0; k < plane->components; k++) {
++            int c = plane->component_mapping[k];
++            if (c == PL_CHANNEL_NONE)
++                continue;
++            if (c < 0 || c >= 3 || layer->tex[c] ||
++                k >= format->num_components || format->component_depth[k] != 16 ||
++                format->sample_order[k] < 0 ||
++                format->sample_order[k] >= format->num_components ||
++                tex->params.w < (width >> (c != 0)) ||
++                tex->params.h < (height >> (c != 0)))
++                return false;
++            layer->tex[c] = tex;
++            layer->channel[c] = format->sample_order[k];
++            if (plane->flipped)
++                layer->flipped_components |= 1 << c;
++            components[c] = plane;
++        }
++    }
++    if (!layer->tex[0] || !layer->tex[1] || !layer->tex[2] ||
++        components[0]->shift_x || components[0]->shift_y ||
++        !fel_compose_matching_siting(components[1], components[2]))
++        return false;
++    for (int c = 1; c < 3; c++) {
++        if (!fel_compose_subsampled_by_two(layer->tex[0]->params.w, layer->tex[c]->params.w) ||
++            !fel_compose_subsampled_by_two(layer->tex[0]->params.h, layer->tex[c]->params.h))
++            return false;
++    }
++    return true;
++}
++
++// Return 0 to keep the historical route, 1 if the fixed-point master was
++// composed, and -1 on failure after all its inputs were admitted.
++static int fel_compose_native_view(struct pass_state *pass, struct pl_frame *view,
++                                   pl_fmt *master_format)
++{
++    const struct pl_frame *base = &pass->image;
++    const struct pl_frame *el = base->enhancement_layer;
++    pl_renderer rr = pass->rr;
++    if (!el || base->repr.sys != PL_COLOR_SYSTEM_DOLBYVISION ||
++        !base->repr.dovi || !base->repr.dovi->nlq_active ||
++        base->field != PL_FIELD_NONE || el->field != PL_FIELD_NONE ||
++        base->film_grain.type != PL_FILM_GRAIN_NONE ||
++        el->film_grain.type != PL_FILM_GRAIN_NONE ||
++        base->color.primaries != PL_COLOR_PRIM_BT_2020 ||
++        base->color.transfer != PL_COLOR_TRC_PQ ||
++        !rr->gpu->glsl.vulkan || rr->gpu->glsl.version < 400)
++        return 0;
++
++    int width = base->dovi_master_width;
++    int height = base->dovi_master_height;
++    pl_tex el_ref = el->planes[frame_ref(el)].texture;
++    if (!el_ref || el->crop.x0 != 0 || el->crop.y0 != 0 ||
++        el->crop.x1 < 0 || el->crop.x1 > el_ref->params.w ||
++        el->crop.y1 < 0 || el->crop.y1 > el_ref->params.h ||
++        floorf(el->crop.x1) != el->crop.x1 || floorf(el->crop.y1) != el->crop.y1)
++        return 0;
++    int el_width = el->crop.x1 ? (int) el->crop.x1 : el_ref->params.w;
++    int el_height = el->crop.y1 ? (int) el->crop.y1 : el_ref->params.h;
++    if (!((el_width == width && el_height == height) ||
++          (el_width == width / 2 && el_height == height / 2)))
++        return 0;
++
++    struct fel_compose_layer layers[2] = {0};
++    const struct pl_plane *bl_components[3], *el_components[3];
++    if (!fel_compose_layer_from_frame(base, width, height, &layers[0], bl_components) ||
++        !fel_compose_layer_from_frame(el, el_width, el_height, &layers[1], el_components) ||
++        !fel_compose_matching_siting(bl_components[1], el_components[1]))
++        return 0;
++    struct fel_compose_params params;
++    if (!fel_rpu_parameters(&params, base->dovi_rpu, base->dovi_rpu_size))
++        return 0;
++
++    // Match the helper's mapper input. Allow the ordinary route on devices
++    // without a renderable, linearly sampleable RGBA16 UNORM master.
++    pl_fmt format = pl_find_fmt(rr->gpu, PL_FMT_UNORM, 4, 16, 16,
++                                PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_SAMPLEABLE |
++                                PL_FMT_CAP_LINEAR);
++    struct fel_compose_formats formats;
++    if (!format || !fel_compose_find_formats(rr->gpu, &formats) ||
++        !fel_compose_prepare_table(&rr->fel_compose, rr->gpu, &formats))
++        return 0;
++
++    pl_tex luma, chroma;
++    const char *error = fel_compose_render(&rr->fel_compose, rr->log, rr->gpu,
++                                           &params, &formats, &layers[0], &layers[1],
++                                           width, height, el_width, el_height,
++                                           &luma, &chroma);
++    if (error) {
++        PL_ERR(rr, "%s", error);
++        return -1;
++    }
++    struct pl_frame picture = fel_compose_frame(luma, chroma, params.hdr_bit_depth,
++                                                base->repr.dovi, &pass->fel_composed_metadata);
++    // Keep original RPU, crop and colour intent. The acquired frame remains
++    // the release/IPC identity, with the original EL and NLQ metadata.
++    *view = *base;
++    view->num_planes = picture.num_planes;
++    view->planes[0] = picture.planes[0];
++    view->planes[1] = picture.planes[1];
++    view->planes[1].shift_x = bl_components[1]->shift_x;
++    view->planes[1].shift_y = bl_components[1]->shift_y;
++    view->enhancement_layer = NULL;
++    view->repr = picture.repr;
++    *master_format = format;
++    PL_TRACE(rr, "Dolby Vision native composition: %s", FEL_COMPOSE_METHOD);
++    return 1;
++}
++#endif
++
+ // This scales and merges all of the source images, and initializes pass->img.
+ static bool pass_read_image(struct pass_state *pass)
+ {
+@@ -1783,9 +1940,49 @@ static bool pass_read_image(struct pass_state *pass)
+     struct pl_frame *image = &pass->image;
+     pl_renderer rr = pass->rr;
+ 
++    int src_ref = pass->src_ref;
++    pl_assert(src_ref >= 0 && src_ref < image->num_planes);
++    pl_tex acquired_ref = image->planes[src_ref].texture;
++    // Reconstruct the full visible master before display management. Its native
++    // extent is independent of the user's crop and of allocated texture padding.
++    pl_rect2df read_crop = image->crop;
++    enum pl_lut_type source_lut = guess_frame_lut_type(image, false);
++    bool full_dovi_master = params->dovi_map && image->dovi_rpu &&
++        image->dovi_rpu_size && !image->icc &&
++        source_lut != PL_LUT_NATIVE && source_lut != PL_LUT_CONVERSION &&
++        !params->deband_params &&
++        !(image->field != PL_FIELD_NONE && params->deinterlace_params) &&
++        image->dovi_master_width > 0 && image->dovi_master_height > 0 &&
++        image->dovi_master_width <= acquired_ref->params.w &&
++        image->dovi_master_height <= acquired_ref->params.h;
++    for (int i = 0; i < params->num_hooks; i++)
++        full_dovi_master &= !(params->hooks[i]->stages & (PL_HOOK_RGB - 1));
++    if (full_dovi_master) {
++        read_crop = (pl_rect2df) {
++            .x1 = image->dovi_master_width,
++            .y1 = image->dovi_master_height,
++        };
++    }
++
++    bool enhancement_layer_composed = false;
++    pl_fmt native_master_format = NULL;
++#if defined(PL_HAVE_DOVI) && defined(PL_HAVE_LIBDOVI)
++    struct pl_frame composed_view;
++    int compose_status = full_dovi_master
++        ? fel_compose_native_view(pass, &composed_view, &native_master_format) : 0;
++    if (compose_status < 0) {
++        rr->errors |= PL_RENDER_ERR_SAMPLING;
++        pass->dovi_fatal = true;
++        return false;
++    }
++    if (compose_status > 0) {
++        image = &composed_view;
++        src_ref = 0;
++        enhancement_layer_composed = true;
++    }
++#endif
+     struct plane_state planes[4];
+-    struct plane_state *ref = &planes[pass->src_ref];
+-    pl_assert(pass->src_ref >= 0 && pass->src_ref < image->num_planes);
++    struct plane_state *ref = &planes[src_ref];
+ 
+     for (int i = 0; i < image->num_planes; i++) {
+         planes[i] = (struct plane_state) {
+@@ -1840,27 +2037,6 @@ static bool pass_read_image(struct pass_state *pass)
+ 
+     // Original ref texture, even after preprocessing
+     pl_tex ref_tex = ref->plane.texture;
+-    // Reconstruct the full visible master before display management. Its native
+-    // extent is independent of the user's crop and of allocated texture padding.
+-    pl_rect2df read_crop = image->crop;
+-    enum pl_lut_type source_lut = guess_frame_lut_type(image, false);
+-    bool full_dovi_master = params->dovi_map && image->dovi_rpu &&
+-        image->dovi_rpu_size && !image->icc &&
+-        source_lut != PL_LUT_NATIVE && source_lut != PL_LUT_CONVERSION &&
+-        !params->deband_params &&
+-        !(image->field != PL_FIELD_NONE && params->deinterlace_params) &&
+-        image->dovi_master_width > 0 && image->dovi_master_height > 0 &&
+-        image->dovi_master_width <= ref_tex->params.w &&
+-        image->dovi_master_height <= ref_tex->params.h;
+-    for (int i = 0; i < params->num_hooks; i++)
+-        full_dovi_master &= !(params->hooks[i]->stages & (PL_HOOK_RGB - 1));
+-    if (full_dovi_master) {
+-        read_crop = (pl_rect2df) {
+-            .x1 = image->dovi_master_width,
+-            .y1 = image->dovi_master_height,
+-        };
+-    }
+-
+ 
+     // Merge all compatible planes into 'combined' shaders
+     for (int i = 0; i < image->num_planes; i++) {
+@@ -2153,6 +2329,7 @@ static bool pass_read_image(struct pass_state *pass)
+         .sh     = sh,
+         .w      = pl_rect_w(ref_rounded),
+         .h      = pl_rect_h(ref_rounded),
++        .fmt    = native_master_format,
+         .repr   = ref->img.repr,
+         .color  = image->color,
+         .comps  = ref->img.repr.alpha == PL_ALPHA_NONE ? 3 : 4,
+@@ -2208,7 +2385,6 @@ static bool pass_read_image(struct pass_state *pass)
+         map_dovi = false;
+     }
+ 
+-    bool enhancement_layer_composed = false;
+     if (needs_conversion) {
+         if (pass->img.repr.sys == PL_COLOR_SYSTEM_XYZ) {
+             // XYZ is decoded in linear light, into the frame's tagged primaries

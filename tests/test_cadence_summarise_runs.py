@@ -13,6 +13,11 @@ sr = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sr)
 
 
+def display_info(crtc=152, active="yes"):
+    return {"i915_display_info": f'[CRTC:{crtc}:pipe A]:\n\tuapi: enable=yes, active={active}, '
+                                 'mode="2560x1600": 240 1125275 0x48 0x9\n'}
+
+
 def title_line(dropped, total):
     return (f'[1000.000]  -> xdg_toplevel@12.set_title("cadence dropped={dropped} '
             f'total={total} t=1.00")')
@@ -55,7 +60,8 @@ class Receipt(unittest.TestCase):
         run = Path(root) / label
         run.mkdir()
         (run / "trace.txt").write_text("")
-        (run / "capture.json").write_text(json.dumps({"vrr_samples": [[1.0, [152, 1]]]}))
+        (run / "capture.json").write_text(json.dumps(
+            {"before": display_info(), "vrr_samples": [[1.0, [152, 1]]]}))
         (run / "wayland-debug.log").write_text("\n".join(title_line(*t) for t in titles))
         if validity is not None:
             (run / "validity.json").write_text(json.dumps(validity))
@@ -79,6 +85,7 @@ class Receipt(unittest.TestCase):
             out = self.receipt(run)
             self.assertTrue(out["playback_confirmed"])
             self.assertEqual(out["playback_source"], "page title")
+            self.assertEqual(out["time_source"], "page-compositor surface")
             self.assertEqual(out["playback"]["last_total"], 48)
             self.assertIsNone(out["validity"])
             self.assertIsNone(out["lifecycle"])
@@ -169,6 +176,166 @@ class Receipt(unittest.TestCase):
                 sr.cadence.analyze, sr.wayland.report = saved
             self.assertIn("ioctl sd=None ioctl\u2192arm p95=None evasion max=None", out.getvalue())
 
+
+    def test_client_keeps_gate_fields_and_tail_reaches_both_reports(self):
+        import contextlib
+        import io
+        client = {"verdict": "even", "frames": 900, "expected_frames": 900.0,
+                  "within_1ms_of_period": 0.9, "held_over_period_12pct": 0.01,
+                  "collision_fraction": 0.02, "long_hold_times_s": [3.0],
+                  "fixed_refresh_departures": 2, "fixed_refresh_departure_fraction": 0.0022,
+                  "discarded": 1, "other_surfaces": {"9": 3}}
+        seen = []
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "runs"
+            runs.mkdir()
+            self.make_run(runs, "gtkvideo-win-60000-1001")
+            saved = sr.cadence.analyze, sr.wayland.report
+            sr.cadence.analyze = lambda *a, **k: seen.append(("flips", k["tail_s"])) or {"verdict": "even"}
+            sr.wayland.report = lambda *a, **k: seen.append(("client", k["tail_s"])) or dict(client)
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    sr.main(["x", str(runs), str(Path(tmp) / "out.json"), "--tail", "2.5"])
+            finally:
+                sr.cadence.analyze, sr.wayland.report = saved
+            doc = json.loads((Path(tmp) / "out.json").read_text())
+        self.assertEqual(seen, [("flips", 2.5), ("client", 2.5)])
+        self.assertEqual(doc["tail_s"], 2.5)
+        run = doc["runs"][0]
+        self.assertEqual(run["rate"], "60000/1001")
+        kept = run["client"]
+        for key in ("within_1ms_of_period", "held_over_period_12pct", "collision_fraction",
+                    "long_hold_times_s", "fixed_refresh_departures",
+                    "fixed_refresh_departure_fraction", "discarded"):
+            self.assertEqual(kept[key], client[key], key)
+        self.assertNotIn("other_surfaces", kept)
+        self.assertEqual(run["vrr"]["fraction_on"], 1.0)
+
+    def test_tail_defaults_to_zero(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "runs"
+            runs.mkdir()
+            self.make_run(runs, "showtime-fs-24")
+            saved = sr.cadence.analyze, sr.wayland.report
+            sr.cadence.analyze = lambda *a, **k: {"verdict": "even"}
+            sr.wayland.report = lambda *a, **k: {"verdict": "even"}
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    sr.main(["x", str(runs), str(Path(tmp) / "out.json")])
+            finally:
+                sr.cadence.analyze, sr.wayland.report = saved
+            doc = json.loads((Path(tmp) / "out.json").read_text())
+        self.assertEqual((doc["skip_s"], doc["window_s"], doc["tail_s"]), (6.0, 48.0, 0.0))
+
+class AnalysedWindowVrr(unittest.TestCase):
+    """VRR over the analysed window, not the whole capture."""
+
+    @staticmethod
+    def timeline():
+        # capture from 100.0 s, player presents from 102.0 s for 90 s, capture
+        # ends 3.5 s after the player; VRR engages 0.3 s after the first frame
+        samples = []
+        t = 100.0
+        while t <= 195.5:
+            samples.append([round(t, 3), [152, 1 if 102.3 <= t <= 192.0 else 0], [153, 0]])
+            t += 0.5
+        return {"before": display_info(), "vrr_samples": samples}
+
+    def run_receipt(self, clock_line, label="plurxargs-fs-24", windows=("--fs-window", "81")):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "runs"
+            run = runs / label
+            run.mkdir(parents=True)
+            (run / "trace.txt").write_text("")
+            (run / "capture.json").write_text(json.dumps(self.timeline()))
+            (run / "wayland-debug.log").write_text(clock_line)
+            seen = {}
+            saved = sr.cadence.analyze, sr.wayland.report
+
+            def client(*a, **k):
+                seen["client_window"] = k["window_s"]
+                return {"verdict": "even", "window_first_s": 108.0, "window_last_s": 189.0}
+            sr.cadence.analyze = lambda *a, **k: {"verdict": "even", "window_first_s": 108.01,
+                                                  "window_last_s": 188.99}
+            sr.wayland.report = client
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    sr.main(["x", str(runs), str(Path(tmp) / "out.json"), *windows])
+            finally:
+                sr.cadence.analyze, sr.wayland.report = saved
+            doc = json.loads((Path(tmp) / "out.json").read_text())
+        return doc, seen
+
+    def test_whole_capture_under_threshold_window_on(self):
+        doc, seen = self.run_receipt("[1.000] wp_presentation#5.clock_id(1)\n")
+        vrr = doc["runs"][0]["vrr"]
+        self.assertLess(vrr["fraction_on"], 0.95)            # the old gate would fail
+        self.assertEqual(vrr["window_fraction_on"], 1.0)
+        self.assertEqual(vrr["window_source"], "client")
+        self.assertEqual(vrr["window_samples"], 163)
+        self.assertEqual(doc["runs"][0]["client"]["clock_id"], 1)
+        self.assertEqual(seen["client_window"], 81.0)
+        self.assertEqual(doc["runs"][0]["window_s"], 81.0)
+
+    def test_crtc_id_comes_from_the_capture(self):
+        capture = {"before": display_info(201),
+                   "vrr_samples": [[1.0, [152, 0], [201, 1]], [2.0, [152, 0], [201, 1]]]}
+        vrr = sr.vrr_summary(capture, window=(0.0, 3.0), window_source="client")
+        self.assertEqual((vrr["crtc"], vrr["window_fraction_on"]), (201, 1.0))
+
+    def test_unknown_crtc_is_not_reported_as_off(self):
+        vrr = sr.vrr_summary({"vrr_samples": [[1.0, [152, 0]]]}, window=(0.0, 2.0))
+        self.assertIsNone(vrr["crtc"])
+        self.assertIsNone(vrr["fraction_on"])
+        self.assertIsNone(vrr["window_fraction_on"])
+        self.assertTrue(vrr["unknown"])
+
+    def test_unreadable_samples_are_not_reported_as_off(self):
+        def summary(*samples):
+            return sr.vrr_summary({"before": display_info(), "vrr_samples": list(samples)},
+                                  window=(0.0, 3.0))
+        lost = summary([1.0, [152, 0]], [2.0])
+        self.assertEqual((lost["unknown"], lost["window_fraction_on"]), (True, None))
+        off = summary([1.0, [152, 0]], [2.0, [152, 0]])
+        self.assertEqual((off["unknown"], off["window_fraction_on"]), (False, 0.0))
+
+    def test_flips_window_without_monotonic_presentation_clock(self):
+        doc, _ = self.run_receipt("")
+        vrr = doc["runs"][0]["vrr"]
+        self.assertEqual(vrr["window_source"], "flips")
+        self.assertEqual(vrr["window_fraction_on"], 1.0)
+
+    def test_window_per_mode(self):
+        doc, seen = self.run_receipt("", label="showtime-win-24",
+                                     windows=("--fs-window", "81", "--win-window", "36"))
+        self.assertEqual(seen["client_window"], 36.0)
+        self.assertEqual((doc["fs_window_s"], doc["win_window_s"], doc["window_s"]),
+                         (81.0, 36.0, 48.0))
+
+
+class FlipErrorPattern(unittest.TestCase):
+    """run-one.sh keeps only page-flip failure reports in journal-flip.txt."""
+
+    def pattern(self):
+        import re
+        text = (Path(__file__).resolve().parents[1] / "tools/cadence/run-one.sh").read_text()
+        found = re.search(r"^FLIP_ERRORS='([^']+)'$", text, re.M)
+        return re.compile(found[1], re.I)
+
+    def test_failures_match_and_benign_atomic_lines_do_not(self):
+        pattern = self.pattern()
+        for line in ("gnome-shell[2011]: Page flip failed: drmModeAtomicCommit: Invalid argument",
+                     "gnome-shell[2011]: Failed to post KMS update: drmModeAtomicCommit failed",
+                     "kernel: [drm] *ERROR* [CRTC:152:pipe A] flip_done timed out"):
+            self.assertTrue(pattern.search(line), line)
+        for line in ("gnome-shell[2011]: Using atomic mode setting",
+                     "kernel: atomic64_test: passed",
+                     "systemd[1]: Started Atomic Clock sync"):
+            self.assertFalse(pattern.search(line), line)
 
 if __name__ == "__main__":
     unittest.main()

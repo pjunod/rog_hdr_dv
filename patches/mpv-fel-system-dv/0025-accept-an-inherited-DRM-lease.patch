@@ -1,0 +1,217 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude Agent <claude-agent@invalid>
+Date: Sun, 20 Dec 2026 15:46:24 -0500
+Subject: [PATCH] drm: accept an inherited DRM lease with --drm-lease-fd
+
+A Wayland compositor can lend one output to a client through
+wp_drm_lease_device_v1: the client receives a DRM file descriptor that
+shows only the leased connector, CRTC and planes. mpv's DRM backends
+always opened a card themselves and installed a VT switcher, so they
+could not drive such an output from inside a desktop session.
+
+With --drm-lease-fd=N, vo_drm_init uses a close-on-exec copy of N
+instead of opening a card and leaves N to its owner, refuses a
+descriptor that is not KMS, and installs no VT switcher: the lessor owns
+the terminal and revokes the lease itself. A lessee is master of its
+lease from the start and the kernel refuses to drop it, so acquiring and
+releasing the CRTC no longer set or drop master for a lease. Connector,
+CRTC and plane selection are unchanged; the kernel's view of a lease
+leaves only the leased objects to select.
+---
+ DOCS/interface-changes/drm-lease-fd.txt |  1 +
+ DOCS/man/vo.rst                         | 12 ++++
+ video/out/drm_common.c                  | 77 ++++++++++++++++++-------
+ video/out/drm_common.h                  |  2 +
+ 4 files changed, 72 insertions(+), 20 deletions(-)
+ create mode 100644 DOCS/interface-changes/drm-lease-fd.txt
+
+diff --git a/DOCS/interface-changes/drm-lease-fd.txt b/DOCS/interface-changes/drm-lease-fd.txt
+new file mode 100644
+index 0000000..632ca40
+--- /dev/null
++++ b/DOCS/interface-changes/drm-lease-fd.txt
+@@ -0,0 +1 @@
++add `--drm-lease-fd`
+diff --git a/DOCS/man/vo.rst b/DOCS/man/vo.rst
+index b43e5d7..64c2e2b 100644
+--- a/DOCS/man/vo.rst
++++ b/DOCS/man/vo.rst
+@@ -607,6 +607,18 @@ Available video output drivers are:
+         Select the DRM device file to use. If specified this overrides automatic
+         card selection. (default: empty)
+ 
++    ``--drm-lease-fd=<fd>``
++        Use an inherited file descriptor for a DRM lease instead of opening a
++        DRM device, for example a lease that a Wayland compositor granted
++        through ``wp_drm_lease_device_v1``. mpv works on a copy and leaves the
++        inherited descriptor open for its owner, but marks both close-on-exec
++        so that no process mpv starts keeps the lease alive. The kernel shows a
++        lessee only its leased connector, CRTC and planes, so the default
++        connector and plane choices select them. mpv installs no virtual
++        terminal switcher and does not set or drop DRM master; the lease ends
++        when the lessor revokes it or every descriptor for it is closed.
++        ``--drm-device`` is ignored. (default: -1, open a device)
++
+     ``--drm-mode=<preferred|highest|N|WxH[@R]>``
+         Mode to use (resolution and frame rate).
+         Possible values:
+diff --git a/video/out/drm_common.c b/video/out/drm_common.c
+index f09b6da..d4c1cf9 100644
+--- a/video/out/drm_common.c
++++ b/video/out/drm_common.c
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include <errno.h>
++#include <fcntl.h>
+ #include <string.h>
+ #include <signal.h>
+ #include <sys/ioctl.h>
+@@ -104,6 +105,7 @@ const struct m_sub_options drm_conf = {
+         {"drm-draw-surface-size", OPT_SIZE_BOX(draw_surface_size)},
+         {"drm-vrr-enabled", OPT_CHOICE(vrr_enabled,
+             {"no", 0}, {"yes", 1}, {"auto", -1})},
++        {"drm-lease-fd", OPT_INT(lease_fd), M_RANGE(-1, INT_MAX)},
+         {0},
+     },
+     .defaults = &(const struct drm_opts) {
+@@ -111,6 +113,7 @@ const struct m_sub_options drm_conf = {
+         .draw_plane = DRM_OPTS_PRIMARY_PLANE,
+         .drmprime_video_plane = DRM_OPTS_OVERLAY_PLANE,
+         .drm_format = DRM_OPTS_FORMAT_XRGB8888,
++        .lease_fd = -1,
+     },
+     .size = sizeof(struct drm_opts),
+ };
+@@ -319,7 +322,8 @@ bool vo_drm_acquire_crtc(struct vo_drm_state *drm)
+         return true;
+     drm->active = true;
+ 
+-    if (drmSetMaster(drm->fd)) {
++    // A lessee is master of its lease from the start and cannot drop it.
++    if (!drm->leased && drmSetMaster(drm->fd)) {
+         MP_WARN(drm, "Failed to acquire DRM master: %s\n",
+                 mp_strerror(errno));
+     }
+@@ -431,7 +435,7 @@ void vo_drm_release_crtc(struct vo_drm_state *drm)
+     if (!success)
+         MP_ERR(drm, "Failed to restore previous mode\n");
+ 
+-    if (drmDropMaster(drm->fd)) {
++    if (!drm->leased && drmDropMaster(drm->fd)) {
+         MP_WARN(drm, "Failed to drop DRM master: %s\n",
+                 mp_strerror(errno));
+     }
+@@ -521,7 +525,8 @@ static bool setup_connector(struct vo_drm_state *drm, const drmModeRes *res,
+         connector = get_connector_by_name(res, connector_name, drm->fd);
+         if (!connector) {
+             MP_ERR(drm, "No connector with name %s found\n", connector_name);
+-            drm_show_available_connectors(drm->log, drm->card_no, drm->card_path);
++            if (!drm->leased)
++                drm_show_available_connectors(drm->log, drm->card_no, drm->card_path);
+             return false;
+         }
+     } else {
+@@ -1049,15 +1054,21 @@ bool vo_drm_init(struct vo *vo)
+         .wakeup_pipe = {-1, -1},
+     };
+ 
+-    drm->vt_switcher_active = vt_switcher_init(&drm->vt_switcher, drm->log);
+-    if (drm->vt_switcher_active) {
+-        vt_switcher_acquire(&drm->vt_switcher, acquire_vt, drm);
+-        vt_switcher_release(&drm->vt_switcher, release_vt, drm);
+-    } else {
+-        MP_WARN(drm, "Failed to set up VT switcher. Terminal switching will be unavailable.\n");
+-    }
+-
+     drm->opts = mp_get_config_group(drm, drm->vo->global, &drm_conf);
++    drm->leased = drm->opts->lease_fd >= 0;
++
++    // A lessee runs inside another master's session (a compositor's DRM
++    // lease). That master owns the terminal, and the lease ends when the
++    // lessor revokes it, so mpv installs no VT switcher of its own.
++    if (!drm->leased) {
++        drm->vt_switcher_active = vt_switcher_init(&drm->vt_switcher, drm->log);
++        if (drm->vt_switcher_active) {
++            vt_switcher_acquire(&drm->vt_switcher, acquire_vt, drm);
++            vt_switcher_release(&drm->vt_switcher, release_vt, drm);
++        } else {
++            MP_WARN(drm, "Failed to set up VT switcher. Terminal switching will be unavailable.\n");
++        }
++    }
+ 
+     drmModeRes *res = NULL;
+     if (mp_make_wakeup_pipe(drm->wakeup_pipe) < 0) {
+@@ -1065,17 +1076,43 @@ bool vo_drm_init(struct vo *vo)
+         goto err;
+     }
+ 
+-    get_primary_device_path(drm);
++    if (drm->leased) {
++        // The inherited descriptor stays the caller's, but no process mpv
++        // starts may inherit it and keep the lease alive: work on a private
++        // copy and mark both close-on-exec.
++        drm->fd = fcntl(drm->opts->lease_fd, F_DUPFD_CLOEXEC, 3);
++        if (drm->fd < 0) {
++            MP_ERR(drm, "Cannot use DRM lease fd %d: %s.\n",
++                   drm->opts->lease_fd, mp_strerror(errno));
++            goto err;
++        }
++        int flags = fcntl(drm->opts->lease_fd, F_GETFD);
++        if (flags < 0 || fcntl(drm->opts->lease_fd, F_SETFD, flags | FD_CLOEXEC) < 0)
++            MP_WARN(drm, "Cannot mark DRM lease fd %d close-on-exec: %s.\n",
++                    drm->opts->lease_fd, mp_strerror(errno));
++        if (!drmIsKMS(drm->fd)) {
++            MP_ERR(drm, "DRM lease fd %d is not a KMS device.\n",
++                   drm->opts->lease_fd);
++            goto err;
++        }
++        char *name = drmGetDeviceNameFromFd2(drm->fd);
++        drm->card_path = talloc_strdup(drm, name ? name : "lease");
++        free(name);
++        MP_VERBOSE(drm, "Using DRM lease fd %d on %s\n",
++                   drm->opts->lease_fd, drm->card_path);
++    } else {
++        get_primary_device_path(drm);
+ 
+-    if (!drm->card_path) {
+-        MP_ERR(drm, "Failed to find a usable DRM primary node!\n");
+-        goto err;
+-    }
++        if (!drm->card_path) {
++            MP_ERR(drm, "Failed to find a usable DRM primary node!\n");
++            goto err;
++        }
+ 
+-    drm->fd = open_card_path(drm->card_path);
+-    if (drm->fd < 0) {
+-        MP_ERR(drm, "Cannot open card \"%d\": %s.\n", drm->card_no, mp_strerror(errno));
+-        goto err;
++        drm->fd = open_card_path(drm->card_path);
++        if (drm->fd < 0) {
++            MP_ERR(drm, "Cannot open card \"%d\": %s.\n", drm->card_no, mp_strerror(errno));
++            goto err;
++        }
+     }
+ 
+     drmVersionPtr ver = drmGetVersion(drm->fd);
+diff --git a/video/out/drm_common.h b/video/out/drm_common.h
+index e00c2e7..c909b7f 100644
+--- a/video/out/drm_common.h
++++ b/video/out/drm_common.h
+@@ -109,6 +109,7 @@ struct drm_opts {
+     int drm_format;
+     struct m_geometry draw_surface_size;
+     int vrr_enabled;
++    int lease_fd;
+ };
+ 
+ struct vt_switcher {
+@@ -143,6 +144,7 @@ struct vo_drm_state {
+     bool active;
+     bool redraw;
+     bool vt_switcher_active;
++    bool leased;
+     bool waiting_for_flip;
+ 
+     char *card_path;

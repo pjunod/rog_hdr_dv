@@ -1,32 +1,16 @@
-From 9f24c02b2ee87268e6781ce0091396b402a3fd02 Mon Sep 17 00:00:00 2001
+From e443e7ed500ceeb65952524441059592099a7a36 Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Thu, 12 Nov 2026 03:30:00 +0000
-Subject: [PATCH] 0005-package-the-reviewed-Matroska-configuration-series
+Subject: [PATCH 05/11] 0005-package-the-reviewed-Matroska-configuration-series
 
 ---
- debian/changelog                             |   7 +
  debian/patches/rog-dovi-isobmff.patch        |  85 +++++++++
  debian/patches/rog-dovi-matroska-track.patch | 172 +++++++++++++++++++
  debian/patches/series                        |   2 +
- 4 files changed, 266 insertions(+)
+ 3 files changed, 259 insertions(+)
  create mode 100644 debian/patches/rog-dovi-isobmff.patch
  create mode 100644 debian/patches/rog-dovi-matroska-track.patch
 
-diff --git a/debian/changelog b/debian/changelog
-index 980cc34..4e036d3 100644
---- a/debian/changelog
-+++ b/debian/changelog
-@@ -1,3 +1,10 @@
-+gst-plugins-good1.0 (1.28.7-1build1+rogdv2) stonking; urgency=medium
-+
-+  * Preserve validated, bounded track-local Dolby configuration in Matroska.
-+  * Keep prior ISOBMFF transport and the complete Ubuntu plugin inventory.
-+
-+ -- ROG HDR contributors <rog-hdr@invalid>  Sun, 08 Nov 2026 09:17:37 +0000
-+
- gst-plugins-good1.0 (1.28.7-1build1+rogdv1) stonking; urgency=medium
- 
-   * Carry validated Dolby configuration through the normal qtdemux plugin.
 diff --git a/debian/patches/rog-dovi-isobmff.patch b/debian/patches/rog-dovi-isobmff.patch
 new file mode 100644
 index 0000000..533f917
@@ -297,11 +281,12 @@ index 0000000..4f965f4
 + #define GST_MATROSKA_ID_TRACKOVERLAY               0x6FAB
 + #define GST_MATROSKA_ID_TRACKTRANSLATE             0x6624
 diff --git a/debian/patches/series b/debian/patches/series
-index 52f6f5e..251d2bb 100644
+index 30e4a96..cdd3073 100644
 --- a/debian/patches/series
 +++ b/debian/patches/series
-@@ -1,2 +1,4 @@
+@@ -1,3 +1,5 @@
  0000_remove-flv-test.patch
  CVE-2026-111183.patch
+ v4l2-fix-sizeimage-when-enum-framesizes-unsupported.patch
 +rog-dovi-isobmff.patch
 +rog-dovi-matroska-track.patch

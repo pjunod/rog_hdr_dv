@@ -1,0 +1,23 @@
+{
+  "component": "mpv-fel-system-dv",
+  "candidate_tree": "59c1daea6d747845f9ab04fb13f88c8c1b0ad8f8",
+  "scope": "Audio-only mpv 0.42 build from upstream plus the audio patches, no display or installed package change.",
+  "fixture": "12.5 s 48 kHz stereo, 500 Hz tone. Backward seek near 7 to 4 s, forward near 6 to 9 s. Earlier modulated listening samples have near-silence every 500 ms and cannot isolate repeated dropouts.",
+  "gated_pull": {
+    "callback_frames": [1024, 2048, 4096],
+    "seek_frames": [1347584, 1736704],
+    "baseline_short_periods": 12,
+    "candidate_byte_exact_transitions": 12,
+    "forced_lock_contention_empty_callbacks_before_after": [12, 0],
+    "limitation": "One concurrent synthetic child exited before its first seek. The isolated retry and 96 further startup checks passed. Cause unknown."
+  },
+  "linux_alsa_file_sink": {
+    "versions": ["PipeWire 1.6.8", "WirePlumber 0.5.17", "FFmpeg 8.1.2", "libplacebo 7.387.0"],
+    "method": "Append ALSA file writes across device reopens. Compare adjacent preambles in carrier frames. The default truncating sink retained only the final span and was excluded.",
+    "eac3": {"period": 6144, "old_irregular_intervals": [9909, 8094], "new_headers": 397, "new_irregular_intervals": []},
+    "truehd": {"period": 3840, "old_irregular_intervals": [7936, 5376], "new_headers": 632, "new_irregular_intervals": [7680]},
+    "pause_resume_pairs_per_codec_before_after": [2, 0],
+    "no_seek_controls_irregular_intervals": 0,
+    "limitation": "An interval twice the regular period is one extra period. File output cannot establish on-wire lock or audibility."
+  }
+}

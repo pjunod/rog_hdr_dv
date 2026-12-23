@@ -1,0 +1,69 @@
+{
+ "kind": "real-media run of the enhancement-layer pairing filter",
+ "date_utc": "2026-12-21 to 2026-12-22",
+ "change": "mpv-fel-system-dv patch 0027 wait-for-a-late-enhancement-frame, candidate tree 5f5646deda76fbdedae1375c205878edfc0d3c1b",
+ "platform": "A shared fleet host under claim, not the ROG. Throwaway ubuntu:26.10 container, 2 CPUs, software decoding, vo=null, untimed, media read-only, host under other load.",
+ "players": {
+  "installed": "0.42.0-0ubuntu0+rogdv5.11, the ROG's package (/usr/bin/mpv sha256 starts 8d8f108e)",
+  "control": "0.42.0-0ubuntu0+rogdv5.12 (deb sha256 c2b2961479ff081a0a8553a9fb6a6146815c7a9902819590e1aadcffd4d4fa8c)",
+  "patched": "0.42.0-0ubuntu0+rogdv5.12+felpair1, 5.12 plus patch 0027 (deb sha256 624ca0a7e20f144a81799628644888a2c3dd9fc2c9108687b2bce65b8fc031da); local build, no compiler warnings, not published"
+ },
+ "method": "probes/fel-pair-real. The player binaries are unmodified; a preload shim tags each packet and hashes its enhancement slice, so picture identity does not depend on timestamps. Synthetic controls with a repeated timestamp, a removed enhancement picture, and both, were detected.",
+ "library_titles": {
+  "titles": 16,
+  "runs_per_player": "48: 240 frames from the start, 8 seeks (4 precise), and the end of each title (last 8 seconds asked for; one title's run decoded only 14 pictures)",
+  "installed": {
+   "titles_with_a_displayed_base_only_picture": 8,
+   "enhancement_pictures_dropped_as_stale": 307,
+   "displayed_base_only_by_preceding_event": {
+    "keyframe_seek": 5,
+    "precise_seek": 2,
+    "plain_playback_before_any_seek": 1
+   },
+   "stale_split": {
+    "base_picture_skipped_before_a_seek_target": 295,
+    "base_picture_output_alone": 12,
+    "of_those_displayed": 8
+   }
+  },
+  "patched": {
+   "titles_with_a_displayed_base_only_picture": 0,
+   "enhancement_pictures_dropped_as_stale": 0
+  },
+  "both": "No wrong pair, repeated timestamp or missing timestamp. All seeks completed and every run exited normally."
+ },
+ "repeats": {
+  "what": "the seek run on two of the affected titles, five times per player, alternating",
+  "control": {
+   "runs": 10,
+   "with_a_displayed_base_only_picture": 1,
+   "stale_per_run": "19 to 27"
+  },
+  "patched": {
+   "runs": 10,
+   "with_a_displayed_base_only_picture": 0,
+   "stale_per_run": "0"
+  }
+ },
+ "forced_delay": {
+  "what": "synthetic 96-frame FEL clip, 60 ms added per enhancement packet, --vd-queue-enable=yes so that the decoders run independently.",
+  "control": {
+   "start_displayed_base_only": 88,
+   "seek_displayed_base_only": 58
+  },
+  "patched": {
+   "start_displayed_base_only": 0,
+   "seek_displayed_base_only": 0
+  }
+ },
+ "limits": [
+  "No hardware decoder and no ROG run.",
+  "How often it happens depends on timing: the repeats alone would not separate the players by displayed pictures.",
+  "The 16-title comparison also differs by the patches added between 5.11 and 5.12.",
+  "Seek latency, real-time playback and audio sync with the patch were not measured. An enhancement decoder that stays too slow now delays the video.",
+  "No file with a separate enhancement track, and no reverse playback, was run.",
+  "Bounded spans, not whole titles.",
+  "--framedrop=decoder (not the default) still drops frames in the base decoder only."
+ ],
+ "logs": "Kept outside the repository with checksums; titles are not named here."
+}

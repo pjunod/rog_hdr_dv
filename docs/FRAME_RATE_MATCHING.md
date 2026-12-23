@@ -593,6 +593,37 @@ All gates passed:
   - the review of v11 left two medium defects for revision 12: a held frame dropped when the next one is ready before its slot, and up to one interval of extra latency after locking. See the [series README](../wip/mutter-vrr-repeat/README.md);
   - Plurx and windowed playback were not re-measured.
 
+**Revision 13: the slot grid follows the content phase [measured, same boot, installed FFmpeg +rogdv4.5 for both stock and candidate, tool 62b9981].**
+- **Cause.** The v12 30 fps tail came from the grid integrating a biased interval estimate at start-up; see the resolution above.
+- **Fix.** v13 keeps the slot's intended offset from the content time and steers each slot a quarter of the way to it. A steady estimate error now leaves a fixed offset of 3× the error instead of growing.
+- **Gates.** G1–G5 passed, and so did G6, pre-registered for v13: candidate arrival-to-arm p95 at most same-boot stock + 5 ms at every rate.
+
+| Rate | Within 1 ms, stock → v13 | Commit-to-arm p95, stock → v13 (ms) |
+|---|---|---|
+| 24 fps | 13.9% → 80.9% | 9.8 → 12.9 |
+| 25 fps | 33.5% → 84.4% | 9.8 → 11.9 |
+| 30 fps | 42.9% → 89.7% | 9.3 → 13.0 (v12: 27.4) |
+| 60 fps | 42.7% → 85.7% | 8.8 → 11.6 |
+
+- **The start-up ramp is gone.** At 30 fps commit-to-arm stays near 11–12 ms from lock onwards; on v12 it rose to about 31 ms.
+- **Steady-state cost at 30 fps.** Commit-to-arm runs about 3 ms above v12, but the hold is unchanged (fence to ioctl median 4.5 ms on both). The difference lies in the GPU composite, 6.2 against 3.9 ms on v12 and on the same-boot stock. That stage is outside the changed code, and the cause is not established.
+- **CPU pressure.** The "some" peaks were irregular: stock 1.9 / 41.8 / 54.8 / 27.1% and v13 22.0 / 1.9 / 2.1 / 2.2% at 24 / 25 / 30 / 60 fps, with "full" at zero throughout. They do not track the build under test, and no cause was established.
+- **Evidence limits:**
+  - the decoder changed between the v12 and v13 runs, so absolute numbers compare only within a same-boot pair;
+  - the planned 30 fps probe case did not run (launcher path error), so the phase was verified only from timing;
+  - one run per rate.
+
+**v13 quiet-host replication [measured, same boot, installed +rogdv4.5, tool 62b9981].** This run checked whether the slower 24 and 30 fps composite came from v13 or from load.
+- **Pre-registered quiet condition:** each case started below load average 4 (2.7–3.1 at admission). No localsearch, rustc, cargo or git process exceeded 10% CPU, averaged over the preceding 30 s. The condition was a window average: in both 24 fps cases, localsearch ran at about 100% CPU for the first 3 s of that window (window averages 8.1% and 6.8%).
+- **Gates:** every gate evaluated per rate passed again. At 24 fps that is G2, G5 and G6; at 30 fps, G1, G3, G5 and G6. G4 (60 fps) was not evaluated.
+- **Composite [measured]:** with all frames matched by commit, the GPU composite equals the same-boot stock. Medians are 3.68 against 3.56 ms at 24 fps, and 3.83 against 3.69 ms at 30 fps. It did not recur. [inferred] The earlier difference coincided with background work: the indexer, a compiler and git, at load average 7–17, from the first v13 archive's host-load samples and scheduler trace. CPU pressure peaks in that run did not track the build either, so this is a correlation, not a demonstrated cause.
+- **Cost of the hold:** v13 commit-to-arm medians are 10.9 ms at 24 fps (stock 7.5) and 10.9 ms at 30 fps (stock 7.0), with p95 of 11.9 and 12.8 ms. The difference is the hold itself (fence to ioctl median 5.0 and 4.5 ms).
+- **Private probe of `meta_vrr_cadence_lock_assign()` [measured, one 30 fps run]:**
+  - 1,795 calls: 10 while measuring, one lock at 0.33 s, then 1,776 slotted updates and 8 outliers, with no re-lock.
+  - Each target lies within −0.21 / +0.24 ms (p5 / p95) of content time + phase.
+  - Slack (target minus earliest target) is 1.7 / 3.3 / 6.4 ms (p5 / p50 / p95), with a maximum of 8.0 ms. The cap at 30 fps is about 31 ms, from the lock's design.
+  - The 5 s median slack peaked at 6.2 ms around 10–15 s, then pulled back to about 3 ms. There is no start-up ramp.
+
 **Revision 12: fixes for the review of v11 [measured, same boot, FFmpeg +rogdv4.4, tool 62b9981; G1–G5 unchanged].** Revision 12 fixes the two medium defects of v11:
 - a new content update releases the previous update's hold before it gets its own slot, and slots lie less than one interval ahead. The independent review of v12 found that this only mitigates the dropped frame. The merge still replaces a held frame whose successor is ready before it posts, and the cap leaves about 0.5–1.5 ms against the render-time spread;
 - the lock step uses a robust, capped lead, and pull-in starts from the actual slack.
@@ -624,6 +655,58 @@ All gates passed:
     3. Re-phase or push-out cycles: unlikely, since only 0.26% of holds exceed period + 12%.
 
     A 30 fps run with `MUTTER_DEBUG=kms-deadline`, with commits matched to arms by buffer, would discriminate between them.
+
+  **Resolved [measured in the sealed v12 archive]; none of the hypotheses above.** The tail is a start-up ramp: the slot grid integrates a biased interval estimate. See revision 13 in the [series README](../wip/mutter-vrr-repeat/README.md).
+  - Commit-to-arm rises from about 6 to about 31 ms between 0.7 and 2.4 s, and pulls back in at about 5.5 s.
+  - 60 fps ramps the same way, capped at 14 ms.
+  - Client commit intervals match stock throughout.
+  - Steady-state commit-to-arm p95 is 12.5 ms at every rate.
 - **Start-up.** The first install attempt stopped before playback. About 2.2 s after the session started, DisplayConfig returned no connectors, and the journal recorded "Failed to create KMS output: No modes available" twice. Stock and GDM were restored. The single retry, with the same package bytes and a bounded wait, found eDP at 3.2 s. The same-boot stock session had eDP by 3.8 s, an upper bound. One occurrence; the cause is not established. [review, code only] Nothing in the series runs before outputs exist. The error comes from a connector the kernel probed with no modes, which suggests a probe race at session hand-off.
 - **Errors and pressure:** the per-case and candidate-window journals were clean. CPU pressure ("some") peaked at 1.7–2.3% for both stock and v12.
 - **Evidence limits:** one run per rate; MUTTER_DEBUG off; the impl-device fixes are compiled and measured only as part of the package, without unit tests; Plurx and windowed playback were not re-measured.
+
+### December 5 — pre-registered player matrix for v13 (decision, before any run)
+
+**[decision]** Mutter is frozen at revision 13 (vrrrepeat13). No revision 14 is built unless this matrix shows a compositor-side failure (attribution below). Every earlier window measured fullscreen mpv only. This one window measures every player the tooling can drive and either meets the effort's outcome for them or names exactly what is left. An adversarial review of the first draft found gates the tooling could not compute and gates looser than G1–G6; this version replaces it.
+
+**Matrix.** `tools/cadence/window-1b.sh`, run in two separate deployment directories, one for stock Mutter and one for vrrrepeat13. Both run in the same boot, with the same installed decoder packages, fixtures and tool. The script refuses to reuse a directory, so each pass has its own runs and logs.
+- **Settings:** `RATES="24000-1001 24 25 30000-1001 30 50 60000-1001 60" FS_SECS=90 SECS=45 H7_VOS=dmabuf`.
+- **Cells:**
+
+| Class | Cells | Modes, length |
+|---|---|---|
+| Project | the Plurx launcher's mpv arguments and script (a proxy, not the Plurx application), GTK video, Showtime, WebKit MiniBrowser | fullscreen 90 s, windowed 45 s |
+| Diagnostic | mpv `dmabuf-wayland`; the on-screen-display run | fullscreen 45 s |
+
+- That gives 73 runs per pass, about 1.6 h, so about 3.3 h for both passes plus installs.
+- **Fixtures:** HDR10 1920×1080 only. Before the window, regenerate them with `make_fixtures.py fixtures/hdr10-standard --kind hdr10 --rates 24000/1001 24 25 30000/1001 30 50 60000/1001 60`, then the pages with `make_webkit_page.py fixtures --rates 24000-1001 24 25 30000-1001 30 50 60000-1001 60`. Record a SHA256 manifest of both. The script refuses to start if any fixture or page is missing.
+- **Not covered:** Dolby Vision, 4K and Firefox. The tooling cannot drive Firefox, so it belongs to the Firefox Dolby Vision effort.
+
+**Analysis.** Receipts come from `summarise_runs.py --skip 6 --fs-window 81 --win-window 36`. Every player is measured over the same interval from its first presentation, whether it stops on its own or at the timeout. `matrix_gates.py STOCK CANDIDATE OUT` evaluates the gates; its docstring is the exact rule. Every gate reads the per-source-frame `client` section, which is wp_presentation feedback. None reads the trace's flips, because v13 splits colliding frames into several flips. P is the source period.
+
+| Gate | Cells | Pass on vrrrepeat13 |
+|---|---|---|
+| V | all | VRR on for at least 95% of the analysed window (fullscreen) or off throughout (windowed). The run is valid, its lifecycle passes, and playback is confirmed where recorded. Presentations span at least 90% of the intended window. |
+| R (outcome) | all | Events are holds over 1.5·P, discarded commits, and the rounded frame deficit. A run passes with at most 1 event per 1000 source frames, and fails if two holds are spaced at 1–3 × a known beat (±10%). The beats are 1000/rate s at the NTSC rates and the 240 Hz panel beat at 25 and 50 fps. At 25 and 50 fps the short beats cover about a fifth of possible spacings, so this test errs toward failing. A repeated frame shows only as a negative frame deficit, so repeats are bounded from below, not counted exactly: the fixtures' content identity is not checked in this window. |
+| F | fullscreen | At least 65% of durations within 1 ms of P. G2: at most 5% collision (P + 1 ms to 1.5·P) at 23.976/24/25/50. G3: at most 2% over 1.12·P at every rate. |
+| W | windowed | Mutter enables VRR only for fullscreen surfaces, so windowed cells are compared with a best-rounding 240 Hz model fitted to the run's phase. At most 1% of durations depart from it by two or more refreshes. One-refresh departures may exceed stock's by at most 1 point: this is a regression bound, not §1's zero-departure threshold, which stays an open target for windowed playback. In addition, compared with stock, at most 1 more long hold and at most 2 points more off-median frames. |
+
+**Attribution** is decided only from where the irregularity sits, never from whether stock fails too. Stock's own collisions are compositor faults. `matrix_gates.py` labels a failing cell player-side when the client's own commit intervals are irregular, compositor-side when they are even, and unattributed otherwise.
+- **[evidence limit]** The commit statistic covers the whole log, not the analysed window. GTK clients commit on the compositor's frame callbacks, so irregular GTK commits can be compositor-caused. WebKit's feedback comes from the page-compositor surface, not from the video frames themselves. Any label used to close a cell is checked against the raw logs first.
+- Player-side failures become follow-ups in that player's repository.
+- Compositor-side failures, periodic or not, stay with this effort. They are the one condition for a revision 14.
+
+**Done.** The outcome is met for the measured scope only when `matrix_gates.py` reports "met": every project cell passes V, R and F (fullscreen) or V, R and W (windowed). Any failing or missing project cell means "not met", with follow-ups named; attribution never turns a failure into a pass. Diagnostic cells inform attribution and do not gate. Even when met, the claim covers HDR10 1080p fixtures, the Plurx proxy and these players only.
+
+**[evidence limit]** §1's threshold for variable refresh, every interval within 1.0 ms for ten minutes, is stricter than the effort's outcome. vrrrepeat13 does not meet it: 10–19% of holds fall outside 1 ms. It stays an open target and is not relaxed here.
+
+**Bounds and rollback.** The window runs under the owner's December 4 approval of unattended render-jitter test installs (A-8D029CE6), with the same bounds: stock first in the same boot, gates fixed beforehand, stock restored and the session relocked. These events roll back to stock at once: the session fails to start, the lifecycle fails, or flip errors appear. Gate failures are only recorded. Whether vrrrepeat13 stays installed afterwards is a separate owner decision (A-7819B563). Until it is answered, the window ends with stock restored.
+
+### December 21 — matrix preflight, before any run
+
+The December 5 matrix has still not run, and no gate, rate, player or window length changes here. The laptop did change after pre-registration. It now runs kernel 7.3.5-15-nativehdr4 instead of 7.3.0-nativehdr3, and a television is attached. The 24 fps timing effort (E-0D720C2FE5) reports that fullscreen playback did not engage variable refresh in two clips on December 21, although the panel's mode was set to variable. The cause is unknown and that effort owns it. The matrix waits for it, because gate V cannot pass without variable refresh.
+
+- **Preflight.** `window-1b.sh` now plays one 10 s fullscreen `dmabuf-wayland` clip before the first cell. The pass stops with exit code 3 before any cell is measured unless `VRR_ENABLED` on the panel is 0 before the player starts and then stays 1 for at least 7 s, the player exits cleanly, and its lifecycle check passes. The capture is kept in `logs/window-1b-preflight`, outside `runs/`, so it is not a cell and does not enter a receipt. After a refusal, use a new deployment directory. This is a precondition for starting; a gate failure during the matrix is still only recorded.
+- **Panel CRTC.** The tools looked for variable refresh on CRTC 152, a number the driver assigns at load. They now read the panel's CRTC from each capture's `i915_display_info`. If it cannot be identified, a fullscreen run is invalid. When that happens, or when samples are unreadable and none shows variable refresh on, the receipt gives the state as unknown, and gate V fails windowed cells too. V already required "off throughout" for them; an unknown state previously counted as off. On the 8 archived captures of the vrrrepeat13 window (stock and candidate) the new check returns CRTC 152 and valid in every case. `window-crc.sh` still names 152; pipe CRC is unavailable under this kernel's lockdown.
+- **[evidence limit]** The matrix was designed for the panel alone. With a television attached, a player that chooses its own output may open there, and its fullscreen cells would then be invalid. Record the display layout with the window.
+- **Host load.** On December 21 every CI slice on the laptop had the same CPU weight (100) as the desktop, so a build can still take CPU time from the compositor, as on December 8. A lower weight has been requested from the fleet owner. Until it is confirmed, read `load_cpu_some_max` before interpreting any run.

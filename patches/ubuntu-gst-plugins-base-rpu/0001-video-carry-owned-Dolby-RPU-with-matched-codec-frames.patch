@@ -1,7 +1,8 @@
-From 7e5490567e2b7e6f97edbcf83210f524c081edad Mon Sep 17 00:00:00 2001
+From 991088e0f59365b46909939bfc4b0fed30fc2532 Mon Sep 17 00:00:00 2001
 From: ROG HDR contributors <rog-hdr@invalid>
 Date: Sat, 7 Nov 2026 19:23:23 -0500
-Subject: [PATCH] feat(video): carry owned Dolby RPU with matched codec frames
+Subject: [PATCH 1/7] feat(video): carry owned Dolby RPU with matched codec
+ frames
 
 ---
  gst-libs/gst/video/gstvideodecoder.c     |  12 +++
