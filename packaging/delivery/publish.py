@@ -257,7 +257,12 @@ def release_already_published(remote, local_repo, base, debs, release_hashes):
     return unchanged
 
 
-def publish(manifest, project, debs, remote, now=None, release_hashes=None):
+def publish(manifest, project, debs, remote, now=None, release_hashes=None, note_switch=lambda snapshot: None):
+    """Publish and return the live snapshot.
+
+    note_switch(snapshot) is called just before the switch, and note_switch(None)
+    once a failed switch is known to have left the old snapshot live.
+    """
     repo = manifest["repository"]
     distribution, component = repo["distribution"], repo["component"]
     prefix, keep = repo["snapshot_prefix"], repo["keep_snapshots"]
@@ -282,6 +287,7 @@ def publish(manifest, project, debs, remote, now=None, release_hashes=None):
             remote.aptly("repo", "drop", "-force", local_repo)
 
         switch_options = ["-batch", f"-gpg-key={repo['signing_key']}"]
+        note_switch(snapshot)
         try:
             remote.aptly("publish", "switch", *switch_options, distribution, snapshot)
         except RuntimeError as switch_error:
@@ -291,6 +297,9 @@ def publish(manifest, project, debs, remote, now=None, release_hashes=None):
                 raise RuntimeError(f"publication outcome unknown for {snapshot}; "
                                    f"verify the active snapshot before retrying: {status_error}") from switch_error
             if active != snapshot:
+                note_switch(None)
+                # Left behind, failed candidates would push real snapshots out of retention.
+                remote.aptly("snapshot", "drop", snapshot)
                 raise
             print(f"warning: {snapshot} is live but aptly reported an error: {switch_error}",
                   file=sys.stderr)
@@ -336,12 +345,18 @@ def prepare_snapshot(remote, local_repo, snapshot, debs, index, release_hashes=N
                             else release_hashes[deb.path.name])
                 if actual.get(destination) != expected:
                     raise RuntimeError(f"uploaded {deb.path.name} does not match its expected hash")
+        before = {} if remote.dry_run else repository_packages(remote, local_repo)
         remote.aptly("repo", "add", local_repo, *remote_paths)
     finally:
         remote.run(["rm", "-rf", "--", staging])
 
     if not remote.dry_run:
         present = repository_packages(remote, local_repo)
+        # aptly parses the files itself; what it added must be what was checked.
+        for deb in debs:
+            before.setdefault((deb.name, deb.architecture), set()).add(deb.version)
+        if present != before:
+            raise Rejected("aptly read different packages from these files than the publisher checked")
         for deb in debs:
             if index[deb.name].get("kernel"):
                 continue

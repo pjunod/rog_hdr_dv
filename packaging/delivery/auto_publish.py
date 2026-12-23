@@ -13,12 +13,14 @@ checks where it came from, downloads it and leaves it in STATE/ready.
 `publish` has no network. It copies each new bundle out of READY, repeats
 every package check on its own copy, allows only the channel's automatic
 source, and runs the ordinary publisher locally. STATE/handled.json records
-one final outcome per release tag, so a release is never offered twice: after
-a rollback the older snapshot stays live until a newer release arrives.
+one outcome per release tag, starting just before the live snapshot changes, so
+a release is never published twice: after a rollback the older snapshot stays
+live until a newer release arrives, even if the first run was interrupted.
 """
 
 import argparse
 import datetime
+import functools
 import importlib.util
 import json
 import os
@@ -26,6 +28,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 from urllib.parse import quote
@@ -42,6 +45,7 @@ _spec.loader.exec_module(forgejo_release)
 # publish.Remote runs `<ssh> <host> <command>`; this runs the command here.
 LOCAL_SHELL = "sh -c 'exec sh -c \"$1\"'"
 MAX_FILE = 1 << 30
+MAX_FILES = 16
 KEEP_READY = 3
 
 
@@ -67,15 +71,30 @@ def moment(text):
     return value
 
 
-def newest_release(releases, channel, binaries):
-    """The newest published release that carries only the automatic source."""
+def dpkg_newer(left, right):
+    result = subprocess.run(["dpkg", "--compare-versions", left, "gt", right], check=False).returncode
+    if result not in (0, 1):
+        raise RuntimeError("dpkg could not compare the release versions")
+    return result == 0
+
+
+def tag_version(tag, channel):
+    """Undo forgejo_release.package_tag's encoding."""
+    return re.sub("_([uct])", lambda match: {"u": "_", "c": ":", "t": "~"}[match[1]],
+                  tag[len(channel["tag_prefix"]):])
+
+
+def newest_release(releases, channel, binaries, newer=dpkg_newer):
+    """The highest-versioned published release that carries only the automatic source."""
     candidates = []
     for release in releases:
         names = {asset["name"].split("_", 1)[0] for asset in release["assets"]
                  if asset["name"].endswith(".deb")}
         if not release["draft"] and release["tag_name"].startswith(channel["tag_prefix"]) and names == binaries:
             candidates.append(release)
-    return max(candidates, key=lambda release: moment(release["created_at"]), default=None)
+    version = functools.partial(tag_version, channel=channel)
+    return functools.reduce(lambda best, item: item if best is None or newer(
+        version(item["tag_name"]), version(best["tag_name"])) else best, candidates, None)
 
 
 def check_origin(get, channel, release):
@@ -109,6 +128,10 @@ def check_origin(get, channel, release):
     raise ValueError(f"{tag}: no successful {rules['workflow']} run on main uploaded these files")
 
 
+def asset_identity(release):
+    return sorted((asset["id"], asset["name"], asset["size"], asset["created_at"]) for asset in release["assets"])
+
+
 def intake(manifest, state, server, token):
     ready, incoming = state / "ready", state / "incoming"
     ready.mkdir(mode=0o750, exist_ok=True)
@@ -134,6 +157,8 @@ def intake(manifest, state, server, token):
             bundle = incoming / project
             forgejo_release.retrieve(manifest, project, release["tag_name"], bundle, server, token,
                                      expected_commit=origin["source_commit"])
+            if asset_identity(get(f"/releases/tags/{quote(release['tag_name'], safe='')}")) != asset_identity(release):
+                raise ValueError(f"{release['tag_name']}: its files changed during the download")
             (bundle / "origin.json").write_text(json.dumps(origin, sort_keys=True) + "\n", encoding="utf-8")
             for path in bundle.iterdir():
                 path.chmod(0o640)
@@ -146,7 +171,7 @@ def intake(manifest, state, server, token):
                 shutil.rmtree(path)
         except Waiting as reason:
             print(f"waiting: {reason}")
-        except (KeyError, OSError, TypeError, ValueError) as error:
+        except Exception as error:  # one project's bad release must not stop the other
             print(f"{project}: {type(error).__name__}: {error}", file=sys.stderr)
             failed = True
     return 1 if failed else 0
@@ -155,16 +180,27 @@ def intake(manifest, state, server, token):
 def copy_bundle(source, destination):
     """Copy regular files only, so later changes by the intake account do not matter."""
     destination.mkdir(mode=0o700)
-    for name in sorted(os.listdir(source)):
-        descriptor = os.open(source / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(descriptor, "rb") as stream, (destination / name).open("xb") as output:
-            status = os.fstat(stream.fileno())
-            if not stat.S_ISREG(status.st_mode) or status.st_size > MAX_FILE:
-                raise ValueError(f"{name} is not an acceptable release file")
-            shutil.copyfileobj(stream, output)
+    directory = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        names = sorted(os.listdir(directory))
+        if len(names) > MAX_FILES:
+            raise ValueError("the bundle has too many files")
+        for name in names:
+            if not stat.S_ISREG(os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode):
+                raise ValueError(f"{name} is not an ordinary file")
+            descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            with os.fdopen(descriptor, "rb") as stream, (destination / name).open("xb") as output:
+                remaining = MAX_FILE
+                while block := stream.read(1 << 20):
+                    remaining -= len(block)
+                    if remaining < 0:
+                        raise ValueError(f"{name} is too large")
+                    output.write(block)
+    finally:
+        os.close(directory)
 
 
-def publish_bundle(manifest, project, tag, bundle, remote):
+def publish_bundle(manifest, project, tag, bundle, remote, note_switch):
     channel = automatic_channels(manifest)[project]
     paths = sorted(bundle.glob("*.deb"))
     hashes = publish.verify_release_receipt(bundle, paths, manifest, project, required=True)
@@ -174,37 +210,71 @@ def publish_bundle(manifest, project, tag, bundle, remote):
         raise ValueError("only the channel's automatic source may be published this way")
     if receipt["tag"] != tag or forgejo_release.package_tag(manifest, project, channel, debs) != tag:
         raise ValueError("bundle, receipt and package version name different releases")
-    return receipt, publish.publish(manifest, project, debs, remote, release_hashes=hashes)
+    return receipt, publish.publish(manifest, project, debs, remote, release_hashes=hashes,
+                                    note_switch=note_switch)
+
+
+def timestamp():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
 def publish_ready(manifest, state, ready, remote):
     record = state / "handled.json"
     handled = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
     failed = False
+
+    def save():
+        partial = record.with_suffix(".tmp")
+        with partial.open("w", encoding="utf-8") as stream:
+            stream.write(json.dumps(handled, indent=2, sort_keys=True) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        partial.replace(record)
+
+    # An interrupted run may have been rolled back since, so it is settled here
+    # and never repeated.
+    for name, entry in handled.items():
+        if entry["outcome"] == "switching":
+            repository = manifest["repository"]
+            active = publish.published_snapshot(remote, repository["distribution"], repository["component"])
+            entry["outcome"] = "served" if active == entry["snapshot"] else "held"
+            save()
+            print(f"{name}: an earlier run was interrupted; {entry['outcome']}", file=sys.stderr)
+            failed = True
+
     for source in sorted(ready.iterdir(), key=lambda path: path.lstat().st_mtime):
-        project, separator, tag = source.name.partition("--")
-        if not separator or project not in automatic_channels(manifest) or source.name in handled:
+        name = source.name
+        project, separator, tag = name.partition("--")
+        if not separator or project not in automatic_channels(manifest) or name in handled:
             continue
+
+        def note_switch(snapshot):
+            if snapshot is None:
+                del handled[name]
+            else:
+                handled[name] = {"outcome": "switching", "snapshot": snapshot, "time": timestamp()}
+            save()
+
         with tempfile.TemporaryDirectory(prefix="bundle-", dir=state) as temporary:
             try:
                 bundle = Path(temporary) / "bundle"
                 copy_bundle(source, bundle)
                 origin = json.loads((bundle / "origin.json").read_text(encoding="utf-8"))
-                receipt, snapshot = publish_bundle(manifest, project, tag, bundle, remote)
+                receipt, snapshot = publish_bundle(manifest, project, tag, bundle, remote, note_switch)
                 outcome = {"outcome": "served", "snapshot": snapshot, "receipt": receipt, "origin": origin}
-            except (publish.Rejected, KeyError, TypeError, ValueError) as error:
-                outcome = {"outcome": "refused", "reason": f"{type(error).__name__}: {error}"}
-                failed = True
             except (OSError, RuntimeError) as error:
-                print(f"{source.name}: will retry: {error}", file=sys.stderr)
                 failed = True
-                continue
-        outcome["time"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-        handled[source.name] = outcome
-        partial = record.with_suffix(".tmp")
-        partial.write_text(json.dumps(handled, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        partial.replace(record)
-        print(f"{source.name}: {outcome['outcome']} {outcome.get('snapshot') or outcome['reason']}")
+                if not isinstance(error, (publish.Rejected, RecursionError)):
+                    action = "interrupted during the switch" if name in handled else "will retry"
+                    print(f"{name}: {action}: {error}", file=sys.stderr)
+                    continue
+                outcome = {"outcome": "refused", "reason": f"{type(error).__name__}: {error}"}
+            except Exception as error:  # a malformed bundle is final and must not block the next one
+                failed = True
+                outcome = {"outcome": "refused", "reason": f"{type(error).__name__}: {error}"}
+        handled[name] = {**outcome, "time": timestamp()}
+        save()
+        print(f"{name}: {outcome['outcome']} {outcome.get('snapshot') or outcome['reason']}")
     return 1 if failed else 0
 
 

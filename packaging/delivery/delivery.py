@@ -11,6 +11,9 @@ import io
 import json
 from pathlib import Path
 import re
+import gzip
+import lzma
+import zlib
 import tarfile
 
 HERE = Path(__file__).resolve().parent
@@ -363,10 +366,11 @@ def _tar_mode(name):
 
 
 def parse_control(text):
-    fields, current = {}, None
-    for line in text.splitlines():
+    """One control stanza. Anything another parser could read differently is refused."""
+    fields, current, seen = {}, None, set()
+    for line in text.rstrip().splitlines():
         if not line.strip():
-            continue
+            raise DebError("blank line inside the control stanza")
         if line[0] in " \t":
             if current is None:
                 raise DebError("control continuation before any field")
@@ -376,6 +380,9 @@ def parse_control(text):
         if not sep:
             raise DebError(f"malformed control line: {line!r}")
         current = key.strip()
+        if current.lower() in seen:
+            raise DebError(f"repeated control field: {current}")
+        seen.add(current.lower())
         fields[current] = value.strip()
     return fields
 
@@ -385,21 +392,29 @@ class Deb:
         self.path = Path(path)
         self._files = None
         self.control = None
+        try:
+            self._read_control()
+        except (tarfile.TarError, lzma.LZMAError, zlib.error, gzip.BadGzipFile, EOFError, UnicodeError) as error:
+            raise DebError(f"{self.path.name}: damaged control archive: {error}") from error
+        for field in ("Package", "Version", "Architecture"):
+            if not self.control.get(field):
+                raise DebError(f"{self.path.name}: control has no {field}")
+
+    def _read_control(self):
         with self.path.open("rb") as stream:
             for name, start, size in _members(stream):
                 if name.startswith("control.tar"):
                     with tarfile.open(fileobj=io.BufferedReader(_Window(stream, start, size)),
                                       mode=_tar_mode(name)) as archive:
                         for member in archive:
-                            if member.isfile() and member.name.lstrip("./") == "control":
-                                self.control = parse_control(archive.extractfile(member).read().decode("utf-8"))
-                                break
+                            if member.name not in ("control", "./control"):
+                                continue
+                            if self.control is not None or not member.isfile() or member.size > 1 << 20:
+                                raise DebError(f"{self.path.name}: needs exactly one ordinary control file")
+                            self.control = parse_control(archive.extractfile(member).read().decode("utf-8"))
                     break
         if self.control is None:
             raise DebError(f"{self.path.name}: no control file")
-        for field in ("Package", "Version", "Architecture"):
-            if not self.control.get(field):
-                raise DebError(f"{self.path.name}: control has no {field}")
 
     @property
     def name(self):

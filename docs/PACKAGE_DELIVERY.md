@@ -325,16 +325,17 @@ repository host as two accounts, so that neither can do the other's job:
 
 | Account | Can | Cannot |
 | --- | --- | --- |
-| `rog-apt-intake` | read releases through the forge's loopback listener with a read-only token | use the signing key, reach `/srv/aptly`, or connect to any other address |
+| `rog-apt-intake` | read releases through the forge's loopback listener with a read-only token | use the signing key, reach `/srv/aptly`, or connect to another machine |
 | `aptly` | check, sign and publish what intake left in its `ready` directory | use the network, or see the forge token |
 
-Every five minutes intake looks at the newest release of each source. It
+Every five minutes intake looks at the highest-versioned release of each source. It
 fetches the release only if all of these hold:
 
 - its commit is the merge commit of a pull request merged into `main`, and is still on `main`;
 - the pull request passed the check named by `pull_request_check`, when the channel has one;
 - the channel's packaging workflow succeeded for that commit on `main`, and
-  every attached file was uploaded while that run was active.
+  every attached file was uploaded while that run was active, and did not
+  change during the download.
 
 The `aptly` half copies the bundle, repeats every check in this section on its
 copy, and publishes under the normal lock. It also refuses any binary other
@@ -347,15 +348,27 @@ write access to a project could replace a file during that project's build.
 A compromised intake account could offer a false build of these two packages,
 but of nothing else.
 
-**Rolling back.** Switch the published snapshot back as the `aptly` account:
+A re-run build starts a new upload window, so files kept from its first
+attempt are refused. Publish such a release with the approved command.
+
+**Rolling back.** The switch below does not take the publisher's lock. Stop the
+timer, wait until neither service is active, and check that no other publisher
+holds `~/.rog-apt-publish.lock`. Then switch the snapshot back as the `aptly`
+account, and start the timer again:
 
 ```bash
+systemctl stop rog-apt-intake.timer
+systemctl is-active rog-apt-intake.service rog-apt-publish.service
 aptly publish switch -batch -gpg-key=2DA6B7DE09D5671941650C1A36DDB628371F0745 stonking <older-snapshot>
 ```
 
+A snapshot holds the whole repository, so this also takes back every other
+package published since. None of those is offered again automatically either.
+
 `/var/lib/rog-apt-publish/handled.json` records the result for every release
 offered. A recorded release is never offered again, so the rollback holds until
-a newer release is merged. To publish a refused or rolled-back release after all, use the
+a newer release is merged. A run interrupted while switching is recorded as
+`served` or `held`, depending on which snapshot is live, and is not repeated. To publish a refused, held or rolled-back release after all, use the
 approved command.
 
 **Installing, pausing and removing.** Run

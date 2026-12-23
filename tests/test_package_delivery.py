@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -47,7 +48,7 @@ def ar_member(name, data):
 
 
 def make_deb(directory, name, version, arch, source=None, depends=None, multiarch=None,
-             files=None, compression="gz"):
+             files=None, compression="gz", extra_control="", members=None):
     control = [f"Package: {name}", f"Version: {version}", f"Architecture: {arch}",
                "Maintainer: Test <test@invalid>", "Description: test package", " Long text."]
     if source:
@@ -58,7 +59,7 @@ def make_deb(directory, name, version, arch, source=None, depends=None, multiarc
         control.append(f"Multi-Arch: {multiarch}")
     files = files if files is not None else {f"./usr/share/doc/{name}/copyright": b"text\n"}
     body = (b"!<arch>\n" + ar_member("debian-binary", b"2.0\n")
-            + ar_member(f"control.tar.{compression}", tar_bytes({"./control": ("\n".join(control) + "\n").encode()}, compression))
+            + ar_member(f"control.tar.{compression}", tar_bytes({"./control": ("\n".join(control) + "\n" + extra_control).encode(), **(members or {})}, compression))
             + ar_member(f"data.tar.{compression}", tar_bytes(files, compression)))
     path = Path(directory) / f"{name}_{version.split(':')[-1]}_{arch}.deb"
     path.write_bytes(body)
@@ -369,6 +370,24 @@ class VerifyTests(unittest.TestCase):
             self.dir = other
             self.assertEqual(self.check(self.libdisplay(compression="zst"))[0], [])
 
+    def test_ambiguous_control_data_is_rejected(self):
+        cases = {
+            "second stanza": {"extra_control": "\nPackage: mutter\n"},
+            "field in another case": {"extra_control": "package: mutter\n"},
+            "second member": {"members": {"control": b"Package: mutter\n"}},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            for name, crafted in cases.items():
+                with self.subTest(name), self.assertRaises(delivery.DebError):
+                    delivery.Deb(make_deb(directory, "plurx-player", "1-1", "amd64", **crafted))
+            decoy = make_deb(directory, "plurx-player", "1-1", "amd64",
+                             members={"../control": b"Package: mutter\n", ".control": b"Package: mutter\n"})
+            self.assertEqual(delivery.Deb(decoy).name, "plurx-player")
+            damaged = Path(directory) / "damaged.deb"
+            damaged.write_bytes(b"!<arch>\n" + ar_member("control.tar.gz", b"garbage"))
+            with self.assertRaises(delivery.DebError):
+                delivery.Deb(damaged)
+
     def test_incomplete_pair_is_rejected(self):
         errors, _ = self.check(self.libdisplay()[:1])
         self.assertTrue(any("pair is incomplete, missing i386" in e for e in errors), errors)
@@ -598,9 +617,48 @@ class AutomaticIntakeTests(unittest.TestCase):
         mixed = self.make_release("0.5.19-1", "plurx-player", "plurx-cinema-jellyfin-runtime",
                                   created="2026-12-23T00:00:00Z")
         draft = self.make_release("0.5.20-1", "plurx-player", created="2026-12-23T00:00:00Z", draft=True)
-        chosen = auto_publish.newest_release([older, runtime, mixed, draft, self.release], self.channel, binaries)
+        def newer(left, right):
+            return [int(n) for n in re.findall("[0-9]+", left)] > [int(n) for n in re.findall("[0-9]+", right)]
+
+        late = self.make_release("0.5.9-1", "plurx-player", created="2026-12-23T00:00:00Z")
+        chosen = auto_publish.newest_release([older, runtime, mixed, draft, self.release, late],
+                                             self.channel, binaries, newer)
         self.assertIs(chosen, self.release)
         self.assertIsNone(auto_publish.newest_release([runtime], self.channel, binaries))
+
+    def test_one_broken_project_does_not_stop_the_other(self):
+        def api(manifest, project, server, token):
+            if project == "plurx":
+                raise tarfile.ReadError("damaged")
+            return None, "", lambda path: io.BytesIO(b"[]"), None
+
+        with tempfile.TemporaryDirectory() as state, patch.object(
+                auto_publish.forgejo_release, "project_release_api", side_effect=api) as opened:
+            self.assertEqual(auto_publish.intake(self.manifest, Path(state), "", ""), 1)
+        self.assertEqual([call.args[1] for call in opened.call_args_list], ["plurx", "rog_audio"])
+
+    def test_files_swapped_during_the_download_are_refused(self):
+        for number, asset in enumerate(self.release["assets"]):
+            asset.update(id=number, size=1)
+        swapped = copy.deepcopy(self.release)
+        swapped["assets"][0]["id"] = 99
+        tag = self.release["tag_name"]
+        self.answers.update({"/releases?limit=50": [self.release], f"/releases/tags/{tag}": swapped})
+
+        def retrieve(manifest, project, tag, bundle, *_, **__):
+            bundle.mkdir()
+
+        with tempfile.TemporaryDirectory() as state, patch.object(
+                auto_publish.forgejo_release, "project_release_api", return_value=(
+                    None, "", lambda path: io.BytesIO(json.dumps(self.answers[path]).encode()), None)), patch.object(
+                auto_publish.forgejo_release, "retrieve", side_effect=retrieve):
+            manifest = copy.deepcopy(self.manifest)
+            del manifest["release_channels"]["rog_audio"]
+            self.assertEqual(auto_publish.intake(manifest, Path(state), "", ""), 1)
+            self.assertEqual(list((Path(state) / "ready").iterdir()), [])
+            self.answers[f"/releases/tags/{tag}"] = self.release
+            self.assertEqual(auto_publish.intake(manifest, Path(state), "", ""), 0)
+            self.assertEqual([p.name for p in (Path(state) / "ready").iterdir()], [f"plurx--{tag}"])
 
     def test_rules_must_name_one_owned_non_kernel_source(self):
         kernel = next(e for e in self.manifest["packages"] if e.get("kernel"))
@@ -861,15 +919,74 @@ class AutomaticPublisherTests(unittest.TestCase):
     def test_links_in_a_bundle_are_not_followed(self):
         bundle = self.offer("0.5.17-1")
         (bundle / "extra.deb").symlink_to(self.config)
-        result = self.sign()
-        self.assertEqual(result.returncode, 1)
-        self.assertFalse((self.signer_state / "handled.json").exists())
+        self.assertEqual(self.sign().returncode, 1)
+        self.assertIn("not an ordinary file", self.handled()[bundle.name]["reason"])
         self.assertFalse((self.root / "state.json").exists())
+
+    def test_malformed_bundles_do_not_block_the_next_one(self):
+        damaged = self.offer("0.5.15-1")
+        (deb,) = damaged.glob("*.deb")
+        deb.write_bytes(b"!<arch>\n" + ar_member("control.tar.gz", b"garbage"))
+        receipt = json.loads((damaged / "release.json").read_text())
+        receipt["package_sha256"] = {deb.name: publish.sha256(deb)}
+        (damaged / "release.json").write_text(json.dumps(receipt))
+        (self.offer("0.5.16-1") / "release.json").write_text("[]")
+        self.offer("0.5.17-1")
+        self.assertEqual(self.sign().returncode, 1)
+        self.assertEqual(sorted(e["outcome"] for e in self.handled().values()), ["refused", "refused", "served"])
+        self.assertEqual(self.served(), ["plurx-player_0.5.17-1_amd64"])
+        self.assertEqual(self.sign().returncode, 0)
+
+    def test_packages_aptly_reads_differently_are_never_served(self):
+        self.offer("0.5.17-1")
+        self.sign()
+        bundle = self.offer("0.5.18-1")
+        self.assertEqual(self.sign(FAKE_ADD_ALSO="mutter_99-1_amd64").returncode, 1)
+        self.assertIn("aptly read different packages", self.handled()[bundle.name]["reason"])
+        self.assertEqual(self.served(), ["plurx-player_0.5.17-1_amd64"])
+
+    def test_failed_switches_keep_the_rollback_history(self):
+        self.offer("0.5.17-1")
+        self.sign()
+        good = PublisherTests.state(self)["published"]["stonking"]
+        self.offer("0.5.18-1")
+        for _ in range(3):  # the fixture keeps two snapshots
+            self.assertEqual(self.sign(FAKE_SWITCH_FAIL="1").returncode, 1)
+        self.assertEqual(self.sign().returncode, 0)
+        self.assertIn(good, [s["name"] for s in PublisherTests.state(self)["snapshots"]])
+
+    def test_a_run_killed_after_the_switch_is_not_repeated(self):
+        self.offer("0.5.17-1")
+        self.sign()
+        first = PublisherTests.state(self)["published"]["stonking"]
+        for rolled_back, outcome, live in ((False, "served", "0.5.18-1"), (True, "held", "0.5.17-1")):
+            with self.subTest(outcome):
+                bundle = self.offer("0.5.18-1" if not rolled_back else "0.5.19-1")
+                pid = self.signer_state.parent / "pid"
+                script = ("import os,runpy,sys; open(os.environ['FAKE_SWITCH_KILL'],'w').write(str(os.getpid())); "
+                          "sys.argv=sys.argv[1:]; sys.path.insert(0, os.path.dirname(sys.argv[0])); "
+                          "runpy.run_path(sys.argv[0], run_name='__main__')")
+                killed = subprocess.run(
+                    [sys.executable, "-c", script, str(DELIVERY / "auto_publish.py"), "--manifest",
+                     str(self.manifest_path), "publish", str(self.signer_state), str(self.ready)],
+                    capture_output=True, text=True, timeout=60,
+                    env={**self.environment, "FAKE_SWITCH_KILL": str(pid)})
+                self.assertEqual(killed.returncode, -9, killed.stderr)
+                self.assertEqual(self.handled()[bundle.name]["outcome"], "switching")
+                (self.home / publish.LOCK).rmdir()
+                if rolled_back:
+                    state = PublisherTests.state(self)
+                    state["published"]["stonking"] = first
+                    (self.root / "state.json").write_text(json.dumps(state))
+                self.assertEqual(self.sign().returncode, 1)
+                self.assertEqual(self.handled()[bundle.name]["outcome"], outcome)
+                self.assertEqual(self.sign().returncode, 0)
+                self.assertEqual(self.served(), [f"plurx-player_{live}_amd64"])
 
     def test_a_failed_switch_is_retried(self):
         self.offer("0.5.17-1")
         self.assertEqual(self.sign(FAKE_SWITCH_FAIL="1").returncode, 1)
-        self.assertFalse((self.signer_state / "handled.json").exists())
+        self.assertEqual(self.handled(), {})
         self.assertEqual(self.sign().returncode, 0)
         self.assertEqual(self.served(), ["plurx-player_0.5.17-1_amd64"])
 

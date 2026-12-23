@@ -2,7 +2,9 @@
 Description=Fetch merged project releases for the APT repository
 Wants=network-online.target
 After=network-online.target
+# Publish what is ready even when another project's release was refused.
 OnSuccess=rog-apt-publish.service
+OnFailure=rog-apt-publish.service
 
 [Service]
 Type=oneshot
@@ -15,7 +17,7 @@ StateDirectory=rog-apt-intake
 StateDirectoryMode=0750
 UMask=0027
 TimeoutStartSec=15min
-# The only peer is the forge's loopback endpoint.
+# The forge listens on loopback; no other machine is reachable.
 IPAddressDeny=any
 IPAddressAllow=localhost
 RestrictAddressFamilies=AF_INET AF_INET6

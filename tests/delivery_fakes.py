@@ -117,6 +117,8 @@ def aptly(args):
             if key not in refs:
                 refs.append(key)
             print(f"Added {key}")
+        if extra := os.environ.get("FAKE_ADD_ALSO"):
+            refs.append(extra)  # aptly read the file differently from the publisher
         save()
     elif command == ["repo", "show"]:
         if args[2] != "-with-packages":
@@ -161,6 +163,9 @@ def aptly(args):
         if not any(s["name"] == name for s in state["snapshots"]):
             fail(f"ERROR: snapshot {name} not found")
         state["published"][distribution] = name
+        if os.environ.get("FAKE_SWITCH_KILL"):
+            save()
+            os.kill(int(Path(os.environ["FAKE_SWITCH_KILL"]).read_text()), 9)
         state["signing_key"] = args[3].split("=", 1)[1]
         save()
         if os.environ.get("FAKE_SWITCH_CLEANUP_FAIL"):
