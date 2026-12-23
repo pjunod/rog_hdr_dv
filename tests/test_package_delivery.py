@@ -955,6 +955,16 @@ class AutomaticPublisherTests(unittest.TestCase):
         self.assertEqual(self.sign().returncode, 0)
         self.assertIn(good, [s["name"] for s in PublisherTests.state(self)["snapshots"]])
 
+    def test_an_unrecorded_switch_never_happens(self):
+        self.offer("0.5.17-1")
+        (self.signer_state / "handled.tmp").mkdir()
+        self.assertEqual(self.sign().returncode, 1)
+        state = PublisherTests.state(self)
+        self.assertEqual([s["name"] for s in state["snapshots"]], [state["published"]["stonking"]])
+        (self.signer_state / "handled.tmp").rmdir()
+        self.assertEqual(self.sign().returncode, 0)
+        self.assertEqual(self.served(), ["plurx-player_0.5.17-1_amd64"])
+
     def test_a_run_killed_after_the_switch_is_not_repeated(self):
         self.offer("0.5.17-1")
         self.sign()

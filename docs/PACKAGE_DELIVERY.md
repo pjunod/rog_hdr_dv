@@ -352,7 +352,8 @@ A re-run build starts a new upload window, so files kept from its first
 attempt are refused. Publish such a release with the approved command.
 
 **Rolling back.** The switch below does not take the publisher's lock. Stop the
-timer, wait until neither service is active, and check that no other publisher
+timer, wait until both services print `inactive` or `failed` (a running one prints
+`activating`), and check that no other publisher
 holds `~/.rog-apt-publish.lock`. Then switch the snapshot back as the `aptly`
 account, and start the timer again:
 

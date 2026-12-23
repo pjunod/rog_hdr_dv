@@ -7,8 +7,8 @@ Two accounts on the repository host share the work:
     auto_publish.py publish STATE READY   as the aptly account
 
 `intake` can read the project forge and nothing else. For each release channel
-with an `automatic` entry it takes the newest release of that one source,
-checks where it came from, downloads it and leaves it in STATE/ready.
+with an `automatic` entry it takes the highest-versioned release of that
+source, checks where it came from, downloads it and leaves it in STATE/ready.
 
 `publish` has no network. It copies each new bundle out of READY, repeats
 every package check on its own copy, allows only the channel's automatic
@@ -253,7 +253,11 @@ def publish_ready(manifest, state, ready, remote):
                 del handled[name]
             else:
                 handled[name] = {"outcome": "switching", "snapshot": snapshot, "time": timestamp()}
-            save()
+            try:
+                save()
+            except OSError:
+                handled.pop(name, None)  # nothing was switched, so the release can be retried
+                raise
 
         with tempfile.TemporaryDirectory(prefix="bundle-", dir=state) as temporary:
             try:

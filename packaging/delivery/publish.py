@@ -287,7 +287,11 @@ def publish(manifest, project, debs, remote, now=None, release_hashes=None, note
             remote.aptly("repo", "drop", "-force", local_repo)
 
         switch_options = ["-batch", f"-gpg-key={repo['signing_key']}"]
-        note_switch(snapshot)
+        try:
+            note_switch(snapshot)
+        except OSError:
+            remote.aptly("snapshot", "drop", snapshot)
+            raise
         try:
             remote.aptly("publish", "switch", *switch_options, distribution, snapshot)
         except RuntimeError as switch_error:
