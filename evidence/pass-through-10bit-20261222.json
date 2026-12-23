@@ -10,7 +10,8 @@
   "package_patches": "0001-0004 and 0006",
   "package_sha256": "a50f478a5310260772870202e7870f4c63705bb9d0009fb10187bdb6dfef0b17",
   "library_sha256": "a20869905574149ccd265f8444ee77e8ea09103129a04dc6ba550354c39662af",
-  "published_or_installed": false
+  "published": "2026-12-23T04:58Z, rog-hdr APT repository",
+  "installed": "2026-12-23T16:21:30Z on lab5, from that repository"
  },
  "device_run": {
   "environment": "lab5, NVIDIA GeForce RTX 4080 Laptop GPU, driver 620.73.04, GNOME on the Intel GPU, 3840x2160 television, no CI work on the host",
@@ -196,5 +197,42 @@
     "number of renders and reused compositions"
    ]
   }
+ },
+ "installed_run_through_cinema": {
+  "environment": "lab5, desktop signed in, 3840x2160 television; plurx-player 0.5.17-1 with its Cinema mpv and the installed library",
+  "method": "plurx-player opened a handoff link to a local stub server and played 30 s clips directly, without sound; 14.0 s counted a run; drops are mpv's own count",
+  "surface": "A2B10G10R10_UNORM_PACK32 in every run",
+  "dropped_quiet": {
+   "note": "3-11% CPU use in every half-second sample",
+   "hdr10-2160p60": [
+    0,
+    0,
+    0
+   ],
+   "hdr10-1080p60": [
+    0
+   ]
+  },
+  "dropped_load_not_sampled": {
+   "note": "a server image build was under way on the host",
+   "sdr-1080p60": [
+    0
+   ],
+   "hdr10-2160p60": [
+    0,
+    6
+   ]
+  },
+  "dropped_under_full_compile": {
+   "note": "a compile using about 18 of 22 CPU threads started about 6 s before the first drop; the nine drops fell in the last 1.2 s",
+   "hdr10-2160p60": [
+    9
+   ]
+  },
+  "no_result": "One further 4K run during that compile: mpv did not answer the measuring script within 3 s, so nothing was counted.",
+  "gpu_busy_percent_quiet": [
+   90,
+   98
+  ]
  }
 }

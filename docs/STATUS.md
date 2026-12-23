@@ -17,11 +17,13 @@ listener on the runner's loopback address. Signing needed an
 operator until the change above.
 [Package delivery](PACKAGE_DELIVERY.md#publishing).
 
-**December 22, 2026 — 10-bit output for pass-through surfaces; candidate built.**
+**December 23, 2026 — 10-bit output for pass-through surfaces installed on lab5.**
 mpv, started with Cinema's libraries, dropped 8 to 15 frames in 7.5 s when it
 scaled 1080p60 video to the 4K television. The GPU was at 100% with RGBA16F
-frames. libplacebo patch 0006 makes 10-bit the choice. The candidate library then
-dropped none in seven 60 fps runs, three of them 4K HDR10. It is not installed or published.
+frames. libplacebo patch 0006 makes 10-bit the choice. It is published and
+installed as `libplacebo-rog387 -4+ccm001+10bit1`. Through Cinema on the television,
+four 60 fps HDR10 runs, three of them 4K, dropped none on a quiet laptop. During a heavy compile
+one 4K run dropped 9 frames in 14 s.
 [Cause, checks and limits](PASS_THROUGH_10BIT.md).
 
 **December 22, 2026 — APT pins reconciled with the published config.**
