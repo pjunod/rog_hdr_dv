@@ -52,7 +52,8 @@
   }
  },
  "limits": [
-  "Cinema's player at 60 fps is still uneven; cause under test. mpv trace logging was on in both player recordings and may disturb its timing.",
+  "Cinema's player at 60 fps still drops frames; cause open. mpv trace logging was on in both player recordings above; a later comparison with variable refresh off found the same unevenness without it (42.1% and 45.9% of gaps, 18 and 16 drops).",
+  "The lock was held again later in the patched login: count 1 in all seven clips from 21:17 local, 0 again at 21:36. In a separate headless shell a notification pop-up shown while the user is idle held the lock until input. That it was the holder on the desktop is likely, not shown.",
   "Test window gaps come from Wayland presentation feedback; player gaps are compositor commit times. The two are not comparable.",
   "The lock release and the new login changed together.",
   "Rollback to the stock packages was prepared and has not been run."

@@ -1490,7 +1490,7 @@
         }
       },
       "candidate_package_version": "51.0-2ubuntu3+nativehdr1",
-      "candidate_status": "Built and installed on lab5. Drop once Ubuntu ships GNOME Shell 51.1 or a package with both upstream commits. Cinema's player at 60 fps is still uneven; cause under test."
+      "candidate_status": "Built and installed on lab5. Drop once Ubuntu ships GNOME Shell 51.1 or a package with both upstream commits. A notification pop-up shown while the user is idle can still hold the lock. Cinema's player at 60 fps still drops frames; cause open."
     }
   ]
 }

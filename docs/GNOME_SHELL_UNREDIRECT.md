@@ -1,8 +1,9 @@
 # GNOME Shell popups and the unredirect lock
 
-**State: patched packages installed on lab5 · December 22, 2026.** The test
-window now gets variable refresh. Cinema's player at 60 fps is still uneven;
-the cause is under test.
+**State: patched packages installed on lab5 · December 22, 2026.** Shortly
+after the new login the test window got variable refresh. The lock was held
+again later in the same login, so these patches do not remove every cause.
+Cinema's player at 60 fps still drops frames; the cause is open.
 
 ## Fault
 
@@ -58,11 +59,24 @@ the next login. After that login:
 - Cinema's player at 60 fps had all 594 frames accepted and `VRR_ENABLED` 1,
   but 66.3% of the compositor's frame-update gaps were still more than 4 ms
   off (72.6% before). mpv's
-  trace log was on in both recordings, so its unmodified behaviour is not
-  known.
+  trace log was on in both recordings. A later comparison ruled the log out:
+  without it 42.1% and 45.9% of gaps were off, with 18 and 16 dropped frames.
+  Variable refresh was off in that comparison. A 24 fps clip dropped none.
+  About 59 updates per second at 4K suggests a throughput limit; that is not
+  proven.
 
 The test window's gaps come from Wayland presentation feedback. The player's are
 compositor commit times, not display times, so the two are not comparable.
+
+## The lock can still be held
+
+About two and a half hours into the patched login, the lock count was 1 in all
+seven recorded clips and variable refresh was off. It read 0 again about 20
+minutes later. A separate headless shell showed one mechanism these patches do
+not change: a notification pop-up that appears while the user is idle holds the
+lock until there is keyboard or mouse input. A notification had appeared shortly
+before those clips. That it held the lock is likely, not shown. Check
+`VRR_ENABLED` in every measurement instead of assuming it.
 
 ## Keeping and dropping it
 
