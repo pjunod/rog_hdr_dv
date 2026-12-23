@@ -5,6 +5,7 @@ aptly that keeps the subset of state the publisher uses in a JSON file.
     delivery_fakes.py ssh HOST COMMAND      run COMMAND with sh in $FAKE_HOME
     delivery_fakes.py aptly -config=FILE …  repo/snapshot/publish/db subset
     delivery_fakes.py sha256sum -- FILE…
+    delivery_fakes.py dpkg --compare-versions A gt B
 
 The aptly double rejects queries in any form other than the one the
 publisher sends, and refuses what real aptly refuses: a conflicting file for
@@ -18,6 +19,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -39,13 +41,14 @@ def ssh(args):
     log = Path(home) / "ssh.log"
     with log.open("a") as stream:
         stream.write(f"{host} {command}\n")
-    # sha256sum is the only coreutils program the publisher needs that macOS lacks.
+    # macOS lacks both of these; a real dpkg is used wherever there is one.
     shim = Path(home) / ".fake-bin"
     shim.mkdir(exist_ok=True)
-    script = shim / "sha256sum"
-    if not script.exists():
-        script.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(HERE))} sha256sum \"$@\"\n")
-        script.chmod(0o755)
+    for tool in ["sha256sum"] + ([] if shutil.which("dpkg") else ["dpkg"]):
+        script = shim / tool
+        if not script.exists():
+            script.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(HERE))} {tool} \"$@\"\n")
+            script.chmod(0o755)
     environment["PATH"] = f"{shim}:{environment['PATH']}"
     return subprocess.run(["sh", "-c", command], cwd=home, env=environment).returncode
 
@@ -56,6 +59,15 @@ def sha256sum(args):
             continue
         print(f"{hashlib.sha256(Path(name).read_bytes()).hexdigest()}  {name}")
     return 0
+
+
+def dpkg(args):
+    """`--compare-versions A gt B` for plain dotted numeric versions only."""
+    command, left, operator, right = args
+    if command != "--compare-versions" or operator != "gt" or re.search(r"[^0-9.-]", left + right):
+        fail(f"fake dpkg: unsupported comparison {args}")
+    numbers = [[int(part) for part in re.findall(r"[0-9]+", version)] for version in (left, right)]
+    return 0 if numbers[0] > numbers[1] else 1
 
 
 PACKAGE_REF = re.compile(r"[^_]+_[^_]+_[^_]+\Z")
@@ -170,4 +182,4 @@ def aptly(args):
 
 if __name__ == "__main__":
     tool, rest = sys.argv[1], sys.argv[2:]
-    raise SystemExit({"ssh": ssh, "aptly": aptly, "sha256sum": sha256sum}[tool](rest))
+    raise SystemExit({"ssh": ssh, "aptly": aptly, "sha256sum": sha256sum, "dpkg": dpkg}[tool](rest))

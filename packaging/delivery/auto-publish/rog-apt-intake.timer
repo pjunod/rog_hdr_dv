@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for merged project releases every five minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

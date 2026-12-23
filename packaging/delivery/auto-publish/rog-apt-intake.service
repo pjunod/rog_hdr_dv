@@ -1,0 +1,44 @@
+[Unit]
+Description=Fetch merged project releases for the APT repository
+Wants=network-online.target
+After=network-online.target
+OnSuccess=rog-apt-publish.service
+
+[Service]
+Type=oneshot
+User=rog-apt-intake
+Group=rog-apt-intake
+Environment=ROG_APT_FORGEJO_URL=http://127.0.0.1:3000 PYTHONDONTWRITEBYTECODE=1
+LoadCredential=forgejo-token:/etc/rog-apt-intake/forgejo-token
+ExecStart=/usr/bin/python3 -P /usr/local/lib/rog-apt-auto/auto_publish.py intake /var/lib/rog-apt-intake
+StateDirectory=rog-apt-intake
+StateDirectoryMode=0750
+UMask=0027
+TimeoutStartSec=15min
+# The only peer is the forge's loopback endpoint.
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6
+InaccessiblePaths=-/srv/aptly
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=512M
+Nice=10

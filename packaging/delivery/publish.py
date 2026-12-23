@@ -53,8 +53,8 @@ import delivery  # noqa: E402
 LOCK = ".rog-apt-publish.lock"
 
 
-class Rejected(Exception):
-    pass
+class Rejected(RuntimeError):
+    """The live repository already rules this release out; retrying cannot help."""
 
 
 def sha256(path):
@@ -244,8 +244,8 @@ def release_already_published(remote, local_repo, base, debs, release_hashes):
                 if result not in {"0", "1"}:
                     raise RuntimeError("unexpected response from dpkg version comparison")
                 if result == "1":
-                    raise RuntimeError(f"{deb.name}:{deb.architecture} {deb.version} is not newer "
-                                       f"than published version {version}")
+                    raise Rejected(f"{deb.name}:{deb.architecture} {deb.version} is not newer "
+                                   f"than published version {version}")
                 continue
             query = (f"Name (= {deb.name}), Architecture (= {deb.architecture}), "
                      f"Version (= {version})")
@@ -253,7 +253,7 @@ def release_already_published(remote, local_repo, base, debs, release_hashes):
             if len(hashes) != 1 or not re.fullmatch(r"[a-f0-9]{64}", hashes[0]):
                 raise RuntimeError(f"cannot verify the published hash of {deb.name}:{deb.architecture}")
             if hashes[0] != release_hashes[deb.path.name]:
-                raise RuntimeError(f"{deb.name}:{deb.architecture} {version} differs from the published bytes")
+                raise Rejected(f"{deb.name}:{deb.architecture} {version} differs from the published bytes")
     return unchanged
 
 

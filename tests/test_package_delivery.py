@@ -26,6 +26,7 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 DELIVERY = REPOSITORY / "packaging" / "delivery"
 FAKES = Path(__file__).resolve().parent / "delivery_fakes.py"
 sys.path.insert(0, str(DELIVERY))
+import auto_publish  # noqa: E402
 import delivery  # noqa: E402
 import publish  # noqa: E402
 
@@ -524,6 +525,95 @@ class ReleaseReplayTests(unittest.TestCase):
         prepare.assert_called_once()
 
 
+class AutomaticIntakeTests(unittest.TestCase):
+    """The rules a release must meet before the intake account fetches it."""
+
+    COMMIT = "a" * 40
+    HEAD = "b" * 40
+    CHECK = "main fast lane / Main promotion gate (pull_request)"
+
+    def setUp(self):
+        self.manifest = delivery.load_manifest()
+        self.channel = self.manifest["release_channels"]["plurx"]
+        self.release = self.make_release("0.5.18-1", "plurx-player")
+        self.answers = {
+            "/tags/plurx-player-deb-0.5.18-1": {"commit": {"sha": self.COMMIT}},
+            f"/commits/{self.COMMIT}/pull": {
+                "number": 7, "merged": True, "merge_commit_sha": self.COMMIT, "head": {"sha": self.HEAD},
+                "base": {"ref": "main", "repo": {"full_name": "noirr/plurx"}}},
+            f"/compare/main...{self.COMMIT}": {"total_commits": 0},
+            f"/commits/{self.HEAD}/status": {"statuses": [{"context": self.CHECK, "status": "success"}]},
+            f"/actions/runs?head_sha={self.COMMIT}&limit=50": {"workflow_runs": [{
+                "id": 9, "workflow_id": "linux-player-apt.yml", "commit_sha": self.COMMIT, "prettyref": "main",
+                "is_fork_pull_request": False, "status": "success",
+                "started": "2026-12-22T12:00:00Z", "stopped": "2026-12-22T13:00:00Z"}]},
+        }
+        self.pull = self.answers[f"/commits/{self.COMMIT}/pull"]
+        self.run_record = self.answers[f"/actions/runs?head_sha={self.COMMIT}&limit=50"]["workflow_runs"][0]
+
+    @staticmethod
+    def make_release(version, *binaries, created="2026-12-22T12:59:00Z", draft=False):
+        names = [f"{name}_{version}_amd64.deb" for name in binaries] + ["SHA256SUMS"]
+        return {"tag_name": f"plurx-player-deb-{version}", "draft": draft, "created_at": created,
+                "assets": [{"name": name, "created_at": created} for name in names]}
+
+    def check(self):
+        return auto_publish.check_origin(self.answers.__getitem__, self.channel, self.release)
+
+    def test_merged_and_tested_build_is_accepted(self):
+        self.assertEqual(self.check(), {"source_commit": self.COMMIT, "pull_request": 7, "run": 9})
+
+    def test_each_origin_rule_refuses(self):
+        cases = [
+            ("not merged", lambda: self.pull.update(merged=False), "not built from a pull request"),
+            ("other commit", lambda: self.pull.update(merge_commit_sha="c" * 40), "not built from a pull request"),
+            ("other branch", lambda: self.pull["base"].update(ref="release"), "not built from a pull request"),
+            ("no pull request", lambda: self.pull.clear(), "not built from a pull request"),
+            ("left main", lambda: self.answers[f"/compare/main...{self.COMMIT}"].update(total_commits=1), "not on main"),
+            ("gate failed", lambda: self.answers[f"/commits/{self.HEAD}/status"]["statuses"][0].update(
+                status="failure"), "did not pass"),
+            ("gate absent", lambda: self.answers[f"/commits/{self.HEAD}/status"].update(statuses=None), "did not pass"),
+            ("build failed", lambda: self.run_record.update(status="failure"), "no successful"),
+            ("other workflow", lambda: self.run_record.update(workflow_id="ci.yml"), "no successful"),
+            ("other ref", lambda: self.run_record.update(prettyref="topic"), "no successful"),
+            ("file replaced by hand", lambda: self.release["assets"][0].update(
+                created_at="2026-12-22T15:00:00Z"), "uploaded these files"),
+        ]
+        for name, change, reason in cases:
+            with self.subTest(name):
+                self.setUp()
+                change()
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.check()
+
+    def test_running_build_waits(self):
+        self.run_record.update(status="running", stopped="1970-01-01T00:00:00Z")
+        with self.assertRaises(auto_publish.Waiting):
+            self.check()
+
+    def test_only_the_newest_release_of_the_automatic_source_is_considered(self):
+        binaries = auto_publish.automatic_binaries(self.manifest, "plurx", self.channel)
+        older = self.make_release("0.5.17-1", "plurx-player", created="2026-12-20T00:00:00Z")
+        runtime = self.make_release("8.1.3-1", "plurx-cinema-jellyfin-runtime", created="2026-12-23T00:00:00Z")
+        mixed = self.make_release("0.5.19-1", "plurx-player", "plurx-cinema-jellyfin-runtime",
+                                  created="2026-12-23T00:00:00Z")
+        draft = self.make_release("0.5.20-1", "plurx-player", created="2026-12-23T00:00:00Z", draft=True)
+        chosen = auto_publish.newest_release([older, runtime, mixed, draft, self.release], self.channel, binaries)
+        self.assertIs(chosen, self.release)
+        self.assertIsNone(auto_publish.newest_release([runtime], self.channel, binaries))
+
+    def test_rules_must_name_one_owned_non_kernel_source(self):
+        kernel = next(e for e in self.manifest["packages"] if e.get("kernel"))
+        for project, source in (("plurx", "rog-audio-easyeffects"), (kernel["project"], kernel["source"])):
+            manifest = copy.deepcopy(self.manifest)
+            manifest["release_channels"][project] = {
+                "repository": "example/project", "tag_prefix": "example-deb-",
+                "automatic": {"source": source, "workflow": "build.yml"}}
+            with self.subTest(source):
+                self.assertTrue(any("not one non-kernel source" in e for e in delivery.validate(manifest)))
+        self.assertEqual(set(auto_publish.automatic_channels(self.manifest)), {"plurx", "rog_audio"})
+
+
 class PublisherTests(unittest.TestCase):
     """End to end against the fake aptly, as the publisher's CLI."""
 
@@ -691,6 +781,97 @@ class PublisherTests(unittest.TestCase):
             finally:
                 sys.stdout = stdout
         self.assertEqual(name, "rog-stonking-20261127T130405000000Z-plurx")
+
+
+
+class AutomaticPublisherTests(unittest.TestCase):
+    """The aptly account's half, end to end against the fake aptly."""
+
+    def setUp(self):
+        PublisherTests.setUp(self)
+        base = Path(self.temporary.name)
+        self.signer_state, self.ready = base / "signer", base / "ready"
+        self.signer_state.mkdir()
+        self.ready.mkdir()
+
+    def offer(self, version, name="plurx-player", project="plurx", tag=None, **receipt):
+        tag = tag or f"plurx-player-deb-{version}"
+        bundle = self.ready / f"{project}--{tag}"
+        bundle.mkdir()
+        deb = make_deb(bundle, name, version, "amd64", files={"./usr/share/doc/x": version.encode()})
+        (bundle / "release.json").write_text(json.dumps({
+            "forgejo_repository": "noirr/plurx", "tag": tag, "source_commit": "a" * 40,
+            "package_sha256": {deb.name: publish.sha256(deb)}, **receipt}))
+        (bundle / "origin.json").write_text('{"run": 9}')
+        return bundle
+
+    def sign(self, **environment):
+        return subprocess.run([sys.executable, str(DELIVERY / "auto_publish.py"), "--manifest",
+                               str(self.manifest_path), "publish", str(self.signer_state), str(self.ready)],
+                              capture_output=True, text=True, timeout=60, env={**self.environment, **environment})
+
+    def handled(self):
+        return json.loads((self.signer_state / "handled.json").read_text())
+
+    def served(self):
+        state = PublisherTests.state(self)
+        return next(s["refs"] for s in state["snapshots"] if s["name"] == state["published"]["stonking"])
+
+    def test_release_is_served_once_and_a_rollback_stays(self):
+        self.offer("0.5.17-1")
+        self.assertEqual(self.sign().returncode, 0)
+        first = PublisherTests.state(self)["published"]["stonking"]
+        self.offer("0.5.18-1")
+        result = self.sign()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.served(), ["plurx-player_0.5.18-1_amd64"])
+        state = PublisherTests.state(self)
+        state["published"]["stonking"] = first
+        (self.root / "state.json").write_text(json.dumps(state))
+        self.assertEqual(self.sign().returncode, 0)
+        self.assertEqual(self.served(), ["plurx-player_0.5.17-1_amd64"])
+        self.offer("0.5.19-1")
+        self.assertEqual(self.sign().returncode, 0)
+        self.assertEqual(self.served(), ["plurx-player_0.5.19-1_amd64"])
+
+    def test_untrusted_bundles_are_refused_and_never_published(self):
+        self.offer("0.5.17-1")
+        self.sign()
+        before = self.served()
+        cases = {
+            "manual sibling": lambda: self.offer("8.1.3-1", name="plurx-cinema-jellyfin-runtime"),
+            "unlisted name": lambda: self.offer("1.0-1", name="openssh-server"),
+            "older version": lambda: self.offer("0.5.16-1"),
+            "wrong tag": lambda: self.offer("0.5.30-1", tag="plurx-player-deb-0.5.31-1"),
+            "wrong digest": lambda: self.offer("0.5.32-1", package_sha256={"plurx-player_0.5.32-1_amd64.deb": "0" * 64}),
+            "bad origin": lambda: (self.offer("0.5.33-1") / "origin.json").write_text("{"),
+        }
+        for name, offer in cases.items():
+            with self.subTest(name):
+                known = set(self.handled())
+                offer()
+                self.assertEqual(self.sign().returncode, 1)
+                (added,) = set(self.handled()) - known
+                self.assertEqual(self.handled()[added]["outcome"], "refused")
+                self.assertEqual(self.served(), before)
+        self.offer("6.0-1", project="rog_hdr_dv")
+        self.assertEqual(self.sign().returncode, 0)
+        self.assertEqual(self.served(), before)
+
+    def test_links_in_a_bundle_are_not_followed(self):
+        bundle = self.offer("0.5.17-1")
+        (bundle / "extra.deb").symlink_to(self.config)
+        result = self.sign()
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse((self.signer_state / "handled.json").exists())
+        self.assertFalse((self.root / "state.json").exists())
+
+    def test_a_failed_switch_is_retried(self):
+        self.offer("0.5.17-1")
+        self.assertEqual(self.sign(FAKE_SWITCH_FAIL="1").returncode, 1)
+        self.assertFalse((self.signer_state / "handled.json").exists())
+        self.assertEqual(self.sign().returncode, 0)
+        self.assertEqual(self.served(), ["plurx-player_0.5.17-1_amd64"])
 
 
 if __name__ == "__main__":

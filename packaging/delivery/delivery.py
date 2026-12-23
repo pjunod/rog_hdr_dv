@@ -55,6 +55,20 @@ def _string_list(value, pattern=NAME):
             and all(isinstance(v, str) and pattern.fullmatch(v) for v in value))
 
 
+def _automatic_errors(manifest, project, rules):
+    """Automatic publication covers one named non-kernel source of the project."""
+    if (not isinstance(rules, dict) or not {"source", "workflow"} <= rules.keys()
+            or rules.keys() - {"source", "workflow", "pull_request_check"}
+            or not all(isinstance(value, str) and value for value in rules.values())):
+        return [f"invalid automatic publication rules for project {project!r}"]
+    packages = manifest.get("packages")
+    owned = [entry for entry in packages if isinstance(entry, dict) and entry.get("source") == rules["source"]
+             and entry.get("project") == project] if isinstance(packages, list) else []
+    if len(owned) != 1 or owned[0].get("kernel"):
+        return [f"automatic source {rules['source']!r} is not one non-kernel source of {project!r}"]
+    return []
+
+
 def validate(manifest, root=None):
     """Return a list of schema errors; an empty list means valid.
 
@@ -97,6 +111,8 @@ def validate(manifest, root=None):
                     or not isinstance(channel.get("tag_prefix"), str)
                     or not re.fullmatch(r"[a-z0-9-]+-", channel["tag_prefix"])):
                 errors.append(f"invalid release channel for project {project!r}")
+            elif "automatic" in channel:
+                errors.extend(_automatic_errors(manifest, project, channel["automatic"]))
     packages = manifest.get("packages")
     if not isinstance(packages, list) or not packages:
         return errors + ["packages must be a nonempty list"]
