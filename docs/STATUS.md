@@ -1,5 +1,20 @@
 # Status — what is working and what remains
 
+**December 23, 2026 — approved Aptly intake and package monitor.**
+The publisher can fetch, verify and publish one Forgejo release bound to an
+approved commit and checksum list. It published the EasyEffects `+rog6`
+release on December 4. The Ubuntu package monitor now reaches a Forgejo
+listener on the runner's loopback address. Signing still needs an operator;
+no project publishes to the feed automatically on merge.
+[Package delivery](PACKAGE_DELIVERY.md#publishing).
+
+**December 22, 2026 — 10-bit output for pass-through surfaces; candidate built.**
+mpv, started with Cinema's libraries, dropped 8 to 15 frames in 7.5 s when it
+scaled 1080p60 video to the 4K television. The GPU was at 100% with RGBA16F
+frames. libplacebo patch 0006 makes 10-bit the choice. The candidate library then
+dropped none in seven 60 fps runs, three of them 4K HDR10. It is not installed or published.
+[Cause, checks and limits](PASS_THROUGH_10BIT.md).
+
 **December 22, 2026 — APT pins reconciled with the published config.**
 The signed feed serves `rog-apt-config` 1.3, which pins Firefox and the Dolby
 Vision mapper. Its manifest entries were never committed, so a config package
@@ -15,7 +30,7 @@ lock held, so variable refresh never engaged on any output. `51.0-2ubuntu3+nativ
 adds upstream commits `e2f53842` and `cf96728a`. Shortly after a new login
 the test window's TV frames were accepted for variable refresh, but the lock was
 held again later in that login; a notification pop-up shown while the user is
-idle can still hold it. Cinema's player at 60 fps still drops frames; cause open.
+idle can still hold it. Cinema's player at 60 fps still drops frames; see the entry above.
 An Ubuntu update can replace the package without the fix. [Fault, build, results and limits](GNOME_SHELL_UNREDIRECT.md).
 
 **December 22, 2026 — mpv `+rogdv5.13` installed on the ROG.**

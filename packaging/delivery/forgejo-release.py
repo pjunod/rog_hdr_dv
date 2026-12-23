@@ -96,7 +96,13 @@ def package_tag(manifest, project, channel, debs):
     return channel["tag_prefix"] + version
 
 
-def retrieve(manifest, project, tag, output, server, token):
+def retrieve(manifest, project, tag, output, server, token, *,
+             expected_commit=None, expected_checksums_sha256=None):
+    if expected_commit is not None and not re.fullmatch(r"[a-f0-9]{40}", expected_commit):
+        raise ValueError("expected source commit must be a full Git SHA")
+    if (expected_checksums_sha256 is not None
+            and not re.fullmatch(r"[a-f0-9]{64}", expected_checksums_sha256)):
+        raise ValueError("expected SHA256SUMS digest must be a full SHA-256")
     channel, api, request, base = project_release_api(manifest, project, server, token)
     if not tag.startswith(channel["tag_prefix"]) or not re.fullmatch(r"[a-zA-Z0-9.+_-]+", tag):
         raise ValueError(f"{tag!r} is outside the release tag namespace for {project}")
@@ -110,12 +116,18 @@ def retrieve(manifest, project, tag, output, server, token):
     receipt = re.search(r"Source commit `([a-f0-9]{40})`[.]", release.get("body") or "")
     if receipt is None or receipt[1] != commit:
         raise ValueError("release source receipt does not match the repository tag")
+    if expected_commit is not None and commit != expected_commit:
+        raise ValueError("release tag does not match the approved source commit")
     assets = read_assets(release, base, channel["repository"], tag)
     with request(assets["SHA256SUMS"]) as response:
-        sums = response.read(65537).decode("ascii")
-    if len(sums) > 65536:
+        sums_bytes = response.read(65537)
+    if len(sums_bytes) > 65536:
         raise ValueError("release checksum list is too large")
-    expected = {name: digest for name, digest in checksum_records(sums).items() if name.endswith(".deb")}
+    sums_sha256 = hashlib.sha256(sums_bytes).hexdigest()
+    if expected_checksums_sha256 is not None and sums_sha256 != expected_checksums_sha256:
+        raise ValueError("release SHA256SUMS does not match the approved digest")
+    expected = {name: digest for name, digest in checksum_records(sums_bytes.decode("ascii")).items()
+                if name.endswith(".deb")}
     if not expected or set(expected) != {name for name in assets if name.endswith(".deb")}:
         raise ValueError("release package list and checksums differ")
 
@@ -133,10 +145,11 @@ def retrieve(manifest, project, tag, output, server, token):
             raise ValueError("Debian package version differs from the release tag")
         (staging / "release.json").write_text(json.dumps({
             "forgejo_repository": channel["repository"], "tag": tag, "source_commit": commit,
-            "package_sha256": expected,
+            "checksums_sha256": sums_sha256, "package_sha256": expected,
         }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         staging.rename(output)
     print(f"verified {len(expected)} package(s) from {channel['repository']}@{commit} ({tag})")
+    return expected
 
 
 def attach(manifest, project, directory, revision, server, token):
@@ -209,10 +222,19 @@ def attach(manifest, project, directory, revision, server, token):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
-    parser.add_argument("--attach", action="store_true", help="attach a CI release instead of retrieving one")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--attach", action="store_true", help="attach a CI release instead of retrieving one")
+    mode.add_argument("--publish", action="store_true", help="retrieve and publish an explicitly approved release")
+    parser.add_argument("--expected-commit", help="approved full Git commit of the release tag")
+    parser.add_argument("--expected-checksums-sha256", help="approved SHA-256 of the release SHA256SUMS attachment")
     parser.add_argument("ref", help="release tag for retrieval or checkout commit for attachment")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
+    pins = (args.expected_commit, args.expected_checksums_sha256)
+    if args.attach and any(pin is not None for pin in pins):
+        parser.error("approval pins apply only when retrieving a release")
+    if (args.publish or any(pin is not None for pin in pins)) and not all(pins):
+        parser.error("release approval requires --expected-commit and --expected-checksums-sha256")
     try:
         manifest = delivery.load_manifest()
         if errors := delivery.validate(manifest):
@@ -221,8 +243,19 @@ def main():
         if args.attach:
             attach(manifest, args.project, args.directory, args.ref, server, token)
         else:
-            retrieve(manifest, args.project, args.ref, args.directory, server, token)
-    except (KeyError, OSError, ValueError) as error:
+            host = os.environ["ROG_APT_HOST"] if args.publish else None
+            release_hashes = retrieve(
+                manifest, args.project, args.ref, args.directory, server, token,
+                expected_commit=args.expected_commit, expected_checksums_sha256=args.expected_checksums_sha256,
+            )
+            if args.publish:
+                paths = sorted(args.directory.glob("*.deb"))
+                verified = publish.verify_release_receipt(args.directory, paths, manifest, args.project, required=True)
+                if verified != release_hashes:
+                    raise ValueError("package files changed after approved release retrieval")
+                debs = [delivery.Deb(path) for path in paths]
+                publish.publish(manifest, args.project, debs, publish.Remote(host), release_hashes=release_hashes)
+    except (KeyError, OSError, RuntimeError, ValueError) as error:
         sys.exit(f"forgejo-release: {error}")
 
 

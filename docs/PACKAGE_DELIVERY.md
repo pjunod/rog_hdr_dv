@@ -289,6 +289,27 @@ the actual Git tag, the package digests and the delivery manifest before
 making the output directory available for publication. Invoke `publish.py`
 with `--require-release-receipt` when publishing CI bundles.
 
+The dedicated publisher can retrieve and publish one approved source release
+in a single command. Supply the exact tag, protected source commit and SHA-256
+of the release's `SHA256SUMS` attachment from the qualification receipt.
+
+```bash
+python3 packaging/delivery/forgejo-release.py --project rog_audio --publish \
+  --expected-commit "$APPROVED_COMMIT" \
+  --expected-checksums-sha256 "$APPROVED_SUMS_SHA256" \
+  "$APPROVED_TAG" "$NEW_RECEIPT_DIRECTORY"
+```
+
+Set `ROG_APT_HOST` in the publisher environment. Use the same exact inputs
+without `--publish` to rehearse retrieval and verify the bundle locally.
+Keep the receipt directory for audit. If publication is interrupted, check the
+active snapshot before retrying with a fresh directory. After an intentional
+rollback, obtain fresh approval before publishing that release again. The publisher checks
+newness and exact replays against the active snapshot while holding its lock.
+Releases that must switch together still require one combined publication.
+Only this command requires the approved commit and checksum. Retrieving without
+them and then running `publish.py` checks the release's origin and digests,
+but does not check or record that approval.
 
 **Checks on each `.deb`.** The publisher refuses the whole directory, before
 it contacts the host, when any of these fails:
