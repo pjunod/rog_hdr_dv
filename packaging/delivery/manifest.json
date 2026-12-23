@@ -161,9 +161,6 @@
       ],
       "shadows_ubuntu": true,
       "version": "7:8.1.2-2ubuntu2+rogdv4.5",
-      "binary_versions": {
-        "libavfilter11": "7:8.1.2-2ubuntu2+rogdv4.2+depfix1"
-      },
       "multiarch_same": [
         "libavcodec62"
       ],

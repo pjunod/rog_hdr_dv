@@ -601,7 +601,7 @@
           }
         ]
       },
-      "candidate_status": "The +rogdv4.5 source adds one Debian packaging patch to the +rogdv4.4 Firefox test series. It derives libavfilter's minimum dependency from the deployed libplacebo 360rog1 ABI and preserves the exact FFmpeg sibling dependencies. The underlying decoder, strict RPU handling and MAT finalization patches are unchanged. Native package qualification and Aptly delivery are pending."
+      "candidate_status": "The +rogdv4.5 source adds one Debian packaging patch to the +rogdv4.4 Firefox test series. It derives libavfilter's minimum dependency from the deployed libplacebo 360rog1 ABI and preserves the exact FFmpeg sibling dependencies. The underlying decoder, strict RPU handling and MAT finalization patches are unchanged. The five native packages passed qualification, were published in the signed Aptly feed and were installed on the ROG on December 4, 2026."
     },
     {
       "component": "ubuntu-libplacebo-system-dv",
