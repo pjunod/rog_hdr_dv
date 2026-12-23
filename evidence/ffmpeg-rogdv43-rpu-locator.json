@@ -1,0 +1,375 @@
+{
+ "schema": 1,
+ "status": "+rogdv4.4 installed on lab5 2026-12-04 with the owner present; its record is the 'rogdv44' block in this file. The top-level fields describe the earlier +rogdv4.3 candidate.",
+ "version": "7:8.1.2-2ubuntu2+rogdv4.3",
+ "patch": "patches/ubuntu-ffmpeg-system-dv/0018-locate-the-picture-RPU-after-its-last-VCL-NAL-unit.patch",
+ "built_from_series": "The +rogdv4.3 package was built from the pre-MAT 17-patch series (0001-0016 plus the locator as patch 0017, tree 03d649018ed522b6d65bac1364eb26e9b92bf2c3). In the current series the locator follows the MAT patch as 0018 with identical patch bytes; with the MAT patch the tree is eb1089d1838cdec6570d104428c0203705467545.",
+ "public_FFmpeg_source_tree": "03d649018ed522b6d65bac1364eb26e9b92bf2c3",
+ "cause": "Dolby RPUs were accepted only as the last NAL of a packet; dvhe streams carry the next IRAP's VPS/SPS/PPS after the RPU, so the picture before each keyframe lost (strict) or inherited stale (default) metadata.",
+ "profile5_clip": {
+  "frames": 6314,
+  "gop": 48,
+  "strict_frames_with_metadata_before": 6183,
+  "strict_frames_with_metadata_after": 6314,
+  "default_stale_boundary_frames_before": 103,
+  "default_frames_with_own_rpu_after": 6314
+ },
+ "package_build": {
+  "amd64_packages": 22,
+  "i386_shipped": [
+   "libavcodec62"
+  ],
+  "i386_profile": "--disable-libplacebo, as for the 4.2 i386 build",
+  "i386_parity": {
+   "decoders": 544,
+   "encoders": 218,
+   "hardware_configurations": 67
+  },
+  "libavfilter11_repack": "+depfix1: data archive byte-identical, private renderer dependency only",
+  "libavcodec62_sha256": {
+   "amd64": "57016ec12872c4ce4171448c44be98dd5f9c8edfc03da327eeab2d46951b7eb6",
+   "i386": "6dc87e0af48c0342724168f01c3d3ebe402c2c2886ed5b1d97d7e8e5d2a84801"
+  }
+ },
+ "install": {
+  "upgraded": 5,
+  "removed": 0,
+  "dpkg_audit_clean": true,
+  "held": true,
+  "rollback_to_4.2_simulated_downgrades": 5
+ },
+ "firefox_161_desktop": {
+  "profile5": {
+   "seconds": 9.75,
+   "frames": 234,
+   "dropped": 0,
+   "record_errors": 0,
+   "path": "mapped through librog-dovi-map"
+  },
+  "profile8_1": {
+   "loops": 5,
+   "frames": 223,
+   "dropped": 2,
+   "dropped_when": "first second only, none after",
+   "record_errors": 0,
+   "repeat_runs": "2 of 3 runs 0 dropped; first (cold) run 4 dropped in the first second"
+  },
+  "profile5_long": {
+   "seconds": 20.04,
+   "frames": 476,
+   "dropped": 0
+  },
+  "plain_hevc_control": {
+   "file": "same chart without Dolby metadata",
+   "runs": 3,
+   "dropped": [
+    16,
+    0,
+    0
+   ],
+   "note": "first (cold) run drops at start-up without any Dolby processing"
+  },
+  "startup_drop_finding": "Start-up drops occur on cold starts on the plain HEVC path as well, so they are not caused by Dolby mapping; warm runs drop none. Unconfirmed: see presentation_caveat. Superseded 2026-12-04 by evidence/firefox-presentation-lab5-20261204.json: in presented playback the Dolby route drops about twice as often as plain HEVC.",
+  "presentation_caveat": "Session state during these +rogdv4.3 runs (about 01:38-02:35 UTC on 2026-12-04) was not recorded, and whether the session was unlocked with the window on screen cannot be established now. The seat0 session has been idle since 02:20:51 UTC (loginctl IdleSinceHint), so the runs after then were on an idle, and by 02:21 locked, session. All counts here, including the dropped-frame counts, are therefore decode-only: they do not show that frames were composited or presented. The startup_drop_finding (cold-start drops on the plain HEVC path too) compares dropped-frame counts and is unconfirmed until it is repeated in an unlocked session with the window on screen."
+ },
+ "system_regressions": {
+  "ffmpeg_profile5": "6314/6314 metadata, strict and default",
+  "ffmpeg_profile8_1": "48/48 metadata, strict and default",
+  "ffmpeg_profile7_fel": "per-frame checksums and metadata counts identical to 4.2 in both modes",
+  "ffmpeg_non_dolby_hevc": "48 frames, no errors",
+  "mpv_0.42": "Profile 5, 8.1, 7 and non-Dolby HEVC ran without errors or warnings (exit 0); output not compared",
+  "gstreamer_avdec_h265": "Profile 5 and non-Dolby HEVC ran without errors or warnings (exit 0); output not compared"
+ },
+ "not_verified": [
+  "pixel comparison (AC-2)",
+  "HDR surface (AC-3)",
+  "real parameter-set value change across the RPU boundary",
+  "multi-layer MV-HEVC",
+  "cause of cold-start drops shared with plain HEVC (outside the Dolby path)",
+  "after a strict flush, a later RPU that references an earlier RPU fails to parse and publishes nothing until a self-contained RPU arrives (by design; untested because the test stream's RPUs have no such references)",
+  "+rogdv4.4 acceptance on the built packages (evidence so far is a source-tree build, one stream, first 60 packets for the edited cases)",
+  "Firefox presentation: every Firefox frame and drop count in this receipt (+rogdv4.3 and +rogdv4.4) is decode-only, because none was taken in an established unlocked session with the window on screen"
+ ],
+ "strict_reject_evidence": {
+  "method": "one packet of the Profile 5 stream edited in memory before the decoder; picture, next good picture and all other frames compared with an unedited decode of the same build; first 60 packets; threads 1 and frame threading",
+  "sources": {
+   "4.3": "tree 03d649018ed522b6d65bac1364eb26e9b92bf2c3 (installed +rogdv4.3)",
+   "4.4": "tree 5a0506b3ae855bef6348498e42db042cdf388d4a (pre-MAT series plus the strict patch, source only; tested). The 19-patch series with the MAT patch (strict patch 0019) is tree 98fa0ab321e95166cd38c5b57f468089849a75b5 and differs only in libavformat/spdifenc.c."
+  },
+  "value_legend": {
+   "none": "no Dolby metadata and no RPU buffer",
+   "own RPU": "RPU buffer equals the packet's own RPU and metadata equals the unedited decode",
+   "marker": "strict marker present"
+  },
+  "cases": {
+   "a: second RPU after the RPU": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "b: RPU before the last VCL NAL unit": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "c: RPU with nuh_layer_id 1": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "d: RPU with temporal_id 1": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "e1: suffix SEI (40) after the RPU": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "e2: reserved type 41 after the RPU": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "f: type-62 NAL removed from a picture": {
+    "4.3_strict": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "g: packet holding only an unrelated RPU inserted before a good packet": {
+    "4.3_strict": {
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "next_good_picture": "own RPU"
+    }
+   },
+   "h: EOS (36) after the RPU": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "own RPU, marker",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "own RPU",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "i: EOS then EOB (37) after the RPU": {
+    "4.3_strict": {
+     "picture": "none",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "picture": "previous picture metadata, no RPU buffer, no marker",
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "picture": "own RPU, marker",
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "picture": "own RPU",
+     "next_good_picture": "own RPU"
+    }
+   },
+   "k: packet holding only VPS/SPS/PPS inserted before a good packet": {
+    "4.3_strict": {
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.3_default": {
+     "next_good_picture": "own RPU"
+    },
+    "4.4_strict": {
+     "next_good_picture": "own RPU, marker"
+    },
+    "4.4_default": {
+     "next_good_picture": "own RPU"
+    }
+   }
+  },
+  "threads_identical": true,
+  "other_frames_changed": 0,
+  "luma_changed": 0,
+  "finding_4_3": "Strict mode published the previous picture's Dolby metadata, without an RPU buffer or strict marker, for a picture whose packet had no type-62 NAL unit. Present since the strict mode was added (also in 4.2). Fixed in patch 0019 (+rogdv4.4).",
+  "difference_4_3_to_4_4": [
+   "case f strict: previous picture metadata -> none",
+   "cases h and i (EOS, EOS+EOB after the RPU): rejected -> own RPU in both modes"
+  ],
+  "full_stream_4_4_source": {
+   "strict": "6314/6314 frames with RPU buffer, metadata and marker",
+   "default": "6314/6314 frames with own RPU",
+   "identical_to_4_3": true,
+   "threads": "1 and frame threading identical"
+  },
+  "not_shown": "case k (parameter-set-only packet) shows no change at the next picture; this stream's RPUs were not shown to depend on the previous RPU, so the absence of a flush there is established by code, not by an observable reference failure"
+ },
+ "firefox_build": "firefox 1:161.0-1+rogdv1 on lab5 is built from wip/firefox-dv-spike/firefox-patches 0001-0014",
+ "installed_known_defect": "Historical: +rogdv4.3 (installed on lab5 2026-12-04, replaced by +rogdv4.4 the same day) passed the previous picture's Dolby metadata, without the RPU buffer or strict marker, to a strict-mode picture with no RPU. Firefox declined such frames.",
+ "rogdv44": {
+  "version": "7:8.1.2-2ubuntu2+rogdv4.4",
+  "series": "ubuntu-ffmpeg-system-dv 0001-0019 (includes 0017 MAT, 0018 locator, 0019 strict frame-owned metadata)",
+  "source_tree": "98fa0ab321e95166cd38c5b57f468089849a75b5",
+  "package_sha256": {
+   "libavcodec62_amd64": "e99e3a375efa5c9225fe39d751921dec67d9443fe4113cf1137c83a969c1edbb",
+   "libavcodec62_i386": "ff09fb96435e88f66d3f0510c1645b589f446538cc5a9ab45b6b936bd64e080e",
+   "libavformat62": "40b4b73b6c195d3fad2bea694834c0c3cd4362e7c1cf02fac65b38e9c1f74fee",
+   "libavdevice62": "3960bd54a3e031105650c0f0aae3fb87f94786cb7add343cf51ff2c8955c39cb",
+   "libavfilter11_depfix1": "f1d1efcf0a06f849213b6f4741ed53e42a5ba3af550c4278d5376fb23c9c2e0e"
+  },
+  "binary_delta_vs_4.3": "libavcodec: hevc_receive_frame only; libavformat: spdifenc.c only; dynamic exports unchanged",
+  "package_acceptance_build_container": {
+   "profile5_strict": "6314/6314 metadata, RPU buffer, strict marker, own RPU",
+   "profile5_default": "6314/6314 own RPU",
+   "non_dolby_hevc_strict": "120 frames, 0 Dolby side data, no errors",
+   "i386": "544/218/67 parity; strict 6314/6314"
+  },
+  "install_lab5": {
+   "upgraded": 5,
+   "removed": 0,
+   "dpkg_audit_clean": true,
+   "held": true,
+   "rollback": "4.3 set staged"
+  },
+  "lab5_acceptance": {
+   "firefox_profile5": {
+    "seconds": 19.79,
+    "frames": 469,
+    "dropped": 0,
+    "record_errors": 0
+   },
+   "firefox_profile8_1": {
+    "frames": 240,
+    "dropped": 0,
+    "record_errors": 0
+   },
+   "firefox_loaded_library": "RDD process mapped the installed libavcodec.so.62 after install",
+   "ffmpeg_profile7_fel": "per-frame checksums and metadata counts identical to 4.2, strict and default",
+   "ffmpeg_profile8_1_strict": "48/48 metadata",
+   "ffmpeg_non_dolby_hevc_strict": "48 frames, 0 Dolby side data, no errors",
+   "mpv_0.42": "Profile 5, 8.1, 7, non-Dolby: exit 0, no warnings; output not compared",
+   "gstreamer_avdec_h265": "Profile 5, non-Dolby: exit 0, no warnings; output not compared",
+   "spdif_passthrough_vs_4.3": {
+    "ac3": "byte-identical",
+    "eac3": "byte-identical",
+    "truehd": "4.3 output is an exact prefix of 4.4 output; 4.4 adds one final 61440-byte burst (the pending MAT data 4.3 dropped)",
+    "inputs": "short synthetic streams from FFmpeg encoders; audio acceptance belongs to rog_audio"
+   },
+   "firefox_presentation_caveat": "The Firefox profile5 and profile8_1 runs (about 02:47-02:50 UTC on 2026-12-04) happened while the seat0 session was locked and idle. The fleet controller reported the seat 'active locked idle' at 02:21; loginctl gives IdleSinceHint 02:20:51 UTC, and LockedHint=yes, IdleHint=yes were observed at 03:00:03 UTC, with no lock or unlock event logged between 01:30 and 03:10. The frame and drop counts are decoder/media-pipeline counts; they do not show that frames were composited or presented. Repeat in an unlocked session with the window on screen."
+  }
+ },
+ "acceptance_criterion_3_hdr_surface_attempt_20261204": {
+  "display": "colour mode 1 (HDR), target 0.0004-616 cd/m2, reference 203",
+  "default_prefs": "no surface colour feedback requested; picture not presented as a PQ surface",
+  "with_gfx.wayland.hdr_and_native_compositor": "window target became valid and the explicit PQ description was ready, but no surface received set_image_description and the render witness logged nothing; the Profile 8.1 picture was not presented as DISPLAY_PQ",
+  "result": "void: not a test of AC-3. The window was never composited, so the absence of set_image_description and of witness output says nothing about the HDR path. AC-3 remains untested.",
+  "session_state": "seat0 session locked and idle (LockedHint=yes, IdleHint=yes)",
+  "compositing_evidence": "WAYLAND_DEBUG: the window received one wl_callback done event and no wl_surface attach/commit during playback, so the compositor never painted the video",
+  "next_run": "unlocked session, window visible and focused, gfx.wayland.hdr and native compositor prefs; first confirm continuous frame callbacks, then check subsurface creation, AttachExternalImage, the witness, provider target peak, AB30 buffer creation and set_image_description"
+ }
+}

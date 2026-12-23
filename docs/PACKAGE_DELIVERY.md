@@ -63,7 +63,7 @@ one list of what is delivered. Each entry is a source package with these fields:
 - `project`: which repository owns it (`rog_hdr_dv`, `plurx`, `rog_audio`, …).
   The publisher accepts a binary only from the project its entry names.
 - `class`:
-  - `built`: CI builds it from a source pin and series in this repository.
+  - `built`: built from a source pin and series, or a packaging directory, in this repository. CI builds only Mutter and libdisplay-info today.
   - `imported`: the source is held elsewhere, and a build produced there is published as is, with its hash recorded.
 - `binaries` and `architectures`. `Multi-Arch: same` pairs (libdisplay-info, Mesa Vulkan) are checked for byte-identical shared files and always land in the same snapshot.
 - `shadows_ubuntu`: whether it replaces an Ubuntu package. Those packages get priority 1001 and a follow-Ubuntu policy (below).
@@ -244,6 +244,15 @@ binaries from their release definitions:
 | `rog_audio` | 0 | 1: `rog-audio-easyeffects` |
 | `asus-rog` | 0 | 1: `asus-rog` |
 
+`dv-hdmi-tools` (`built`) and the Jellyfin runtime were added later.
+So were Firefox and the Dolby Vision mapper (`rog-dovi-map`), which `rog-apt-config` 1.3
+already pinned in the published feed.
+
+A name missing from the manifest gets priority -1 from this origin, so building
+the config package from an incomplete manifest withdraws that package. Commit
+the manifest entry before publishing a new package, and compare the generated
+pin with the served config package before releasing it.
+
 Mutter and libdisplay-info are the only sources CI builds today. Everything else installed on the ROG was built by hand, so it stays `imported` until phase 4.
 
 The original `asus-rog` 0.2.0 release owns the battery, firmware refresh and
@@ -365,7 +374,7 @@ publisher enforces it, not the offline check.
 - **ABI-named sources.** `libplacebo-rog1-360`, `libplacebo-rog387` and the two `librog-dv-provider` libraries are each their own source, named after the binary. Each ABI is therefore a separate entry, and a new ABI needs a manifest entry before it can be published. Old ABI names are never removed automatically; retiring one is a manifest change plus an explicit `aptly repo remove`.
 - **Versioned names accumulate.** The same applies to `libmutter-51-0` when Mutter moves to 52, and to kernels.
 - **`+depfix` repacks** give binaries versions that differ from their source's (`binary_versions`). They retire as phase 4 rebuilds each source.
-- **NetworkManager.** Before cutover, Ubuntu proposed `1.58.1-1ubuntu3.1` over `+rogsleep1` for parts of the family. The signed baseline selects the installed versions. The newer Ubuntu base still needs a reviewed rebase.
+- **NetworkManager.** The ROG replaced the signed baseline's `+rogsleep1` cohort with `1.58.1-1ubuntu3.1+rogsleep2`, which preserves Ubuntu's security change and the existing suspend patch. The daemon, TUI and both library architectures were installed together during a coordinated window. Wi-Fi and SSH recovered, and the old cohort remains available for rollback. A [physical suspend test](SUSPEND_NFS_READER.md#nativehdr4-suspend-verification--december-17) on `7.3.5-15-nativehdr4` verified Wi-Fi reconnection and continued reads from the same hard-NFS reader.
 
 ## Decisions
 

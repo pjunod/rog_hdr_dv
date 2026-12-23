@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "date": "2026-12-17",
+  "item": "NetworkManager and hard-NFS reader recovery on nativehdr4",
+  "status": "passed",
+  "installed": {
+    "kernel": "7.3.5-15-nativehdr4",
+    "network_manager": "1.58.1-1ubuntu3.1+rogsleep2"
+  },
+  "test": {
+    "cycles": 1,
+    "sleep_mode": "s2idle",
+    "scheduled_wake": "RTC alarm",
+    "filesystem": "hard NFS 4.1 over TCP through Wi-Fi",
+    "pre_suspend_buffered_reader_in_folio_wait": true
+  },
+  "result": {
+    "actual_sleep_seconds": 27.941,
+    "wifi_connected_seconds_after_observed_resume": 6.678,
+    "wifi_reactivated": true,
+    "same_reader_resumed": true,
+    "reader_completed_bytes_after_wifi": 3145728,
+    "reader_network_bytes_after_wifi": 2097152,
+    "nfs_read_operations_after_wifi": 2,
+    "networkmanager_network_filesystem_skip_logged": true,
+    "kernel_suspend_entry_exit_logged": true,
+    "suspend_success_before_after": [0, 1],
+    "failure_counters_unchanged": true,
+    "boot_and_gnome_shell_preserved": true
+  },
+  "cleanup": {
+    "rtc_alarm_clear": true,
+    "networkmanager_logging_restored": true
+  },
+  "limits": "One physical cycle on the installed December kernel and NetworkManager. Wi-Fi timing begins when the harness observes resume."
+}

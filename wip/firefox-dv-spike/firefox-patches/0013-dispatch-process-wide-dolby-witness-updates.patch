@@ -1,0 +1,63 @@
+Description: dispatch process-wide witness updates through the render-thread owner
+ Window-bound RendererEvents need a real WebRender WindowId. The witness
+ aggregates multiple windows, including updates initiated by the main-thread
+ RDD acknowledgement. Keep its state on the render thread, and allow only
+ the witness implementation to construct the update submitted to that owner.
+
+--- a/gfx/webrender_bindings/RenderThread.h
++++ b/gfx/webrender_bindings/RenderThread.h
+@@ -33,6 +33,7 @@
+ }  // namespace gl
+ namespace layers {
+ class CompositorBridgeParent;
++struct DolbyVisionWitnessUpdate;
+ class Fence;
+ class ShaderProgramOGLsHolder;
+ class SurfacePool;
+@@ -206,6 +207,11 @@
+   void PipelineSizeChanged(wr::WindowId aWindowId, uint64_t aPipelineId,
+                            float aWidth, float aHeight);
+ 
++#ifdef MOZ_WAYLAND
++  /// Submit a process-wide presentation witness update from another thread.
++  void PostDolbyVisionWitnessUpdate(layers::DolbyVisionWitnessUpdate aUpdate);
++#endif
++
+   /// Post RendererEvent to the render thread.
+   void PostEvent(wr::WindowId aWindowId, UniquePtr<RendererEvent> aEvent);
+ 
+--- a/gfx/layers/DolbyVisionWitness.cpp
++++ b/gfx/layers/DolbyVisionWitness.cpp
+@@ -25,6 +25,21 @@
+ 
+ namespace mozilla::layers {
+ 
++// Only the witness implementation constructs these updates. They affect
++// presentation state shared by all windows, so they have no WR WindowId.
++struct DolbyVisionWitnessUpdate {
++  already_AddRefed<nsIRunnable> mRunnable;
++};
++
++}  // namespace mozilla::layers
++
++void mozilla::wr::RenderThread::PostDolbyVisionWitnessUpdate(
++    layers::DolbyVisionWitnessUpdate aUpdate) {
++  PostRunnable(std::move(aUpdate.mRunnable));
++}
++
++namespace mozilla::layers {
++
+ static LazyLogModule sDolbyVisionWitnessLog("DolbyVisionWitness");
+ #define WITNESS_LOG(...) \
+   MOZ_LOG(sDolbyVisionWitnessLog, LogLevel::Debug, (__VA_ARGS__))
+@@ -75,8 +90,8 @@
+     return;
+   }
+   if (wr::RenderThread* renderThread = wr::RenderThread::Get()) {
+-    renderThread->PostRunnable(
+-        NS_NewRunnableFunction(aName, std::forward<F>(aTask)));
++    renderThread->PostDolbyVisionWitnessUpdate(
++        {NS_NewRunnableFunction(aName, std::forward<F>(aTask))});
+   }
+ }
+ 

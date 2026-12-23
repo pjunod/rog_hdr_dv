@@ -1,5 +1,127 @@
 # Status — what is working and what remains
 
+**December 22, 2026 — APT pins reconciled with the published config.**
+The signed feed serves `rog-apt-config` 1.3, which pins Firefox and the Dolby
+Vision mapper. Its manifest entries were never committed, so a config package
+built from `main` would have stopped APT offering them. The manifest now lists
+both, and the 1.4 source adds the `dv-hdmi-tools` and GNOME Shell pins. 1.4 is
+not built or published. The feed holds neither GNOME Shell `+nativehdr1` nor
+the `7.3.5-15-nativehdr4` kernel, both recorded as installed on the ROG.
+[Package delivery](PACKAGE_DELIVERY.md).
+
+**December 22, 2026 — GNOME Shell unredirect lock fix installed on lab5.**
+Ubuntu's `gnome-shell` could leave the compositor's "unredirect inhibited"
+lock held, so variable refresh never engaged on any output. `51.0-2ubuntu3+nativehdr1`
+adds upstream commits `e2f53842` and `cf96728a`. Shortly after a new login
+the test window's TV frames were accepted for variable refresh, but the lock was
+held again later in that login; a notification pop-up shown while the user is
+idle can still hold it. Cinema's player at 60 fps still drops frames; cause open.
+An Ubuntu update can replace the package without the fix. [Fault, build, results and limits](GNOME_SHELL_UNREDIRECT.md).
+
+**December 22, 2026 — mpv `+rogdv5.13` installed on the ROG.**
+The owner installed it with `apt upgrade`. The installed player is identical to the published one. In a silent run on the laptop panel with NVDEC and 12 skips, it showed every picture with its enhancement layer and dropped no frame. 5.11 did the same with the same steps. One clip and one run per version do not rule out the missing-layer fault, seen with software decoding, for 5.11 on the ROG ([receipt](../evidence/mpv-rogdv513-install-20261222.json)). Nobody has judged picture or lip sync by eye and ear. The television and a receiver are untested with this package.
+
+**December 22, 2026 — mpv `+rogdv5.13` published.**
+The ROG's APT repository now serves mpv `+rogdv5.13`: patches 0001–0028, so everything in 5.12 plus both FEL pairing fixes. `apt upgrade` offers it; the ROG got it the same day (entry above). In a container with the published packages the upgrade changed mpv only, going back to 5.11 worked, and four library titles kept every enhancement picture ([receipt](../evidence/mpv-rogdv513-publish-20261222.json)). The owner chose to publish before the television and lip-sync checks, which are still open. The composition-reporting revision below is not in it.
+
+**December 21, 2026 — Dolby Vision enhancement-layer reporting candidate.**
+The private ABI 387 renderer reports composition independently of display
+mapping. The paired mpv patch also reports VA-API DRM modifiers, CCM 001
+dispatch counts and completed GPU timing samples. The provider's deliberate
+fallback for frames without Level 1 stays in place. Both components compiled
+on native x86-64 with warnings treated as errors. With software Vulkan, the
+synthetic no-Level-1 control reported two fresh compositions and four
+dispatches with completed timing samples while the physical target was
+inactive. The renderer also passed failed-acquire and attached-but-unused
+controls. On an Intel Iris Xe with VA-API, every render of three 1080p clips was attested, including the one without Level 1, and both decoded layers reported the Y-tiled modifier ([receipt](../evidence/mpv-composition-report-vaapi-20261221.json)). On the RTX 4080 with NVDEC, every render of the same clips was attested too, using the same source built with CUDA support ([receipt](../evidence/mpv-composition-report-nvdec-20261222.json)). The review before merging found three reporting defects, now corrected: an interpolated picture could go unreported, screenshots skewed the GPU counters, and a minimal layer did not read as reconstructed. Both runs were repeated with the corrected patches 0001–0027 and passed, including a synthetic minimal-layer clip. The Intel run passed again with patch 0028 added; the NVIDIA run has not been repeated with it. Interpolated renders without an attested composition fell from 337 of 2,407 to none on Intel, and there were none on NVIDIA. No run covers active display mapping or the older-renderer fallback. On the ROG's Arc graphics one clip passed before the headless compositor crashed. The other Arc clips, 2160p, HDR output and the physical display remain open.
+No package contains this revision yet: 5.11, the unpublished 5.12 and the installed 5.13 carry the earlier patch 0021. [Renderer contract and diagnostics](SYSTEM_DOLBY_VISION.md#enhancement-layer-composition-reporting).
+
+**December 22, 2026 — FEL layers paired by picture.**
+mpv [patch 0028](FEL_LAYER_PAIRING.md#pairing-by-picture) joins the two layers by an identity of the coded picture instead of by timestamp. The regression test has no wrong pair in 30 sequences. On 16 library titles a local build paired every picture. A picture that cannot be identified is shown without its enhancement layer and reported; that includes every picture from the `hevc_cuvid` decoder. On the ROG, hardware decoding on both GPUs passed on four titles, and one minute of playback on the laptop panel lost no picture. An operator's verdict on picture and lip sync is still open. The fix is installed in `+rogdv5.13`.
+
+**December 21, 2026 — FEL pictures shown without their enhancement layer.**
+mpv 5.11 can show a picture without its enhancement layer when that layer is decoded late, mostly just after a seek. It did so in 8 of 16 library titles, in runs of 8 seeks each. [Patch 0027](FEL_LAYER_PAIRING.md#on-real-titles) gives the seek target to both layers' decoders, waits for a late enhancement picture, and reports any picture shown without one. A local build with it lost none on the same titles and seeks. This was untimed software decoding without audio on a shared host. The later check on the ROG is in the December 22 entry.
+
+**December 21, 2026 — TrueHD start timing checked in the built package.**
+In a container with null outputs and the ROG's FFmpeg, the unpublished mpv `+rogdv5.12` starts TrueHD passthrough together with decoded audio. From the beginning of a file, `+rogdv5.11` starts it 20 ms late, or 38 ms at 44.1 kHz ([receipt](../evidence/mpv-rogdv512-truehd-timing-20261221.json)). Timing at a receiver is still unmeasured.
+
+**December 21, 2026 — Pause bursts checked on a television.**
+Audio-only test builds with and without [patch 0024](SYSTEM_DOLBY_VISION.md#pause-bursts-in-dolby-carrier-gaps) played E-AC-3 and TrueHD to a Hisense television. The laptop microphone found no tone dropout of 100 ms or more with either build. After a stall the tone returned within 0.06 s of the build without the patch, and no click or loud steady noise was detected. The microphone was overdriven, so clicks during a stall are not ruled out, and each combination was played once ([evidence](../evidence/mpv-pause-burst-hisense-20261221.json)).
+
+**December 21, 2026 — Dolby Vision over HDMI packages built, unpublished.**
+mpv `+rogdv5.12` carries the whole series 0001–0026 and builds warning-free with the 5.11 inputs ([receipt](../evidence/mpv-rogdv512-build-20261221.json)). The display route tools are now a package, [`dv-hdmi-tools`](DV_HDMI.md#packages), whose build runs their 51 offline tests. The tools package still waits for the attended television check before publication. mpv `+rogdv5.13` superseded 5.12 on December 22 and was published without that check; the ROG runs it since the same day.
+
+**December 20, 2026 — Dolby Vision over HDMI started.**
+The owner decided to pursue Dolby Vision from the ROG to a television, directly and through an AVR. The [staged plan](DV_HDMI.md) starts with player-led low latency. Its first stage, a sink model, reads a television's Dolby block through libdisplay-info and reports the routes it accepts and the target a player-led mapping aims for. It passes nine offline checks on synthetic EDIDs. The second stage is the display route. It lends the television output from GNOME to mpv through a DRM lease ([mpv patch 0025](../patches/mpv-fel-system-dv/0025-accept-an-inherited-DRM-lease.patch), `--drm-lease-fd`) and puts the desktop back on every exit path (`dv-hdmi-lease`). It passes 26 offline checks against a fake compositor. That includes HDR colour modes and other monitor settings across the lease, which an adversarial review found reset. [Patch 0026](../patches/mpv-fel-system-dv/0026-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch) sends a vendor InfoFrame through NVIDIA's connector property and can leave out the HDR10 metadata. `dv-vsif` writes the bytes of Dolby's InfoFrame that public sources show. The changed mpv files compile warning-free. Nothing has signalled Dolby Vision to a television yet. Nothing has run on the ROG, and no television has been read.
+
+**December 19, 2026 — Pause bursts in Dolby carrier gaps.**
+During a seek or an underrun, the Dolby passthrough carrier now sends IEC 61937 pause bursts instead of zeros or nothing ([patch 0024](SYSTEM_DOLBY_VISION.md#pause-bursts-in-dolby-carrier-gaps)). A new [capture scanner](../tools/scan_iec61937.py) checks the result byte by byte. On a Linux virtual receiver, a 2.75-second stall arrived as pause bursts in every patched run; without the patch nothing was sent ([runs](../evidence/mpv-pause-burst-linux-20261219.json)). A check on an AV receiver is pending; a television was checked on December 21.
+
+**December 19, 2026 — TrueHD passthrough timestamps.**
+mpv labelled every TrueHD MAT burst with the time of the packet that returned it, the first unit of the next burst, so each label was about one frame (20 ms) late. With passthrough, mpv started audio a frame after its start for decoded audio. The steady-state offset this implies is inferred, not measured. [Patches 0022 and 0023](SYSTEM_DOLBY_VISION.md#truehd-mat-timestamps) label each burst with its own first unit on the TrueHD sample clock, and carry 44.1 kHz-family TrueHD at 176.4 kHz. Offline, the passthrough start now equals decoding in every comparable case, including multi-unit Matroska blocks and a 60 ms timestamp step, and a timestamp jump still resets playback. The package check is dated December 21; there is no install or receiver measurement.
+
+**December 18, 2026 — FEL layer pairing test.**
+A new [regression test](FEL_LAYER_PAIRING.md) builds mpv's enhancement-layer pairing filter exactly as the series does. It runs the filter over thirteen dual-layer sequences with known picture identity. The filter composes wrong pairs whenever two different pictures carry equal timestamps. That gave 2 wrong pairs from recorded timestamps, and 3 more when missing EL timestamps were guessed at mpv's 25 fps fallback with one picture lost; at 23.976 fps those guesses give base-only pictures instead. Real-media reproduction on the ROG comes before any fix. No package or pin changed.
+
+**December 18, 2026 — Dolby seek alignment.**
+The [offline receiver](SYSTEM_DOLBY_VISION.md#verify-dolby-seeks-offline)
+found no silent periods or decoded tone drops during the updated normal
+and stressed TrueHD runs or the stressed DD+ run. A 4096-frame pull
+immediately after reset previously inserted 40 ms of silence in the
+controlled TrueHD test. The source fix allows up to one pull interval
+before flushing. Production packages and speaker acceptance are unchanged.
+
+**December 18, 2026 — Real-time Dolby delivery.**
+The [follow-up](SYSTEM_DOLBY_VISION.md#dolby-carrier-boundaries-on-seek)
+kept callback intervals under 22 ms during a controlled 85 ms event-loop
+stall. A stressed TrueHD seek still needed 40 ms of padding. Both versions
+delivered full callbacks across the physical HDMI seeks. The acoustic
+control did not distinguish playback from the planned pause, so audible
+recovery remains open. No installation or package pin change.
+
+**December 18, 2026 — Dolby seek source candidate.**
+The [PipeWire seek change](SYSTEM_DOLBY_VISION.md#dolby-carrier-boundaries-on-seek)
+kept the active encoded stream running and preserved period alignment across
+four native Linux seek boundaries in the virtual receiver. One complete
+silent period occurred in the TrueHD run. The package pins are unchanged.
+Audible recovery on a physical receiver remains to be verified.
+
+**December 17, 2026 — Ubuntu package refresh.**
+The five HDR and VRR kernel patches replay cleanly on Ubuntu `7.3.0-15.15`
+(Linux `7.3.5`). The ported GStreamer Base and Good source packages retain
+Ubuntu's new stream-discovery and V4L2 fixes alongside the custom media
+patches. The current GTK4 sink and Showtime accept newer compatible
+GStreamer packages through minimum dependencies. The kernel's five display objects compile with warnings enabled and all four
+DisplayID parser cases pass. Both GStreamer packages passed native builds, their focused runtime tests and
+the live ROG upgrade. The Base package keeps the same generated ABI table as
+its predecessor. The signed release installed exactly nine packages. A live
+FLAC encode and decode pipeline ran to completion. The ROG booted the signed
+`7.3.5-15-nativehdr4` kernel with Secure Boot enabled, NVIDIA `620.73.04`,
+and its original internal-panel EDID. The new kernel is the GRUB default.
+The previous custom and stock kernels remain available for recovery.
+[Kernel rebase](KERNEL_REBASE.md) · [GStreamer port](UBUNTU_UPDATE_RECOVERY.md#december-17-2026-package-refresh).
+
+**December 17, 2026 — NetworkManager security rebase and suspend verified.**
+The signed `1.58.1-1ubuntu3.1+rogsleep2` release retains Ubuntu's Whoopsie
+policy removal and the existing suspend fix. The daemon, TUI and both
+library architectures were installed together on the ROG. Wi-Fi and SSH
+recovered, and the running daemon matched the installed package. One physical
+`s2idle` cycle on `7.3.5-15-nativehdr4` passed. Wi-Fi reconnected, and the same
+in-progress hard-NFS reader resumed network reads.
+[Suspend test](SUSPEND_NFS_READER.md#nativehdr4-suspend-verification--december-17) ·
+[Package delivery](PACKAGE_DELIVERY.md).
+
+**December 4, 2026 — stock libplacebo and jellyfin-ffmpeg measured against Dolby's reference grade.**
+On 14 retained reconstructed frames from 8 titles, unmodified libplacebo v7.387.0
+lands at a mean ΔE ITP of 17.0 at 100-nit SDR with its default (spline) curve
+and 10.5 with BT.2390. At 600 nits the figures are 8.8 and 6.5; at 1000 nits,
+7.4 and 4.1. The in-sample closed form scores 1.6–1.9. jellyfin-ffmpeg
+8.1.3-1's tonemapx, CUDA, OpenCL and VideoToolbox defaults land near 18 at
+SDR, and Intel VPP near 52. Its filters reshape only Dolby Vision content
+without an enhancement layer; tonemapx reshapes only profile 5-style RPUs.
+This is a measurement only: virtual display, selected frames, no optical
+receipt. [Method, limits and tables](LIBPLACEBO_DV_BASELINE.md).
+
 **December 3, 2026 — ASUS utility baseline recovered.**
 The original 0.2.0 release contains all three Debian packages and their
 corresponding source. All three archives match the ROG's installed file
@@ -7,6 +129,16 @@ checksums and package scripts. The signed Aptly snapshot adds the same
 runtime archives. The ROG selected all three at version 0.2.0 after upgrading
 only `rog-apt-config` to 1.2.
 [Package delivery](PACKAGE_DELIVERY.md).
+
+**December 3, 2026 — authored FLAC channel layouts.**
+The GStreamer Good candidate reads valid FLAC channel-mask metadata before
+negotiating PCM. This preserves the side-surround positions declared by a
+six-channel file, preserves explicitly unpositioned audio and keeps the
+default for missing, partial or inconsistent assignments. Debian packaging
+pins the deployed adaptive HLS libgcrypt backend. The Ubuntu source, existing
+RTP security patches and installed recovery package are retained. The
+corrected Debian build and package qualification are in progress.
+[Decoder source and regression](../patches/ubuntu-gst-plugins-good-dovi/0010-flacdec-preserve-authored-channel-positions.patch).
 
 **November 29, 2026 — packaged WebKitGTK DTS channel labels verified.**
 GStreamer bad12 maps the DTS core three-front, two-surround layout to
@@ -988,6 +1120,7 @@ November 2 fullscreen/VRR pass and still-pending broader physical/optical accept
 | Dolby Vision display mapping | Closed form for CM v4.0 and CM v2.9, in plurx main | Mean ΔE_ITP 0.0036–0.0055 from Dolby's reference on four titles at 600 nits (plurx #1289) |
 | Dolby Vision playback | External plurx Player 0.4.1 installed | Exact package version in [handoff](SOFTWARE_DELIVERY.md); October 27 P7 FEL observation is retained history, not a new player acceptance |
 | Fullscreen/VRR | Bounded owner-attended pass on nativehdr3/nativehdr13 | November 2 silent HDR 24 fps stock-mpv fixture: active i915 CRTC VRR 0 → 1 → 0, zero page-flip errors, owner saw normal output; [scope and retained receipt](SOFTWARE_DELIVERY.md#acceptance-ledger-retained-observations-versus-new-requirements) |
+| Frame-rate matching | Repeat series met the owner's four criteria on hardware (vrrrepeat7, Dec 4) and passed the pre-registered smoke gates (vrrrepeat8, Dec 4); unattended, one run per rate per boot, rolled back to stock; merged as wip | Measured contributor: stock Mutter created a KMS framebuffer per commit, and each commit waited about 1.1 ms on a GuC TLB invalidation (Meteor Lake DPT bind). Patch 0000 reuses framebuffers. Why November 30 measured 92–97% within 1 ms and later boots do not is unexplained. 0004 splits colliding content (23.976, 24, 25, 50 Hz) into evenly spaced flips with an empirical 3 ms jitter guard. Film collision holds: 54% → 3–6%. 25 fps holds past the panel repeat: 18–19% → 0.1–0.4% (pre-registered gate passed in v8). Within 1 ms: 43–54% fullscreen DMA-BUF; Plurx fullscreen: 27–33%. 59.94/60 fps: 11.5–13.5% of holds over period + 12%, unchanged. [inferred from the within-1 ms gains] Most of the compositor render-time spread (GPU composite 3.5–7.4 ms p5–p95) no longer reaches the flip: vrrrepeat10 holds steady VRR content to a phase-locked slot (0006) and honours VRR targets in the deadline path (0007). All pre-registered gates passed on Dec 4, with 79–90% of holds within 1 ms at 24/25/30/60 fps (stock 13–42%), for +0.5–2.7 ms median latency. Revision 11 (vrrrepeat11) fixes the adversarial-review findings on v10: holds of off-cadence updates, locking on games, the scope of commit-timing targets, and missing unlock and atomic gates. It passed the same gates: 83–93% within 1 ms (stock 12–45%), for +2.6–4.5 ms median latency; one run per rate. Its own review found two medium defects, and revision 12 (vrrrepeat12) mitigates the first and fixes the second: a held frame dropped when the next frame was ready before its slot, and up to one interval of latency after locking. v12 passed the same gates: 80–93% within 1 ms (stock 13–45%), with median latency +2.5–4.4 ms, below v11 at every rate. Its 30 fps p95 latency of 27.4 ms was a start-up ramp of the slot grid. Revision 13 (vrrrepeat13) steers the grid to the content phase and passed G1–G6: 81–90% within 1 ms (stock 14–43%), and 30 fps p95 13.0 ms. A quiet-host replication on Dec 5 passed again. The GPU composite matched stock, and a private probe showed one lock per run with targets within ±0.24 ms of the content phase. On Dec 5 Mutter was frozen at v13, and a matrix of every driven player (fullscreen and windowed, 8 rates, stock vs v13) was pre-registered with per-cell gates; it has not run yet (73 runs per pass, fullscreen 90 s, gates evaluated by `tools/cadence/matrix_gates.py`). On Dec 21 it was still waiting: fullscreen playback on the current kernel did not engage variable refresh (cause unknown), and the runner now checks that with one short clip before it starts. Firefox, Dolby Vision and 4K stay unmeasured. An empty display state at the first v12 session start recovered on a bounded retry and is unexplained. The coordinator-added v7 collision-band gate at 25 fps was missed and stays recorded; see [frame-rate matching](FRAME_RATE_MATCHING.md). Series in [`wip/mutter-vrr-repeat`](../wip/mutter-vrr-repeat/README.md) |
 | Tiling animation | Installed November 2; bounded visible pass | `51.26.10.6ubuntu+nativehdr2` installed and dpkg-verified November 2 after PR14 merged at `663a0a2`; package and kernel `7.3.0-nativehdr3` reconfirmed November 7. Normal logout/login, system extension ACTIVE, and owner-observed tile/restore/drag/maximize/rapid left-right passed; no animation errors in that interval. Stock rollback retained, not executed; November 7 visible stages passed with two centering JS TypeErrors; nativehdr3 correction built, not activated; fullscreen/cross-mode unverified; historical warning attribution remains open ([handoff](TILING_ANIMATION_OWNERSHIP.md)) |
 
 November 7 [local-video Open With](LOCAL_VIDEO.md) acceptance passed: the corrected
@@ -1423,7 +1556,8 @@ Mutter and matching amd64/i386 library packaging.
 | General colour quality | Audit complete; input defects fixed (nativehdr5); HLG and BT.2390 highlight mapping (nativehdr6); gamut compression (nativehdr7); all reviewed with fast lanes passed | Output characterization (contract defined; needs a measurement, see [HDR mapping](HDR_MAPPING.md#output-characterization--defined-deferred-until-measured)), SDR/HDR consistency and cross-application checks; optical verification (the owner's visual check passed) |
 | Exact-panel tuning | Four factory profiles inspected privately | Obtain measurement equipment and measure this unit, then implement the [output-characterization contract](HDR_MAPPING.md#output-characterization--defined-deferred-until-measured) |
 | Applications | Shared platform path first | Qualify independent consumers; Plurx integration belongs in its separate repository |
-| Browser Dolby Vision | WebKitGTK is patched to put the shared Dolby mapper at the head of its page video sink ([browser change](WEBKIT_NATIVE_HDR.md)). Firefox: effort recorded on 2026-11-27, not started. Chromium: scoped only | **To do, not started:** a Chromium renderer. Scope, costs and the check to make first are in [Chromium renderer](SYSTEM_DOLBY_VISION.md#chromium-renderer--to-do-not-started) |
+| Browser Dolby Vision | WebKitGTK is patched to put the shared Dolby mapper at the head of its page video sink ([browser change](WEBKIT_NATIVE_HDR.md)). Firefox: in progress. Design of record: [Firefox Dolby Vision renderer](FIREFOX_DOLBY_VISION.md). Stock 161 baseline recorded; a spike mapping core matched the GTK mapper on the Profile 8.1 chart to within half a 10-bit code. Ubuntu packaging recipe and update monitor written ([recipe](../packaging/firefox-dolby-vision/README.md)). Firefox 161 `+rogdv1` built and installed on lab5 (2026-12-03); dvh1/dvhe 05 and 08 report supported in the desktop session (a capability query; it does not show presentation). FFmpeg `+rogdv4.4` (series 0001–0019, reviewed in PR 96) was installed and held on lab5 (2026-12-04, owner present); by 21:00 UTC that day lab5 had `+rogdv4.5`, installed by another effort, whose content is not documented in this repository. It fixes the Profile 5 drop of the picture before each keyframe (0018: dvhe streams carry the next keyframe's parameter sets after the RPU) and strict mode passing the previous picture's metadata to a picture without its own RPU (0019; present since 0005, also in the briefly installed 4.3). On lab5 Firefox decoded Profile 5 for 469 frames and Profile 8.1 for 240 frames with 0 dropped, but the desktop session was locked and idle during those runs (LockedHint=yes), so these counts do not show presentation. The earlier 4.3 Firefox counts, and the finding that cold-start drops also occur on plain HEVC, were not taken in an established unlocked session either and are likewise decode-only. They were repeated on 2026-12-04 in an unlocked session with the window composited (below). Profile 7 output is identical to 4.2. mpv and GStreamer ran without errors (output not compared). AC-3 and E-AC-3 passthrough is byte-identical to 4.3; TrueHD gains the final MAT burst from patch 0017. After a picture without an accepted RPU, strict mode publishes nothing until a self-contained RPU arrives; this is by design and untested. The Firefox build on lab5 contains wip series patches 0001–0014 ([receipt](../evidence/ffmpeg-rogdv43-rpu-locator.json)). **Acceptance criterion AC-3 (HDR surface): both halves observed structurally on the Intel route, 2026-12-04/05; whole-display SDR and pixels open.** In an unlocked session with the window composited (the fleet controller's unattended windows, under the owner's standing approval), Profile 8.1 and Profile 5 on a native layer reached the compositor as 10-bit (AB30) buffers on a video subsurface described as BT.2020/PQ (0–10000, reference 203), with the render witness at DISPLAY_PQ and the provider mapping to the window's 616 cd/m² target. The destination follows the compositor's preferred description and native-layer presentation, as designed; `gfx.color_management.hdr` is not consulted, and runs with it removed or false still reached DISPLAY_PQ. Drawn in-scene (a CSS filter prevents promotion), every picture of the same streams was mapped to ABGR8888, which the core produces only for its 100-nit BT.709 SDR target, and composited into the window's sRGB surface with no PQ description ([window 3](../evidence/firefox-presentation-lab5-window3-20261205.json)). Not shown: the whole display in SDR mode (needs an attended display change) and pixels (AC-2). Drops: window 1 (FFmpeg 4.4, base prefs) had Profile 8.1 dropping 37 of 356 frames (10.4%) against 18 of 415 for plain HEVC ([window 1](../evidence/firefox-presentation-lab5-20261204.json)). Window 2 (FFmpeg 4.5) measured parity on the HDR-surface prefs: 21 of 638 (3.3%) for Profile 8.1 and 20 of 649 (3.1%) for plain HEVC. It did not rerun base prefs, so the base-pref excess is not shown to be gone, and its cause is not established ([window 2](../evidence/firefox-presentation-lab5-window2-20261204.json)). Mapping takes about 21 ms per picture on the decoder thread (p50; allocation and render not separated): within the 41.7 ms of a 24 fps frame, but beyond a 60 fps frame. The core allocates a new output buffer per picture and Firefox creates a new wl_buffer for each; timing the allocation apart and playing a 50/60 fps clip are next. In-scene Profile 8.1 dropped 16 of 168 in one run. Pixel acceptance (AC-2) open. Chromium: scoped only | **To do, not started:** a Chromium renderer. Scope, costs and the check to make first are in [Chromium renderer](SYSTEM_DOLBY_VISION.md#chromium-renderer--to-do-not-started) |
+| GTK Dolby mapper GPU | **Open finding (2026-11-27).** The GTK Dolby mapper renders on the discrete GPU by default, including for Intel-decoded video. Cause: libplacebo default device selection. Effect: a half-code rounding difference versus Intel (bit-identical when both use the same GPU) and discrete-GPU power use during playback. Not changed by the Firefox work; a fix needs its own acceptance and the owner's decision. [Design note](FIREFOX_DOLBY_VISION.md#45-extraction-acceptance) | Owner decision on whether to move the GTK stack to the decoding GPU |
 
 The owner has no colourimeter or spectrophotometer yet and is open to obtaining
 one. Software work continues independently. Define the measurement procedure

@@ -1,0 +1,212 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex Agent <codex-agent@invalid>
+Date: Fri, 18 Dec 2026 09:50:09 -0500
+Subject: [PATCH] ao_pipewire: finish an active Dolby burst on seek
+
+Keep a running E-AC-3 or TrueHD link through flushing seeks. Finish the current partial period, discard queued bursts and fill only whole periods during a delay. Read on the thread loop to avoid empty callbacks on reset contention. Account for queued frames in the units passed to PipeWire.
+---
+ audio/out/ao.h          |  1 +
+ audio/out/ao_pipewire.c | 17 ++++++++++---
+ audio/out/buffer.c      | 55 +++++++++++++++++++++++++++++++++++------
+ audio/out/internal.h    |  1 +
+ player/playloop.c       |  4 +--
+ 5 files changed, 65 insertions(+), 13 deletions(-)
+
+diff --git a/audio/out/ao.h b/audio/out/ao.h
+index ce044fd..57f7f8e 100644
+--- a/audio/out/ao.h
++++ b/audio/out/ao.h
+@@ -97,6 +97,7 @@ int ao_control(struct ao *ao, enum aocontrol cmd, void *arg);
+ void ao_set_gain(struct ao *ao, float gain);
+ double ao_get_delay(struct ao *ao);
+ void ao_reset(struct ao *ao);
++void ao_reset_on_seek(struct ao *ao);
+ void ao_start(struct ao *ao);
+ void ao_set_paused(struct ao *ao, bool paused, bool eof);
+ void ao_drain(struct ao *ao);
+diff --git a/audio/out/ao_pipewire.c b/audio/out/ao_pipewire.c
+index 0a3f97f..f3e67d1 100644
+--- a/audio/out/ao_pipewire.c
++++ b/audio/out/ao_pipewire.c
+@@ -199,11 +199,13 @@ static void on_process(void *userdata)
+     int64_t end_time = mp_time_ns();
+     end_time += MP_TIME_S_TO_NS(nframes) / ao->samplerate;
+     end_time += MP_TIME_S_TO_NS(time.delay) * time.rate.num / time.rate.denom;
+-    end_time += MP_TIME_S_TO_NS(time.queued / ao->sstride) / ao->samplerate;
++    // b->size below is in frames. PipeWire sums those sizes in time.queued.
++    end_time += MP_TIME_S_TO_NS(time.queued) / ao->samplerate;
+     end_time += MP_TIME_S_TO_NS(time.buffered) / ao->samplerate;
+     end_time -= pw_stream_get_nsec(p->stream) - time.now;
+ 
+-    int samples = ao_read_data(ao, data, nframes, end_time, NULL, false, false);
++    int samples = ao_read_data(ao, data, nframes, end_time, NULL, false,
++                               ao->keep_dolby_carrier);
+     b->size = samples;
+ 
+     for (int i = 0; i < buf->n_datas; i++) {
+@@ -710,8 +712,15 @@ static int init(struct ao *ao)
+ 
+     enum pw_stream_flags flags = PW_STREAM_FLAG_AUTOCONNECT |
+                                  PW_STREAM_FLAG_INACTIVE |
+-                                 PW_STREAM_FLAG_MAP_BUFFERS |
+-                                 PW_STREAM_FLAG_RT_PROCESS;
++                                 PW_STREAM_FLAG_MAP_BUFFERS;
++
++    // A trylock miss while resetting the queue would submit an empty
++    // callback in the middle of a burst. Allow the read to wait for the
++    // queue lock on the thread loop, never on the realtime data thread.
++    ao->keep_dolby_carrier = ao->format == AF_FORMAT_S_EAC3 ||
++                             ao->format == AF_FORMAT_S_TRUEHD;
++    if (!ao->keep_dolby_carrier)
++        flags |= PW_STREAM_FLAG_RT_PROCESS;
+ 
+     if (ao->init_flags & AO_INIT_EXCLUSIVE)
+         flags |= PW_STREAM_FLAG_EXCLUSIVE;
+diff --git a/audio/out/buffer.c b/audio/out/buffer.c
+index 3e80b2b..657f814 100644
+--- a/audio/out/buffer.c
++++ b/audio/out/buffer.c
+@@ -56,6 +56,8 @@ struct buffer_state {
+     struct mp_filter *input;    // connected to queue
+     struct mp_aframe *pending;  // last, not fully consumed output
+ 
++    int seek_period;            // carrier frames per burst while waiting for ao_start
++    int seek_padding;           // finish a silent period even if ao_start intervenes
+     bool streaming;             // AO streaming active
+     bool playing;               // logically playing audio from buffer
+     bool paused;                // logically paused
+@@ -123,9 +125,21 @@ static int read_buffer(struct ao *ao, void **data, int samples, bool *eof,
+     int pos = 0;
+     *eof = false;
+ 
+-    while (p->playing && !p->paused && pos < samples) {
++    while ((p->playing || p->seek_period) && !p->paused && pos < samples) {
+         if (!p->pending || !mp_aframe_get_size(p->pending)) {
+             TA_FREEP(&p->pending);
++            // Never pull the new queue before playback has started. End an
++            // in-flight burst first, then cover a slow seek in whole periods.
++            if (p->seek_period || p->seek_padding) {
++                if (!p->seek_padding)
++                    p->seek_padding = p->seek_period;
++                int pad = MPMIN(samples - pos, p->seek_padding);
++                af_fill_silence((char *)data[0] + pos * ao->sstride,
++                                pad * ao->sstride, ao->format);
++                p->seek_padding -= pad;
++                pos += pad;
++                continue;
++            }
+             struct mp_frame frame = mp_pin_out_read(p->input->pins[0]);
+             if (!frame.type)
+                 break; // we can't/don't want to block
+@@ -309,7 +323,7 @@ double ao_get_delay(struct ao *ao)
+         driver_delay = MPMAX(0, MP_TIME_NS_TO_S(end - now));
+     }
+ 
+-    int64_t pending = mp_async_queue_get_samples(p->queue);
++    int64_t pending = mp_async_queue_get_samples(p->queue) + p->seek_padding;
+     if (p->pending)
+         pending += mp_aframe_get_size(p->pending);
+ 
+@@ -317,8 +331,7 @@ double ao_get_delay(struct ao *ao)
+     return driver_delay + pending / (double)ao->samplerate;
+ }
+ 
+-// Fully stop playback; clear buffers, including queue.
+-void ao_reset(struct ao *ao)
++static void reset_buffer(struct ao *ao, bool seeking)
+ {
+     struct buffer_state *p = ao->buffer_state;
+     bool wakeup = false;
+@@ -326,12 +339,27 @@ void ao_reset(struct ao *ao)
+ 
+     mp_mutex_lock(&p->lock);
+ 
+-    TA_FREEP(&p->pending);
++    // A pull callback can end mid IEC 61937 burst. Flushing that
++    // partial period and immediately starting a new preamble shortens
++    // E-AC-3 padding or cuts TrueHD MAT data. Finish only the emitted
++    // burst's remainder, never a whole queued burst from before the seek.
++    bool keep = seeking && ao->keep_dolby_carrier && !ao->driver->write &&
++                !ao->stream_silence && !p->paused && p->streaming &&
++                (p->playing || p->seek_period);
++    p->seek_period = keep ? af_format_sample_alignment(ao->format) : 0;
++    if (keep && p->pending) {
++        int tail = mp_aframe_get_size(p->pending) % p->seek_period;
++        if (!tail || !mp_aframe_set_size(p->pending, tail))
++            TA_FREEP(&p->pending);
++    } else if (!keep) {
++        TA_FREEP(&p->pending);
++        p->seek_padding = 0;
++    }
+     mp_async_queue_reset(p->queue);
+     mp_filter_reset(p->filter_root);
+     mp_async_queue_resume_reading(p->queue);
+ 
+-    if (!ao->stream_silence && ao->driver->reset) {
++    if (!keep && !ao->stream_silence && ao->driver->reset) {
+         if (ao->driver->write) {
+             ao->driver->reset(ao);
+         } else {
+@@ -345,7 +373,8 @@ void ao_reset(struct ao *ao)
+     p->playing = false;
+     p->recover_pause = false;
+     p->hw_paused = false;
+-    p->end_time_ns = 0;
++    if (!keep)
++        p->end_time_ns = 0;
+ 
+     mp_mutex_unlock(&p->lock);
+ 
+@@ -356,6 +385,17 @@ void ao_reset(struct ao *ao)
+         ao_wakeup(ao);
+ }
+ 
++// Fully stop playback; clear buffers, including queue.
++void ao_reset(struct ao *ao)
++{
++    reset_buffer(ao, false);
++}
++
++void ao_reset_on_seek(struct ao *ao)
++{
++    reset_buffer(ao, true);
++}
++
+ // Initiate playback. This moves from the stop/underrun state to actually
+ // playing (orthogonally taking the paused state into account). Plays all
+ // data in the queue, and goes into underrun state if no more data available.
+@@ -367,6 +407,7 @@ void ao_start(struct ao *ao)
+ 
+     mp_mutex_lock(&p->lock);
+ 
++    p->seek_period = 0;
+     p->playing = true;
+ 
+     if (!ao->driver->write && !p->paused && !p->streaming) {
+diff --git a/audio/out/internal.h b/audio/out/internal.h
+index 85fa777..e06eac3 100644
+--- a/audio/out/internal.h
++++ b/audio/out/internal.h
+@@ -32,6 +32,7 @@ struct ao {
+     int sstride;                // size of a sample on each plane
+                                 // (format_size*num_channels/num_planes)
+     int num_planes;
++    bool keep_dolby_carrier;    // pull driver keeps this Dolby format active on seek
+     bool probing;               // if true, don't fail loudly on init
+     bool untimed;               // don't assume realtime playback
+     int device_buffer;          // device buffer in samples (guessed by
+diff --git a/player/playloop.c b/player/playloop.c
+index 0f9d5a9..abe6417 100644
+--- a/player/playloop.c
++++ b/player/playloop.c
+@@ -402,8 +402,8 @@ static void mp_seek(MPContext *mpctx, struct seek_params seek)
+         }
+     }
+ 
+-    if (!(seek.flags & MPSEEK_FLAG_NOFLUSH))
+-        clear_audio_output_buffers(mpctx);
++    if (!(seek.flags & MPSEEK_FLAG_NOFLUSH) && mpctx->ao)
++        ao_reset_on_seek(mpctx->ao);
+ 
+     reset_playback_state(mpctx);
+ 

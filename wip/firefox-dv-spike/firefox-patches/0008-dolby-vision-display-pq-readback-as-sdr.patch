@@ -1,0 +1,103 @@
+Description: read a DISPLAY_PQ Dolby Vision picture back as its SDR mapping
+ Design section 9 of ROG HDR docs/FIREFOX_DOLBY_VISION.md. Content reads an
+ RDD video frame back through RemoteMediaManagerParent::RecvReadback
+ (GPUVideoImage::GetAsSourceSurface); for a DISPLAY_PQ picture it now
+ returns the picture's standard SDR mapping, mapped synchronously from its
+ retained input, or an empty readback when none can be produced. PQ code
+ values are never returned.
+ .
+ A DISPLAY_PQ picture's texture data reports RemoteDecoderVideoType::TypeNone
+ so content takes no fast path that imports the buffer itself (remote canvas
+ drawImage, WebGL texImage uploads) and reads back through RecvReadback
+ instead. As the invariant behind it, a DISPLAY_PQ DMABufSurfaceRGBA never
+ creates a GL texture and DMABufSurface::GetAsSourceSurface() returns nothing
+ for it.
+Author: ROG HDR contributors <rog-hdr@invalid>
+Forwarded: not-needed
+--- a/dom/media/ipc/RemoteMediaManagerParent.cpp
++++ b/dom/media/ipc/RemoteMediaManagerParent.cpp
+@@ -357,6 +357,20 @@ mozilla::ipc::IPCResult RemoteMediaManagerParent::RecvReadback(
+     return IPC_OK();
+   }
+ 
++#ifdef MOZ_WIDGET_GTK
++  // A DISPLAY_PQ Dolby Vision picture is read back as its standard SDR
++  // mapping (ROG HDR docs/FIREFOX_DOLBY_VISION.md, section 9), mapped here
++  // while the content process waits; without one the readback fails. Its PQ
++  // code values are never returned.
++  bool displayPQ = false;
++  if (RefPtr<Image> sdr = DolbyVisionReadbackImage(image, &displayPQ)) {
++    image = std::move(sdr);
++  } else if (displayPQ) {
++    *aResult = null_t();
++    return IPC_OK();
++  }
++#endif
++
+   // Read directly into the shmem to avoid extra copies, if possible.
+   SurfaceDescriptorBuffer sdb;
+   nsresult rv = image->BuildSurfaceDescriptorBuffer(
+--- a/gfx/layers/opengl/DMABUFTextureClientOGL.cpp
++++ b/gfx/layers/opengl/DMABUFTextureClientOGL.cpp
+@@ -38,6 +38,14 @@ bool DMABUFTextureData::Lock(OpenMode) {
+ 
+ void DMABUFTextureData::Unlock() { MOZ_DIAGNOSTIC_CRASH("Not implemented."); }
+ 
++RemoteDecoderVideoType DMABUFTextureData::GetRemoteDecoderVideoType() {
++  return mSurface &&
++                 mSurface->GetDisplayMappedKind() ==
++                     DMABufDisplayMappedKind::DisplayPQ
++             ? RemoteDecoderVideoType::TypeNone
++             : RemoteDecoderVideoType::DMABuf;
++}
++
+ already_AddRefed<DataSourceSurface> DMABUFTextureData::GetAsSurface() {
+   // TODO: Update for debug purposes.
+   return nullptr;
+--- a/gfx/layers/opengl/DMABUFTextureClientOGL.h
++++ b/gfx/layers/opengl/DMABUFTextureClientOGL.h
+@@ -31,9 +31,11 @@ class DMABUFTextureData : public TextureData {
+ 
+   bool Serialize(SurfaceDescriptor& aOutDescriptor) override;
+ 
+-  RemoteDecoderVideoType GetRemoteDecoderVideoType() override {
+-    return RemoteDecoderVideoType::DMABuf;
+-  }
++  // DMABuf, except for a Dolby Vision DISPLAY_PQ picture: TypeNone keeps
++  // content off every fast path that would import the buffer itself (remote
++  // canvas drawImage, WebGL uploads), so it reads the picture back through
++  // RemoteMediaManagerParent::RecvReadback, which returns its SDR mapping.
++  RemoteDecoderVideoType GetRemoteDecoderVideoType() override;
+ 
+   void Deallocate(LayersIPCChannel*) override;
+ 
+--- a/widget/gtk/DMABufSurface.cpp
++++ b/widget/gtk/DMABufSurface.cpp
+@@ -749,6 +749,11 @@ nsresult DMABufSurface::ReadIntoBuffer(mozilla::gl::GLContext* aGLContext,
+ 
+ already_AddRefed<gfx::DataSourceSurface> DMABufSurface::GetAsSourceSurface() {
+   LOGDMABUF("DMABufSurface::GetAsSourceSurface UID %d", mUID);
++  // A Dolby Vision DISPLAY_PQ picture is never read back as an sRGB image;
++  // content reads its SDR mapping from RDD instead (RecvReadback).
++  if (mDisplayMappedKind == DMABufDisplayMappedKind::DisplayPQ) {
++    return nullptr;
++  }
+ 
+   gfx::IntSize size(GetWidth(), GetHeight());
+   const auto format = gfx::SurfaceFormat::B8G8R8A8;
+@@ -1293,6 +1298,15 @@ bool DMABufSurfaceRGBA::Serialize(
+ }
+ 
+ bool DMABufSurfaceRGBA::CreateTexture(GLContext* aGLContext, int aPlane) {
++  // A Dolby Vision DISPLAY_PQ picture holds PQ code values in an RGB
++  // format: it is only ever presented on a native layer, so it never gets a
++  // texture that could sample it as sRGB (blits, WebGL uploads, WebRender).
++  if (mDisplayMappedKind == DMABufDisplayMappedKind::DisplayPQ) {
++    LOGDMABUF("DMABufSurfaceRGBA::CreateTexture() UID %d: DISPLAY_PQ picture, "
++              "refused",
++              mUID);
++    return false;
++  }
+   if (mTexture[0]) {
+     MOZ_DIAGNOSTIC_ASSERT(mGL == aGLContext);
+     return true;

@@ -1,0 +1,267 @@
+Description: layers: tag a display-mapped DMABuf surface
+ Add displayMappedKind (0 none, 1 DISPLAY_PQ, 2 STANDARD_SDR_SRGB),
+ targetGeneration, streamId and pictureId to SurfaceDescriptorDMABuf, beside
+ hdrMetadata, for RGBA surfaces that a video decoder's Dolby Vision mapper
+ has already mapped for display. DMABufSurfaceRGBA::SetDisplayMapped() sets
+ the tag, DMABufSurface reports it, and DMABufSurfaceRGBA serialises and
+ imports it; a kind out of range imports as none, and ReleaseSurface()
+ clears it. DMABufSurfaceYUV serialises zeros. No Dolby Vision RPU or metadata crosses to the parent or
+ content process. Nothing sets the tag yet.
+Author: ROG HDR contributors <rog-hdr@invalid>
+Forwarded: not-needed
+--- a/gfx/layers/ipc/LayersSurfaces.ipdlh
++++ b/gfx/layers/ipc/LayersSurfaces.ipdlh
+@@ -103,6 +103,15 @@ namespace layers {
+   nullable FileHandleWrapper semaphoreFd;
+   bool semaphoreFdIsSyncFd;
+   HDRMetadata hdrMetadata;
++  // Set on an RGBA surface that a video decoder's Dolby Vision mapper has
++  // already mapped for display: 0 none, 1 DISPLAY_PQ, 2 STANDARD_SDR_SRGB.
++  // targetGeneration is the display target generation it was mapped for;
++  // streamId names the decoder and pictureId the mapped picture. All zero
++  // for every other surface.
++  uint8_t displayMappedKind;
++  uint32_t targetGeneration;
++  uint64_t streamId;
++  uint64_t pictureId;
+ };
+ 
+ [Comparable] struct SurfaceTextureDescriptor {
+--- a/widget/gtk/DMABufSurface.cpp
++++ b/widget/gtk/DMABufSurface.cpp
+@@ -1133,6 +1133,19 @@ bool DMABufSurfaceRGBA::Create(
+   return true;
+ }
+ 
++// An out-of-range kind imports as no tag.
++static DMABufDisplayMappedKind DMABufDisplayMappedKindFromDescriptor(
++    uint8_t aKind) {
++  switch (aKind) {
++    case static_cast<uint8_t>(DMABufDisplayMappedKind::DisplayPQ):
++      return DMABufDisplayMappedKind::DisplayPQ;
++    case static_cast<uint8_t>(DMABufDisplayMappedKind::StandardSdrSrgb):
++      return DMABufDisplayMappedKind::StandardSdrSrgb;
++    default:
++      return DMABufDisplayMappedKind::None;
++  }
++}
++
+ bool DMABufSurfaceRGBA::ImportSurfaceDescriptor(
+     const SurfaceDescriptor& aDesc) {
+   const SurfaceDescriptorDMABuf& desc = aDesc.get_SurfaceDescriptorDMABuf();
+@@ -1158,6 +1171,11 @@ bool DMABufSurfaceRGBA::ImportSurfaceDescriptor(
+   mColorRange = desc.colorRange();
+   mColorPrimaries = desc.colorPrimaries();
+   mTransferFunction = desc.transferFunction();
++  mDisplayMappedKind =
++      DMABufDisplayMappedKindFromDescriptor(desc.displayMappedKind());
++  mTargetGeneration = desc.targetGeneration();
++  mStreamId = desc.streamId();
++  mPictureId = desc.pictureId();
+ 
+   LOGDMABUF(
+       "DMABufSurfaceRGBA::ImportSurfaceDescriptor() UID %d size %d x %d\n",
+@@ -1232,7 +1250,9 @@ bool DMABufSurfaceRGBA::Serialize(
+       height, width, height, tmp, strides, offsets, GetYUVColorSpace(),
+       mColorRange, mColorPrimaries, mTransferFunction, 0, fenceFDs, mUID,
+       mCanRecycle ? getpid() : 0, refCountFDs,
+-      /* semaphoreFd */ nullptr, /* semaphoreFdIsSyncFd */ false, mHDRMetadata);
++      /* semaphoreFd */ nullptr, /* semaphoreFdIsSyncFd */ false, mHDRMetadata,
++      static_cast<uint8_t>(mDisplayMappedKind), mTargetGeneration, mStreamId,
++      mPictureId);
+   return true;
+ }
+ 
+@@ -1323,6 +1343,8 @@ void DMABufSurfaceRGBA::ReleaseSurface() {
+   if (ReleaseDMABuf()) {
+     LogMemorySubRGBA(GetUID(), GetUsedMemory(mWidth[0], mHeight[0]));
+   }
++  // A released surface no longer holds the mapped picture.
++  SetDisplayMapped(DMABufDisplayMappedKind::None, 0, 0, 0);
+ }
+ 
+ #ifdef MOZ_WAYLAND
+@@ -2071,7 +2093,9 @@ bool DMABufSurfaceYUV::Serialize(
+       height, widthBytes, heightBytes, format, strides, offsets,
+       GetYUVColorSpace(), mColorRange, mColorPrimaries, mTransferFunction,
+       mWPChromaLocation, fenceFDs, mUID, mCanRecycle ? getpid() : 0,
+-      refCountFDs, mSemaphoreFd, mSemaphoreFdIsSyncFd, mHDRMetadata);
++      refCountFDs, mSemaphoreFd, mSemaphoreFdIsSyncFd, mHDRMetadata,
++      /* displayMappedKind */ 0, /* targetGeneration */ 0, /* streamId */ 0,
++      /* pictureId */ 0);
+   return true;
+ }
+ 
+--- a/widget/gtk/DMABufSurface.h
++++ b/widget/gtk/DMABufSurface.h
+@@ -64,6 +64,15 @@ class DMABufSurfaceRGBA;
+ class DMABufSurfaceYUV;
+ struct wl_buffer;
+ 
++// How a video decoder's Dolby Vision mapper mapped an RGBA surface for
++// display. The values are those of SurfaceDescriptorDMABuf's
++// displayMappedKind.
++enum class DMABufDisplayMappedKind : uint8_t {
++  None = 0,
++  DisplayPQ = 1,
++  StandardSdrSrgb = 2,
++};
++
+ namespace mozilla::layers {
+ class PlanarYCbCrImage;
+ }
+@@ -139,6 +148,15 @@ class DMABufSurface : public BufferSurface {
+   static void GetGlobalRefsSet(mozilla::Span<const int> aRefCountFds,
+                                nsTArray<bool>& aRefSet);
+ 
++  // The display-mapped tag. Only an RGBA surface carries one; every other
++  // surface reports DMABufDisplayMappedKind::None and zeros.
++  DMABufDisplayMappedKind GetDisplayMappedKind() const {
++    return mDisplayMappedKind;
++  }
++  uint32_t GetTargetGeneration() const { return mTargetGeneration; }
++  uint64_t GetStreamId() const { return mStreamId; }
++  uint64_t GetPictureId() const { return mPictureId; }
++
+   // Add/Remove additional reference to the surface global reference counter.
+   void GlobalRefAdd();
+   void GlobalRefAddLocked(const mozilla::MutexAutoLock& aProofOfLock);
+@@ -217,6 +235,12 @@ class DMABufSurface : public BufferSurface {
+   // it's used for surface recycle.
+   int mGlobalRefCountFd = 0;
+ 
++  // The display-mapped tag; see SurfaceDescriptorDMABuf.
++  DMABufDisplayMappedKind mDisplayMappedKind = DMABufDisplayMappedKind::None;
++  uint32_t mTargetGeneration = 0;
++  uint64_t mStreamId = 0;
++  uint64_t mPictureId = 0;
++
+   mozilla::Mutex mSurfaceLock MOZ_UNANNOTATED;
+ };
+ 
+@@ -240,6 +264,17 @@ class DMABufSurfaceRGBA final : public DMABufSurface {
+ 
+   DMABufSurfaceRGBA* GetAsDMABufSurfaceRGBA() override { return this; }
+ 
++  // Tags this surface as a picture already mapped for display by a video
++  // decoder's Dolby Vision mapper. Serialize() carries the tag.
++  void SetDisplayMapped(DMABufDisplayMappedKind aKind,
++                        uint32_t aTargetGeneration, uint64_t aStreamId,
++                        uint64_t aPictureId) {
++    mDisplayMappedKind = aKind;
++    mTargetGeneration = aTargetGeneration;
++    mStreamId = aStreamId;
++    mPictureId = aPictureId;
++  }
++
+   void ReleaseSurface() override;
+ 
+   bool CopyFrom(class DMABufSurface* aSourceSurface);
+--- a/widget/tests/gtest/TestDMABufSurface.cpp
++++ b/widget/tests/gtest/TestDMABufSurface.cpp
+@@ -29,7 +29,11 @@ static RefPtr<FileHandleWrapper> MakeFd() {
+ 
+ // Matches what DMABufSurfaceRGBA::Serialize() produces for a single-plane
+ // 128×128 RGBA surface.
+-static SurfaceDescriptor MakeRGBADescriptor(RefPtr<FileHandleWrapper> fd) {
++static SurfaceDescriptor MakeRGBADescriptor(RefPtr<FileHandleWrapper> fd,
++                                            uint8_t displayMappedKind = 0,
++                                            uint32_t targetGeneration = 0,
++                                            uint64_t streamId = 0,
++                                            uint64_t pictureId = 0) {
+   AutoTArray<NotNull<RefPtr<FileHandleWrapper>>, 4> fds;
+   fds.AppendElement(WrapNotNull(fd));
+   AutoTArray<uint64_t, 1> modifiers = {0};
+@@ -44,7 +48,8 @@ static SurfaceDescriptor MakeRGBADescriptor(RefPtr<FileHandleWrapper> fd) {
+       width, height, width, height, format, strides, offsets,
+       gfx::YUVColorSpace::BT601, gfx::ColorRange::LIMITED,
+       gfx::ColorSpace2::UNKNOWN, gfx::TransferFunction::Default, 0, fence, 1, 0,
+-      refCount, nullptr, false, gfx::HDRMetadata()));
++      refCount, nullptr, false, gfx::HDRMetadata(), displayMappedKind,
++      targetGeneration, streamId, pictureId));
+ }
+ 
+ // Matches what DMABufSurfaceYUV::Serialize() produces for a two-plane 128×128
+@@ -67,7 +72,7 @@ static SurfaceDescriptor MakeYUVDescriptor(RefPtr<FileHandleWrapper> fd0,
+       height, widthAligned, heightAligned, format, strides, offsets,
+       gfx::YUVColorSpace::BT601, gfx::ColorRange::LIMITED,
+       gfx::ColorSpace2::UNKNOWN, gfx::TransferFunction::Default, 0, fence, 1, 0,
+-      refCount, nullptr, false, gfx::HDRMetadata()));
++      refCount, nullptr, false, gfx::HDRMetadata(), 0, 0, 0, 0));
+ }
+ 
+ // Run 3 serialize → import cycles for a single-plane RGBA surface.
+@@ -157,3 +162,73 @@ TEST(DMABufSurface, YUVRoundtrip)
+   EXPECT_EQ(surface->GetHeight(1), 64);
+   YUVRoundtrip(surface);
+ }
++
++// The display-mapped tag survives RGBA serialize/import cycles; an
++// out-of-range kind imports as none, and YUV surfaces carry no tag.
++TEST(DMABufSurface, DisplayMappedTag)
++{
++  {
++    RefPtr<FileHandleWrapper> fd = MakeFd();
++    ASSERT_NE(fd, nullptr);
++    RefPtr<DMABufSurface> surface = DMABufSurface::CreateDMABufSurface(
++        MakeRGBADescriptor(fd, 1, 7, 42, 99));
++    ASSERT_NE(surface, nullptr);
++    for (int i = 0; i < 3; i++) {
++      EXPECT_EQ(surface->GetDisplayMappedKind(),
++                DMABufDisplayMappedKind::DisplayPQ);
++      EXPECT_EQ(surface->GetTargetGeneration(), 7u);
++      EXPECT_EQ(surface->GetStreamId(), uint64_t{42});
++      EXPECT_EQ(surface->GetPictureId(), uint64_t{99});
++      SurfaceDescriptor desc;
++      ASSERT_TRUE(surface->Serialize(desc));
++      const auto& d = desc.get_SurfaceDescriptorDMABuf();
++      EXPECT_EQ(d.displayMappedKind(), uint8_t{1});
++      EXPECT_EQ(d.targetGeneration(), 7u);
++      EXPECT_EQ(d.streamId(), uint64_t{42});
++      EXPECT_EQ(d.pictureId(), uint64_t{99});
++      surface = DMABufSurface::CreateDMABufSurface(desc);
++      ASSERT_NE(surface, nullptr);
++    }
++  }
++  {
++    RefPtr<FileHandleWrapper> fd = MakeFd();
++    ASSERT_NE(fd, nullptr);
++    RefPtr<DMABufSurface> surface = DMABufSurface::CreateDMABufSurface(
++        MakeRGBADescriptor(fd, 3, 7, 42, 99));
++    ASSERT_NE(surface, nullptr);
++    EXPECT_EQ(surface->GetDisplayMappedKind(), DMABufDisplayMappedKind::None);
++  }
++  {
++    RefPtr<FileHandleWrapper> fd = MakeFd();
++    ASSERT_NE(fd, nullptr);
++    webgpu::ffi::WGPUDMABufInfo info{true, 0, 1, {}, {512}};
++    RefPtr<DMABufSurface> surface =
++        DMABufSurfaceRGBA::CreateDMABufSurface(std::move(fd), info, 128, 128);
++    ASSERT_NE(surface, nullptr);
++    surface->GetAsDMABufSurfaceRGBA()->SetDisplayMapped(
++        DMABufDisplayMappedKind::StandardSdrSrgb, 3, 5, 8);
++    SurfaceDescriptor desc;
++    ASSERT_TRUE(surface->Serialize(desc));
++    const auto& d = desc.get_SurfaceDescriptorDMABuf();
++    EXPECT_EQ(d.displayMappedKind(), uint8_t{2});
++    EXPECT_EQ(d.targetGeneration(), 3u);
++    EXPECT_EQ(d.streamId(), uint64_t{5});
++    EXPECT_EQ(d.pictureId(), uint64_t{8});
++  }
++  {
++    RefPtr<FileHandleWrapper> fd0 = MakeFd(), fd1 = MakeFd();
++    ASSERT_NE(fd0, nullptr);
++    ASSERT_NE(fd1, nullptr);
++    RefPtr<DMABufSurface> surface =
++        DMABufSurface::CreateDMABufSurface(MakeYUVDescriptor(fd0, fd1));
++    ASSERT_NE(surface, nullptr);
++    EXPECT_EQ(surface->GetDisplayMappedKind(), DMABufDisplayMappedKind::None);
++    SurfaceDescriptor desc;
++    ASSERT_TRUE(surface->Serialize(desc));
++    const auto& d = desc.get_SurfaceDescriptorDMABuf();
++    EXPECT_EQ(d.displayMappedKind(), uint8_t{0});
++    EXPECT_EQ(d.targetGeneration(), 0u);
++    EXPECT_EQ(d.streamId(), uint64_t{0});
++    EXPECT_EQ(d.pictureId(), uint64_t{0});
++  }
++}

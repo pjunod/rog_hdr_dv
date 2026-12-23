@@ -1,0 +1,237 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude Agent <claude-agent@invalid>
+Date: Sun, 20 Dec 2026 16:06:19 -0500
+Subject: [PATCH] drm: send a vendor InfoFrame and optionally no HDR metadata
+
+Dolby Vision over HDMI is signalled by a vendor-specific InfoFrame
+(IEEE OUI 00-D0-46) that a low-latency source sends with no HDR static
+metadata InfoFrame. mpv's DRM output could send only the static
+metadata.
+
+--drm-vsif-metadata=<hex> takes the InfoFrame payload from PB1, creates
+one property blob at init and attaches it to the connector's
+NV_HDMI_VSIF_METADATA with every HDR colour change, clearing it for SDR
+and at exit. Connectors without the property get one warning and
+nothing is sent. --drm-hdr-metadata=no clears HDR_OUTPUT_METADATA
+instead of writing it. Without either option nothing changes. mpv knows
+no vendor's payload; the caller supplies it.
+---
+ DOCS/interface-changes/drm-vsif-metadata.txt |  1 +
+ DOCS/man/vo.rst                              | 19 ++++
+ video/out/drm_common.c                       | 93 ++++++++++++++++++++
+ video/out/drm_common.h                       |  4 +
+ 4 files changed, 117 insertions(+)
+ create mode 100644 DOCS/interface-changes/drm-vsif-metadata.txt
+
+diff --git a/DOCS/interface-changes/drm-vsif-metadata.txt b/DOCS/interface-changes/drm-vsif-metadata.txt
+new file mode 100644
+index 0000000..be90735
+--- /dev/null
++++ b/DOCS/interface-changes/drm-vsif-metadata.txt
+@@ -0,0 +1 @@
++add `--drm-vsif-metadata` and `--drm-hdr-metadata`
+diff --git a/DOCS/man/vo.rst b/DOCS/man/vo.rst
+index 64c2e2b..dab76c9 100644
+--- a/DOCS/man/vo.rst
++++ b/DOCS/man/vo.rst
+@@ -619,6 +619,25 @@ Available video output drivers are:
+         when the lessor revokes it or every descriptor for it is closed.
+         ``--drm-device`` is ignored. (default: -1, open a device)
+ 
++    ``--drm-vsif-metadata=<hex>``
++        Send a vendor-specific InfoFrame with HDR output. The value is its
++        payload from PB1 to at most PB27 as hexadecimal digits, starting with
++        the IEEE OUI least significant byte first (for example ``46d000`` and
++        the vendor's bytes). The driver writes the header and checksum. It is
++        attached with each HDR colour change and cleared for SDR and on exit.
++        Only NVIDIA's driver offers a connector property for it
++        (``NV_HDMI_VSIF_METADATA``); elsewhere mpv warns and sends nothing.
++        This option and ``--drm-hdr-metadata`` apply to the ``gpu`` and
++        ``gpu-next`` outputs with ``--gpu-context=drm`` only. The driver keeps
++        the last value after mpv exits; a process that ends without clearing
++        it (killed, or after the lease was revoked) leaves it set.
++        (default: empty)
++
++    ``--drm-hdr-metadata=<yes|no>``
++        Send the HDR static metadata InfoFrame (``HDR_OUTPUT_METADATA``) with
++        HDR output. ``no`` clears it, for signalling that carries none.
++        (default: yes)
++
+     ``--drm-mode=<preferred|highest|N|WxH[@R]>``
+         Mode to use (resolution and frame rate).
+         Possible values:
+diff --git a/video/out/drm_common.c b/video/out/drm_common.c
+index d4c1cf9..22235d7 100644
+--- a/video/out/drm_common.c
++++ b/video/out/drm_common.c
+@@ -72,6 +72,7 @@ static int drm_mode_opt_help(struct mp_log *log, const struct m_option *opt,
+                              struct bstr name);
+ 
+ static OPT_STRING_VALIDATE_FUNC(drm_validate_mode_opt);
++static OPT_STRING_VALIDATE_FUNC(drm_validate_vsif_opt);
+ 
+ static void drm_show_available_modes(struct mp_log *log, const drmModeConnector *connector);
+ 
+@@ -106,6 +107,8 @@ const struct m_sub_options drm_conf = {
+         {"drm-vrr-enabled", OPT_CHOICE(vrr_enabled,
+             {"no", 0}, {"yes", 1}, {"auto", -1})},
+         {"drm-lease-fd", OPT_INT(lease_fd), M_RANGE(-1, INT_MAX)},
++        {"drm-vsif-metadata", OPT_STRING_VALIDATE(vsif_metadata, drm_validate_vsif_opt)},
++        {"drm-hdr-metadata", OPT_BOOL(hdr_metadata)},
+         {0},
+     },
+     .defaults = &(const struct drm_opts) {
+@@ -114,6 +117,7 @@ const struct m_sub_options drm_conf = {
+         .drmprime_video_plane = DRM_OPTS_OVERLAY_PLANE,
+         .drm_format = DRM_OPTS_FORMAT_XRGB8888,
+         .lease_fd = -1,
++        .hdr_metadata = true,
+     },
+     .size = sizeof(struct drm_opts),
+ };
+@@ -442,6 +446,70 @@ void vo_drm_release_crtc(struct vo_drm_state *drm)
+ }
+ 
+ /* libdrm */
++// A vendor-specific InfoFrame payload: PB1 (the first OUI byte, least
++// significant first) to PB27, as hex. The driver writes the header and
++// checksum.
++#define VSIF_MIN_BYTES 3
++#define VSIF_MAX_BYTES 27
++
++static int parse_vsif(const char *hex, uint8_t *out)
++{
++    size_t len = strlen(hex);
++    if (len % 2 || len < 2 * VSIF_MIN_BYTES || len > 2 * VSIF_MAX_BYTES)
++        return -1;
++    for (size_t i = 0; i < len / 2; i++) {
++        int v = 0;
++        for (int k = 0; k < 2; k++) {
++            char ch = hex[2 * i + k];
++            int d = mp_isdigit(ch) ? ch - '0' :
++                    (ch >= 'a' && ch <= 'f') ? ch - 'a' + 10 :
++                    (ch >= 'A' && ch <= 'F') ? ch - 'A' + 10 : -1;
++            if (d < 0)
++                return -1;
++            v = v * 16 + d;
++        }
++        if (out)
++            out[i] = v;
++    }
++    return len / 2;
++}
++
++static void destroy_vsif_blob(struct vo_drm_state *drm)
++{
++    if (drm->vsif_blob_id) {
++        drmModeDestroyPropertyBlob(drm->fd, drm->vsif_blob_id);
++        drm->vsif_blob_id = 0;
++    }
++}
++
++static void setup_vsif(struct vo_drm_state *drm)
++{
++    const char *hex = drm->opts->vsif_metadata;
++    if (!hex || !hex[0])
++        return;
++    uint8_t payload[VSIF_MAX_BYTES];
++    int size = parse_vsif(hex, payload);
++    if (size < 0 || drmModeCreatePropertyBlob(drm->fd, payload, size, &drm->vsif_blob_id)) {
++        MP_ERR(drm, "Cannot create the vendor InfoFrame blob.\n");
++        drm->vsif_blob_id = 0;
++        return;
++    }
++    MP_VERBOSE(drm, "Vendor InfoFrame payload: %d bytes\n", size);
++}
++
++// Attach (or clear, with 0) the vendor InfoFrame. Only NVIDIA's driver offers
++// a connector property for it today.
++static void set_vsif_property(struct vo_drm_state *drm, uint32_t blob_id)
++{
++    struct drm_atomic_context *atomic_ctx = drm->atomic_context;
++    if (drm_object_set_property(atomic_ctx->request, atomic_ctx->connector,
++                                "NV_HDMI_VSIF_METADATA", blob_id) < 0 && !drm->vsif_warned) {
++        MP_WARN(drm, "The connector has no NV_HDMI_VSIF_METADATA property; "
++                "the vendor InfoFrame is not sent.\n");
++        drm->vsif_warned = true;
++    }
++}
++
+ static void destroy_hdr_blob(struct vo_drm_state *drm)
+ {
+     if (drm->hdr.blob_id) {
+@@ -1157,6 +1225,8 @@ bool vo_drm_init(struct vo *vo)
+         }
+     }
+ 
++    setup_vsif(drm);
++
+     drmModeFreeResources(res);
+ 
+     drm->ev.version = DRM_EVENT_CONTEXT_VERSION;
+@@ -1181,6 +1251,7 @@ void vo_drm_uninit(struct vo *vo)
+ 
+     restore_sdr(drm);
+     destroy_hdr_blob(drm);
++    destroy_vsif_blob(drm);
+ 
+     if (drm->info)
+         di_info_destroy(drm->info);
+@@ -1367,6 +1438,17 @@ static int drm_mode_opt_help(struct mp_log *log, const struct m_option *opt,
+     return M_OPT_EXIT;
+ }
+ 
++static int drm_validate_vsif_opt(struct mp_log *log, const struct m_option *opt,
++                                 struct bstr name, const char **value)
++{
++    if (*value && (*value)[0] && parse_vsif(*value, NULL) < 0) {
++        mp_fatal(log, "Invalid value for option drm-vsif-metadata. Must be %d to %d "
++                 "bytes as hexadecimal digits.\n", VSIF_MIN_BYTES, VSIF_MAX_BYTES);
++        return M_OPT_INVALID;
++    }
++    return 1;
++}
++
+ static int drm_validate_mode_opt(struct mp_log *log, const struct m_option *opt,
+                                  struct bstr name, const char **value)
+ {
+@@ -1430,6 +1512,17 @@ void vo_drm_set_colorspace_blob(struct vo *vo, struct pl_color_space *color)
+                      DRM_MODE_COLORIMETRY_BT2020_RGB : DRM_MODE_COLORIMETRY_DEFAULT;
+     drm_object_set_property(atomic_ctx->request, atomic_ctx->connector, "Colorspace", colorspace);
+ 
++    // The vendor InfoFrame accompanies an HDR signal only.
++    if (drm->vsif_blob_id)
++        set_vsif_property(drm, pl_color_space_is_hdr(color) ? drm->vsif_blob_id : 0);
++
++    // Some signalling (for example a Dolby Vision low-latency source) sends
++    // no HDR static metadata InfoFrame at all.
++    if (!drm->opts->hdr_metadata) {
++        drm_object_set_property(atomic_ctx->request, atomic_ctx->connector, "HDR_OUTPUT_METADATA", 0);
++        return;
++    }
++
+     const struct pl_hdr_metadata *hdr = &color->hdr;
+     struct hdr_output_metadata metadata = {
+         .metadata_type = HDMI_STATIC_METADATA_TYPE1,
+diff --git a/video/out/drm_common.h b/video/out/drm_common.h
+index c909b7f..d649543 100644
+--- a/video/out/drm_common.h
++++ b/video/out/drm_common.h
+@@ -110,6 +110,8 @@ struct drm_opts {
+     struct m_geometry draw_surface_size;
+     int vrr_enabled;
+     int lease_fd;
++    char *vsif_metadata;
++    bool hdr_metadata;
+ };
+ 
+ struct vt_switcher {
+@@ -126,6 +128,8 @@ struct vo_drm_state {
+ 
+     struct drm_atomic_context *atomic_context;
+     struct drm_hdr hdr;
++    uint32_t vsif_blob_id;
++    bool vsif_warned;
+     struct drm_mode mode;
+     struct drm_opts *opts;
+     struct framebuffer *fb;

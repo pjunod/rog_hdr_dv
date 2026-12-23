@@ -1,0 +1,14 @@
+0001-mp4parse-dolby-vision-hevc-sample-entries.patch
+0002-dom-media-carry-dolby-vision-config-in-videoinfo.patch
+0003-ffmpeg-build-dolby-vision-frame-record.patch
+0004-layers-tag-display-mapped-dmabuf-surface.patch
+0005-ffmpeg-map-dolby-vision-in-rdd-sdr.patch
+0006-dolby-vision-display-pq-present-and-witness.patch
+0007-dolby-vision-map-display-pq-and-remap.patch
+0008-dolby-vision-display-pq-readback-as-sdr.patch
+0009-media-answer-dolby-vision-codec-strings.patch
+0010-media-play-and-claim-dolby-vision-profile-5.patch
+0011-libav53-name-the-dictionary-entry-tag.patch
+0012-use-the-mapper-image-format-enum.patch
+0013-dispatch-process-wide-dolby-witness-updates.patch
+0014-qualify-posix-access-in-the-mapping-core-probe.patch

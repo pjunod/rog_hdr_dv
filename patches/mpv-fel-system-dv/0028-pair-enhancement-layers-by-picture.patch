@@ -1,0 +1,600 @@
+From a51fde48066420abf6396f4140e141afe9ae5a2c Mon Sep 17 00:00:00 2001
+From: Paul Junod <donujp@gmail.com>
+Date: Mon, 21 Dec 2026 19:15:22 -0500
+Subject: [PATCH] filters: pair enhancement layers by picture, not timestamp
+
+The pairing filter joined a base frame to the enhancement frame with the same
+timestamp. Two different pictures can carry equal timestamps: a file repeats
+one and an enhancement frame is lost, or the decoder wrapper guesses a missing
+one. The filter then composed the wrong pictures.
+
+Give each packet an ID of its coded picture, and match on that alone:
+
+- The Dolby Vision splitter marks both halves of an access unit with its file
+  position. Reading it again gives the same ID, so packets from different
+  cached ranges still match.
+- Layers in separate tracks share nothing but the container's timestamps.
+  Their ID is the stored timestamp, before anything corrects or guesses it,
+  plus the clip on a disc, whose clips can repeat timestamps. A file that
+  repeats a timestamp and loses an enhancement frame can still mislead this
+  case.
+- libavcodec returns the ID on the frame through AVPacket.opaque, and
+  AVFrame.opaque keeps it through libavfilter. Decoders that wrap another
+  library or API are not trusted to: hevc_cuvid attaches the properties of the
+  last packet sent. Timestamps could pair those, so they lose the enhancement
+  layer.
+
+Timestamps now only choose which frame to give up when both queues are full of
+frames without a partner. A base frame whose picture is unknown is shown alone
+and reported as "unidentified".
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ DOCS/man/input.rst           |   4 +-
+ common/av_common.c           |   2 +
+ demux/au_id.h                |  54 +++++++++++++++
+ demux/demux_disc.c           |   3 +
+ demux/demux_lavf.c           |   7 ++
+ demux/demux_mkv.c            |   6 ++
+ demux/dovi_split.c           |  20 +++++-
+ demux/packet.c               |   1 +
+ demux/packet.h               |   2 +
+ filters/f_enhancement_pair.c | 124 +++++++++++++++++++++++++++--------
+ filters/f_enhancement_pair.h |   7 +-
+ player/command.c             |   4 +-
+ player/video.c               |   4 +-
+ video/decode/vd_lavc.c       |   4 ++
+ video/mp_image.c             |   7 ++
+ video/mp_image.h             |   5 +-
+ 16 files changed, 219 insertions(+), 35 deletions(-)
+ create mode 100644 demux/au_id.h
+
+diff --git a/DOCS/man/input.rst b/DOCS/man/input.rst
+index a0e3aae..d777e61 100644
+--- a/DOCS/man/input.rst
++++ b/DOCS/man/input.rst
+@@ -3952,7 +3952,9 @@ Property list
+ 
+     ``enhancement-layer-missing/reason``
+         Why the last one had none: ``skipped`` if the enhancement-layer decoder
+-        returned a later frame instead, ``ended`` if that stream ended.
++        went past it, ``ended`` if that stream ended, ``unidentified`` if the
++        frame could not be matched because its picture is unknown (separate
++        tracks without timestamps, or a decoder that does not report it).
+         Unavailable while the count is 0.
+ 
+ ``native-dovi-import-state``
+diff --git a/common/av_common.c b/common/av_common.c
+index b3ca3d3..42e450e 100644
+--- a/common/av_common.c
++++ b/common/av_common.c
+@@ -200,6 +200,8 @@ void mp_set_av_packet(AVPacket *dst, struct demux_packet *mpkt, AVRational *tb)
+         dst->duration = mpkt->duration / av_q2d(*tb);
+     dst->pts = mp_pts_to_av(mpkt ? mpkt->pts : MP_NOPTS_VALUE, tb);
+     dst->dts = mp_pts_to_av(mpkt ? mpkt->dts : MP_NOPTS_VALUE, tb);
++    // Decoders return it on the frame with AV_CODEC_FLAG_COPY_OPAQUE.
++    dst->opaque = mpkt ? (void *)(uintptr_t)mpkt->au_id : NULL;
+ }
+ 
+ void mp_set_avcodec_threads(struct mp_log *l, AVCodecContext *avctx, int threads)
+diff --git a/demux/au_id.h b/demux/au_id.h
+new file mode 100644
+index 0000000..0b36b00
+--- /dev/null
++++ b/demux/au_id.h
+@@ -0,0 +1,54 @@
++/*
++ * This file is part of mpv.
++ *
++ * mpv is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * mpv is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#pragma once
++
++#include <stdint.h>
++
++// IDs of coded pictures (demux_packet.au_id, mp_image.au_id). The base and
++// enhancement layer of one picture have the same ID, and other pictures near it
++// have different ones. 0 means unknown. Only equality has a meaning.
++//
++// Bit 0 is set in IDs made from container timestamps and clear in the others.
++
++// Both layers in one packet: `pos` is its file position, `index` counts earlier
++// packets at the same position. Reading the packet again gives the same ID.
++static inline uint64_t au_id_from_position(int64_t pos, uint64_t index)
++{
++    return ((uint64_t)(pos + 1) << 9) | ((index < 0xFE ? index : 0xFE) << 1);
++}
++
++// Both layers in one packet without a file position. `count` starts at 1.
++static inline uint64_t au_id_from_count(uint64_t count)
++{
++    return (count << 9) | (0xFF << 1);
++}
++
++// Layers in separate tracks share nothing but the container's timestamps. Pass
++// the exact stored value, in a unit common to both tracks.
++static inline uint64_t au_id_from_time(int64_t time)
++{
++    return ((uint64_t)time << 1) | 1;
++}
++
++// Timestamps can start over in each clip of a disc. Tell the clips apart. (With
++// microseconds, times below 2^46, about two years, leave the upper bits free.)
++// libavcodec carries the ID in a pointer, so this needs a 64-bit build.
++static inline uint64_t au_id_in_segment(uint64_t id, int64_t segment)
++{
++    return id & 1 ? id ^ ((uint64_t)(segment + 1) << 48) : id;
++}
+diff --git a/demux/demux_disc.c b/demux/demux_disc.c
+index fcd9de2..53020cf 100644
+--- a/demux/demux_disc.c
++++ b/demux/demux_disc.c
+@@ -25,6 +25,7 @@
+ 
+ #include "stream/stream.h"
+ #include "video/mp_image.h"
++#include "demux/au_id.h"
+ #include "demux.h"
+ #include "packet.h"
+ #include "stheader.h"
+@@ -579,6 +580,8 @@ static void map_packet(struct demuxer *demuxer, struct sh_stream *sh,
+     if (id > p->applied_seg)
+         apply_presence(demuxer, id);
+ 
++    pkt->au_id = au_id_in_segment(pkt->au_id, id);
++
+     double t = pkt->dts != MP_NOPTS_VALUE ? pkt->dts : pkt->pts;
+     if (seg->raw_base == MP_NOPTS_VALUE && t != MP_NOPTS_VALUE) {
+         MP_VERBOSE(demuxer, "segment %"PRId64": raw %f plays at %f\n",
+diff --git a/demux/demux_lavf.c b/demux/demux_lavf.c
+index 1b9b087..ba2691c 100644
+--- a/demux/demux_lavf.c
++++ b/demux/demux_lavf.c
+@@ -52,6 +52,7 @@
+ #include "stream/stream.h"
+ #include "stream/stream_curl.h"
+ 
++#include "demux/au_id.h"
+ #include "demux.h"
+ #include "dovi_split.h"
+ #include "stheader.h"
+@@ -1823,6 +1824,12 @@ static bool demux_lavf_read_packet(struct demuxer *demux,
+     dp->dts = mp_pts_from_av(pkt->dts, &st->time_base);
+     dp->duration = pkt->duration * av_q2d(st->time_base);
+     dp->pos = pkt->pos;
++    // Dolby Vision layers in separate streams, whose time bases can differ. (If
++    // they share a stream, the splitter sets the ID.)
++    if (stream->type == STREAM_VIDEO && stream->group && !info->dovi_split &&
++        pkt->pts != AV_NOPTS_VALUE)
++        dp->au_id = au_id_from_time(av_rescale_q(pkt->pts, st->time_base,
++                                                 AV_TIME_BASE_Q));
+     dp->keyframe = pkt->flags & AV_PKT_FLAG_KEY;
+     dp->is_wrapped_avframe = st->codecpar->codec_id == AV_CODEC_ID_WRAPPED_AVFRAME;
+     if (dp->is_wrapped_avframe) {
+diff --git a/demux/demux_mkv.c b/demux/demux_mkv.c
+index 47b0bbc..9eac6ef 100644
+--- a/demux/demux_mkv.c
++++ b/demux/demux_mkv.c
+@@ -55,6 +55,7 @@
+ #include "stream/stream.h"
+ #include "video/csputils.h"
+ #include "video/mp_image.h"
++#include "demux/au_id.h"
+ #include "demux.h"
+ #include "dovi_split.h"
+ #include "packet_pool.h"
+@@ -3220,6 +3221,11 @@ static int handle_block(demuxer_t *demuxer, struct block_info *block_info)
+             }
+             if (track->block_dts)
+                 MPSWAP(double, dp->pts, dp->dts);
++            // Dolby Vision layers in separate tracks. (If they share a track,
++            // the splitter sets the ID.)
++            if (stream->type == STREAM_VIDEO && stream->group &&
++                !track->dovi_split && dp->pts != MP_NOPTS_VALUE)
++                dp->au_id = au_id_from_time(llrint(dp->pts * 1e6));
+             if (i == 0 && block_info->duration_known)
+                 dp->duration = block_duration / 1e9;
+             if (stream->type == STREAM_AUDIO) {
+diff --git a/demux/dovi_split.c b/demux/dovi_split.c
+index 3b93288..f4ffbdb 100644
+--- a/demux/dovi_split.c
++++ b/demux/dovi_split.c
+@@ -26,6 +26,7 @@
+ #include "common/common.h"
+ #include "common/msg.h"
+ #include "demux.h"
++#include "demux/au_id.h"
+ #include "demux/packet.h"
+ #include "demux/packet_pool.h"
+ #include "demux/stheader.h"
+@@ -39,6 +40,9 @@ struct mp_dovi_split {
+     struct sh_stream *el;
+     AVBSFContext *bsf;
+     AVPacket *staging;
++    int64_t last_pos;   // file position of the previous packet, or -1
++    uint64_t pos_index; // packets seen at last_pos before this one
++    uint64_t counter;   // for sources without file positions
+ };
+ 
+ static void mp_dovi_split_destructor(void *p)
+@@ -67,6 +71,7 @@ struct mp_dovi_split *mp_dovi_split_create(struct demuxer *demuxer,
+     s->log = demuxer->log;
+     s->demuxer = demuxer;
+     s->bl = bl;
++    s->last_pos = -1;
+ 
+     s->staging = av_packet_alloc();
+     if (!s->staging)
+@@ -144,6 +149,7 @@ void mp_dovi_split_reset(struct mp_dovi_split *s)
+     if (!s || !s->bsf)
+         return;
+     av_bsf_flush(s->bsf);
++    s->last_pos = -1;
+ }
+ 
+ struct sh_stream *mp_dovi_split_el_stream(struct mp_dovi_split *s)
+@@ -151,12 +157,23 @@ struct sh_stream *mp_dovi_split_el_stream(struct mp_dovi_split *s)
+     return s ? s->el : NULL;
+ }
+ 
++static uint64_t next_au_id(struct mp_dovi_split *s, int64_t pos)
++{
++    if (pos < 0)
++        return au_id_from_count(++s->counter);
++    s->pos_index = pos == s->last_pos ? s->pos_index + 1 : 0;
++    s->last_pos = pos;
++    return au_id_from_position(pos, s->pos_index);
++}
++
+ struct demux_packet *mp_dovi_split_dispatch(struct mp_dovi_split *s,
+                                             struct demux_packet *bl_dp)
+ {
+     if (!s || !s->bsf || !bl_dp || !bl_dp->buffer || bl_dp->len <= 0)
+         return NULL;
+ 
++    bl_dp->au_id = next_au_id(s, bl_dp->pos);
++
+     // av_bsf_send_packet takes ownership of the packet's buffer, so copy it,
+     // to not steal it from caller.
+     AVPacket *copy = av_packet_alloc();
+@@ -193,7 +210,8 @@ struct demux_packet *mp_dovi_split_dispatch(struct mp_dovi_split *s,
+     struct demux_packet *dp =
+         new_demux_packet_from_avpacket(s->demuxer->packet_pool, s->staging);
+     if (dp) {
+-        // Mirror the BL packet's timing so the pairing filter can match by PTS.
++        // Both layers of one access unit: same picture, same timing.
++        dp->au_id = bl_dp->au_id;
+         dp->pts = bl_dp->pts;
+         dp->dts = bl_dp->dts;
+         dp->duration = bl_dp->duration;
+diff --git a/demux/packet.c b/demux/packet.c
+index 45160d7..c4cbb85 100644
+--- a/demux/packet.c
++++ b/demux/packet.c
+@@ -195,6 +195,7 @@ void demux_packet_copy_attribs(struct demux_packet *dst, struct demux_packet *sr
+     dst->dts = src->dts;
+     dst->duration = src->duration;
+     dst->pos = src->pos;
++    dst->au_id = src->au_id;
+     dst->is_wrapped_avframe = src->is_wrapped_avframe;
+     dst->segmented = src->segmented;
+     dst->start = src->start;
+diff --git a/demux/packet.h b/demux/packet.h
+index b959d51..760e41b 100644
+--- a/demux/packet.h
++++ b/demux/packet.h
+@@ -42,6 +42,8 @@ typedef struct demux_packet {
+         } cached_data;
+     };
+ 
++    uint64_t au_id;     // coded picture this belongs to, or 0; see au_id.h
++
+     int stream;         // source stream index (typically sh_stream.index)
+ 
+     bool keyframe;
+diff --git a/filters/f_enhancement_pair.c b/filters/f_enhancement_pair.c
+index a187bc9..13c5d68 100644
+--- a/filters/f_enhancement_pair.c
++++ b/filters/f_enhancement_pair.c
+@@ -46,6 +46,8 @@ struct priv {
+     bool el_eof;
+ };
+ 
++// Only for choosing which of two frames without a partner to give up. Frames are
++// paired by au_id alone.
+ static int pts_cmp(double a, double b)
+ {
+     if (a == MP_NOPTS_VALUE || b == MP_NOPTS_VALUE)
+@@ -76,6 +78,16 @@ static void drain_pin(struct mp_filter *f, struct mp_pin *pin,
+     }
+ }
+ 
++// Index of the frame of picture `au_id` in the queue, or -1.
++static int find_picture(struct mp_image **queue, int num, uint64_t au_id)
++{
++    for (int n = 0; au_id && n < num; n++) {
++        if (queue[n]->au_id == au_id)
++            return n;
++    }
++    return -1;
++}
++
+ static void pop_head(struct mp_image ***queue, int *num)
+ {
+     talloc_free((*queue)[0]);
+@@ -85,6 +97,14 @@ static void pop_head(struct mp_image ***queue, int *num)
+     *num = remain;
+ }
+ 
++static void drop_stale_el(struct mp_filter *f)
++{
++    struct priv *p = f->priv;
++    MP_VERBOSE(f, "dropping stale EL %.6f (oldest BL %.6f)\n",
++               p->el_pending[0]->pts, p->bl_pending[0]->pts);
++    pop_head(&p->el_pending, &p->num_el_pending);
++}
++
+ static struct mp_image *take_head(struct mp_image ***queue, int *num)
+ {
+     struct mp_image *img = (*queue)[0];
+@@ -137,6 +157,23 @@ static bool inherit_dovi_from_el(struct mp_image *bl, struct mp_image *el)
+     return true;
+ }
+ 
++// Output the oldest BL without an EL. The output pin must need data.
++static void emit_bl_alone(struct mp_filter *f, enum mp_enhancement_missing why)
++{
++    struct priv *p = f->priv;
++    struct mp_image *bl = take_head(&p->bl_pending, &p->num_bl_pending);
++    MP_VERBOSE(f, "emitting BL %.6f alone (%s; bl_pending=%d el_pending=%d"
++               " el head %.6f)\n", bl->pts,
++               why == MP_ENHANCEMENT_MISSING_UNIDENTIFIED ? "no_identity" :
++               why == MP_ENHANCEMENT_MISSING_ENDED ? "el_eof" : "el_newer",
++               p->num_bl_pending + 1, p->num_el_pending,
++               p->num_el_pending > 0 ? p->el_pending[0]->pts : -1.0);
++    bl->enhancement_layer = NULL;
++    if (!bl->params.no_enhancement_layer)
++        bl->enhancement_missing = why;
++    mp_pin_in_write(f->ppins[1], MAKE_FRAME(MP_FRAME_VIDEO, bl));
++}
++
+ static void pair_process(struct mp_filter *f)
+ {
+     struct priv *p = f->priv;
+@@ -162,18 +199,32 @@ static void pair_process(struct mp_filter *f)
+         }
+ 
+         struct mp_image *bl = p->bl_pending[0];
+-        int cmp = p->num_el_pending > 0
+-                ? pts_cmp(p->el_pending[0]->pts, bl->pts) : 0;
+-
+-        // EL older than BL: its BL partner already left or never arrived.
+-        if (p->num_el_pending > 0 && cmp < 0) {
+-            MP_VERBOSE(f, "dropping stale EL %.6f (oldest BL %.6f)\n",
+-                       p->el_pending[0]->pts, bl->pts);
+-            pop_head(&p->el_pending, &p->num_el_pending);
++        if (!bl->au_id) {
++            emit_bl_alone(f, MP_ENHANCEMENT_MISSING_UNIDENTIFIED);
+             continue;
+         }
+ 
+-        if (p->num_el_pending > 0 && cmp == 0) {
++        // Both decoders output in presentation order, so the first pair settles
++        // the frames ahead of it: none of them has a partner.
++        int first_bl = 0, first_el = -1;
++        for (; first_bl < p->num_bl_pending; first_bl++) {
++            first_el = find_picture(p->el_pending, p->num_el_pending,
++                                    p->bl_pending[first_bl]->au_id);
++            if (first_el >= 0)
++                break;
++        }
++
++        if (first_el > 0) {
++            drop_stale_el(f);
++            continue;
++        }
++
++        if (first_el == 0 && first_bl > 0) {
++            emit_bl_alone(f, MP_ENHANCEMENT_MISSING_SKIPPED);
++            continue;
++        }
++
++        if (first_el == 0) {
+             struct mp_image *el = take_head(&p->el_pending, &p->num_el_pending);
+             take_head(&p->bl_pending, &p->num_bl_pending);
+             if (!inherit_dovi_from_el(bl, el)) {
+@@ -191,26 +242,45 @@ static void pair_process(struct mp_filter *f)
+             continue;
+         }
+ 
+-        // No EL match for the oldest BL. Hold BL until the EL decoder shows that
+-        // none is coming: a newer frame (output is in PTS order) or EOF. A slow
+-        // EL decoder is neither, however many BL frames wait. If the EL packets
+-        // stop, the demuxer signals EOF once its packet queue is full.
+-        if (!p->num_el_pending && !p->el_eof)
+-            return;
++        // No pair is held. Keep the oldest BL until its EL cannot come. A slow EL
++        // decoder is no reason to give up, however many BL frames wait. If the
++        // EL packets stop, the demuxer signals EOF once its packet queue is full.
++        if (!p->num_el_pending) {
++            if (!p->el_eof)
++                return;
++            emit_bl_alone(f, MP_ENHANCEMENT_MISSING_ENDED);
++            continue;
++        }
+ 
+-        MP_VERBOSE(f, "emitting BL %.6f alone (%s; bl_pending=%d el_pending=%d"
+-                   " el head %.6f)\n", bl->pts,
+-                   p->num_el_pending > 0 ? "el_newer" : "el_eof",
+-                   p->num_bl_pending, p->num_el_pending,
+-                   p->num_el_pending > 0 ? p->el_pending[0]->pts : -1.0);
+-
+-        take_head(&p->bl_pending, &p->num_bl_pending);
+-        bl->enhancement_layer = NULL;
+-        if (!bl->params.no_enhancement_layer) {
+-            bl->enhancement_missing = p->num_el_pending > 0
+-                ? MP_ENHANCEMENT_MISSING_SKIPPED : MP_ENHANCEMENT_MISSING_ENDED;
++        bool el_full = p->num_el_pending == QUEUE_MAX;
++        if (!p->el_pending[0]->au_id) {
++            // It may belong to this BL, but nothing proves it. If the whole queue
++            // is like that, give up one of each to keep pace with the EL stream.
++            bool any_id = false;
++            for (int n = 0; n < p->num_el_pending; n++)
++                any_id |= p->el_pending[n]->au_id != 0;
++            if (!any_id && !el_full && !p->el_eof)
++                return;
++            drop_stale_el(f);
++            if (!any_id)
++                emit_bl_alone(f, MP_ENHANCEMENT_MISSING_UNIDENTIFIED);
++            continue;
++        }
++
++        if (p->el_eof) {
++            emit_bl_alone(f, MP_ENHANCEMENT_MISSING_ENDED);
++        } else if (p->bl_eof) {
++            drop_stale_el(f);
++        } else if (el_full && p->num_bl_pending == QUEUE_MAX) {
++            // Neither queue can take the frame that would settle it.
++            if (pts_cmp(p->el_pending[0]->pts, bl->pts) > 0) {
++                emit_bl_alone(f, MP_ENHANCEMENT_MISSING_SKIPPED);
++            } else {
++                drop_stale_el(f);
++            }
++        } else {
++            return;
+         }
+-        mp_pin_in_write(out, MAKE_FRAME(MP_FRAME_VIDEO, bl));
+     }
+ }
+ 
+diff --git a/filters/f_enhancement_pair.h b/filters/f_enhancement_pair.h
+index 35fab68..c3e8669 100644
+--- a/filters/f_enhancement_pair.h
++++ b/filters/f_enhancement_pair.h
+@@ -30,9 +30,10 @@ struct mp_decoder_wrapper;
+ // Reads base-layer (BL) mp_image frames from its input pin, decodes the
+ // enhancement-layer (EL) stream `el_sh` via an internal mp_decoder_wrapper,
+ // and attaches each decoded EL frame as `mpi->enhancement_layer` of the BL
+-// frame with the matching PTS. A BL frame waits until the EL decoder returns its
+-// frame, a newer one, or EOF. In the last two cases it is forwarded without an
+-// EL and mpi->enhancement_missing says why.
++// frame of the same picture (mp_image.au_id, never the timestamp). A BL frame
++// waits until the EL decoder returns its frame, goes past it, or ends. In the
++// last two cases, or if either frame's picture is unknown, it is forwarded
++// without an EL and mpi->enhancement_missing says why.
+ //
+ // `el_sh` must be a dependent sibling of the BL stream via sh_stream_group,
+ // it is auto-selected by the demuxer when the BL is selected.
+diff --git a/player/command.c b/player/command.c
+index b1b1905..5866eb6 100644
+--- a/player/command.c
++++ b/player/command.c
+@@ -3067,7 +3067,9 @@ static int mp_property_enhancement_layer_missing(void *ctx, struct m_property *p
+     enum mp_enhancement_missing r = mpctx->enhancement_missing_reason;
+     struct m_sub_property props[] = {
+         {"count", SUB_PROP_INT64(mpctx->enhancement_missing_count)},
+-        {"reason", SUB_PROP_STR(r == MP_ENHANCEMENT_MISSING_ENDED ? "ended" : "skipped"),
++        {"reason", SUB_PROP_STR(r == MP_ENHANCEMENT_MISSING_ENDED ? "ended" :
++                                r == MP_ENHANCEMENT_MISSING_UNIDENTIFIED ?
++                                "unidentified" : "skipped"),
+          .unavailable = !r},
+         {0}
+     };
+diff --git a/player/video.c b/player/video.c
+index 3def5ed..3caf3ca 100644
+--- a/player/video.c
++++ b/player/video.c
+@@ -498,7 +498,9 @@ static void add_new_frame(struct MPContext *mpctx, struct mp_image *frame)
+         if (!mpctx->enhancement_missing_warned) {
+             MP_WARN(mpctx, "Showing base layer only at %f: %s.\n", frame->pts,
+                     frame->enhancement_missing == MP_ENHANCEMENT_MISSING_ENDED
+-                        ? "the enhancement layer ended"
++                        ? "the enhancement layer ended" :
++                    frame->enhancement_missing == MP_ENHANCEMENT_MISSING_UNIDENTIFIED
++                        ? "its picture cannot be identified"
+                         : "its enhancement-layer frame is missing");
+             mpctx->enhancement_missing_warned = true;
+         }
+diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
+index 2eb9933..2af7363 100644
+--- a/video/decode/vd_lavc.c
++++ b/video/decode/vd_lavc.c
+@@ -758,6 +758,10 @@ static void init_avctx(struct mp_filter *vd)
+     avctx->codec_type = AVMEDIA_TYPE_VIDEO;
+     avctx->codec_id = lavc_codec->id;
+     avctx->pkt_timebase = ctx->codec_timebase;
++    // Decoders that wrap an external library or fixed-function API may attach
++    // the properties of a packet other than the frame's own (hevc_cuvid does).
++    if (!lavc_codec->wrapper_name)
++        avctx->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+ 
+     ctx->pic = av_frame_alloc();
+     if (!ctx->pic)
+diff --git a/video/mp_image.c b/video/mp_image.c
+index a90c127..b9f1159 100644
+--- a/video/mp_image.c
++++ b/video/mp_image.c
+@@ -554,6 +554,7 @@ void mp_image_copy_attributes(struct mp_image *dst, struct mp_image *src)
+     dst->pts = src->pts;
+     dst->dts = src->dts;
+     dst->pkt_duration = src->pkt_duration;
++    dst->au_id = src->au_id;
+     dst->params.vflip = src->params.vflip;
+     dst->params.rotate = src->params.rotate;
+     dst->params.stereo3d = src->params.stereo3d;
+@@ -1104,6 +1105,9 @@ struct mp_image *mp_image_from_av_frame(struct AVFrame *src)
+     struct mp_image *dst = &(struct mp_image){0};
+     AVFrameSideData *sd;
+ 
++    // From the decoder (see mp_set_av_packet()) or mp_image_to_av_frame().
++    dst->au_id = (uintptr_t)src->opaque;
++
+     for (int p = 0; p < MP_MAX_PLANES; p++)
+         dst->bufs[p] = src->buf[p];
+ 
+@@ -1265,6 +1269,9 @@ struct AVFrame *mp_image_to_av_frame(struct mp_image *src)
+     dst->hw_frames_ctx = new_ref->hwctx;
+     new_ref->hwctx = NULL;
+ 
++    // libavfilter copies it from input to output frames.
++    dst->opaque = (void *)(uintptr_t)src->au_id;
++
+     dst->format = imgfmt2pixfmt(src->imgfmt);
+     dst->width = src->w;
+     dst->height = src->h;
+diff --git a/video/mp_image.h b/video/mp_image.h
+index fe1a400..45d25d6 100644
+--- a/video/mp_image.h
++++ b/video/mp_image.h
+@@ -71,8 +71,9 @@ struct mp_image_params {
+ // Why a base-layer frame was output without its enhancement-layer frame.
+ enum mp_enhancement_missing {
+     MP_ENHANCEMENT_MISSING_NO = 0,
+-    MP_ENHANCEMENT_MISSING_SKIPPED, // the EL decoder returned a newer frame
++    MP_ENHANCEMENT_MISSING_SKIPPED, // the EL decoder went past it
+     MP_ENHANCEMENT_MISSING_ENDED,   // the EL stream ended
++    MP_ENHANCEMENT_MISSING_UNIDENTIFIED, // the BL or EL frame has no au_id
+ };
+ 
+ /* Memory management:
+@@ -136,6 +137,8 @@ typedef struct mp_image {
+     // Other side data we don't care about.
+     struct mp_ff_side_data *ff_side_data;
+     int num_ff_side_data;
++    // demux_packet.au_id of the packet this was decoded from, or 0 if unknown.
++    uint64_t au_id;
+     // Optional decoded enhancement-layer frame
+     struct mp_image *enhancement_layer;
+     // Set on a BL frame whose EL frame the pairing filter could not supply.

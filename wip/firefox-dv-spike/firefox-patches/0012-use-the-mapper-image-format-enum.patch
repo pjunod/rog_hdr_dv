@@ -1,0 +1,16 @@
+Description: use the image format enum declared in mozilla
+ DolbyVisionMappedImage checks the decoded image format before casting its
+ image pointer. Image::GetFormat returns mozilla::ImageFormat, visible in the
+ mapper's enclosing namespace.
+
+--- a/dom/media/platforms/ffmpeg/DolbyVisionMapper.cpp
++++ b/dom/media/platforms/ffmpeg/DolbyVisionMapper.cpp
+@@ -273,7 +273,7 @@
+     // DMABUFSurfaceImage does not override AsDMABUFSurfaceImage(); its
+     // format names it.
+     layers::DMABUFSurfaceImage* image =
+-        aImage && aImage->GetFormat() == layers::ImageFormat::DMABUF
++        aImage && aImage->GetFormat() == ImageFormat::DMABUF
+             ? static_cast<layers::DMABUFSurfaceImage*>(aImage)
+             : nullptr;
+     DMABufSurface* surface = image ? image->GetSurface() : nullptr;

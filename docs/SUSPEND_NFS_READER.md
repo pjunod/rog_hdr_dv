@@ -237,3 +237,24 @@ serial) are unchanged. Visual display restoration is not inferred.
 This bounded result does not grant long-duration, alternate-topology, battery,
 hibernate, display-quality or upstream acceptance. The NetworkManager
 submission still needs the owner's freedesktop account and author review.
+
+## nativehdr4 suspend verification — December 17
+
+One physical `s2idle` cycle passed on the ROG with `7.3.5-15-nativehdr4`
+and NetworkManager `1.58.1-1ubuntu3.1+rogsleep2`. A buffered reader was
+waiting on a folio on a hard NFS 4.1 mount over TCP and Wi-Fi before
+`systemctl suspend`. With RTC wake scheduled, the machine resumed after
+27.941 seconds of actual sleep. Wi-Fi was confirmed connected 6.678 seconds after the
+harness observed resume.
+
+The same reader completed another 3 MiB after reconnection. Its network
+read counter advanced by 2 MiB, and the mount recorded two additional NFS
+READ operations. NetworkManager logged that it kept the interface carrying
+the network filesystem up before suspend, then reactivated Wi-Fi on wake.
+The kernel recorded one success and no new failure counts. The boot and
+GNOME Shell process identities were preserved, the RTC alarm was clear,
+and NetworkManager logging was restored.
+
+This receipt covers one cycle on the December software versions. The
+November soak above used `+rogsleep1`.
+[December test receipt](../evidence/networkmanager-suspend-rog-20261217.json).

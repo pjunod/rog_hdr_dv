@@ -1,3 +1,5 @@
 0001-map-the-native-reconstructed-dolby-master.patch
 0002-propagate-flipped-planes-and-contributing-frame-errors.patch
 0003-report-an-identity-enhancement-layer-as-reconstructed.patch
+0004-compose-admitted-native-fel-masters-with-ccm001.patch
+0005-expose-dolby-vision-enhancement-composition-reports.patch

@@ -150,20 +150,21 @@ class ManagedPolicyTests(unittest.TestCase):
 
     def test_separate_playback_releases_get_scoped_fallback_without_origin(self):
         data = {s: f for s, f in managed.families().items() if f.get('policy_only')}
-        self.assertEqual(set(data), {'mpv', 'ffmpeg', 'mesa', 'gnome-shell-ubuntu-extensions', 'network-manager'})
+        self.assertEqual(set(data), {'mpv', 'ffmpeg', 'mesa', 'gnome-shell-ubuntu-extensions', 'network-manager', 'gnome-shell'})
         policy = managed.preferences(data, 'forge.lan')
         self.assertNotIn('Pin: origin', policy)
         self.assertIn('Pin: version /.*[+]rogwsi.*/', policy)
         self.assertIn('Pin: version /.*[+]nativehdr.*/', policy)
         self.assertIn('Pin: version /.*[+]rogsleep.*/', policy)
-        for name in ('mpv', 'libavcodec62', 'libavdevice62', 'libavformat62', 'libavfilter11', 'mesa-vulkan-drivers', 'gnome-shell-ubuntu-extensions', 'network-manager'):
+        for name in ('mpv', 'libavcodec62', 'libavdevice62', 'libavformat62', 'libavfilter11', 'mesa-vulkan-drivers', 'gnome-shell-ubuntu-extensions', 'network-manager', 'gnome-shell', 'gnome-shell-common'):
             self.assertIn(name, policy)
         self.assertEqual(managed.preflight([{'Package': 'mpv', 'Architecture': 'amd64'}], [], data), [])
         with self.assertRaisesRegex(ValueError, 'preference/monitor only'):
             managed.validate_bundle([{'Package': 'mpv', 'Source': 'mpv'}], data)
         self.assertEqual(managed.reviewed_version('mpv', data['mpv']), '0.41.0-2ubuntu5')
         self.assertEqual(managed.reviewed_version('gnome-shell-ubuntu-extensions', data['gnome-shell-ubuntu-extensions']), '51.26.10.6ubuntu')
-        self.assertEqual(managed.reviewed_version('network-manager', data['network-manager']), '1.58.1-1ubuntu3')
+        self.assertEqual(managed.reviewed_version('network-manager', data['network-manager']), '1.58.1-1ubuntu3.1')
+        self.assertEqual(managed.reviewed_version('gnome-shell', data['gnome-shell']), '51.0-2ubuntu3')
 
     @unittest.skipUnless(shutil.which('dpkg'), 'requires Debian comparator')
     def test_separate_playback_source_drift_is_actionable(self):
@@ -191,10 +192,14 @@ class ManagedPolicyTests(unittest.TestCase):
         source = 'gst-plugins-base1.0'
         spec = managed.families()[source]
         candidate = managed.expected_version(source, spec)
-        self.assertEqual(candidate, '1.28.7-1+rogdv4.ubuntu0.2')
-        ubuntu_source = '1.28.7-1ubuntu0.2'
+        self.assertEqual(candidate, '1.28.7-1+rogdv4.ubuntu0.3')
+        ubuntu_source = '1.28.7-1ubuntu0.3'
         self.assertEqual(managed.reviewed_version(source, spec), ubuntu_source)
-        for relation, previous in (('gt', '1.28.7-1+rogdv3'), ('ge', '1.28.7-1+rogdv1')):
+        for relation, previous in (
+            ('gt', '1.28.7-1+rogdv4.ubuntu0.2'),
+            ('gt', '1.28.7-1+rogdv3'),
+            ('ge', '1.28.7-1+rogdv1'),
+        ):
             with self.subTest(relation=relation, previous=previous):
                 self.assertEqual(subprocess.run(
                     ['dpkg', '--compare-versions', candidate, relation, previous]).returncode, 0)
@@ -204,12 +209,18 @@ class ManagedPolicyTests(unittest.TestCase):
         with patch.object(managed, 'run', return_value=f'Package: {source}\nVersion: {ubuntu_source}\n\n'):
             current = managed.freshness(data)
         managed.publication_freshness(data, rows, current)
-        newer = '1.28.7-1ubuntu0.3'
+        newer = '1.28.7-1ubuntu0.4'
         with patch.object(managed, 'run', return_value=f'Package: {source}\nVersion: {newer}\n\n'):
             with self.assertRaisesRegex(ValueError, 'Ubuntu fixes are waiting'):
                 managed.freshness(data)
         with self.assertRaisesRegex(ValueError, 'no complete published'):
             managed.publication_freshness(data, rows, {source: newer})
+
+    def test_good_security_revision_uses_the_current_release_pin(self):
+        source = 'gst-plugins-good1.0'
+        spec = managed.families()[source]
+        self.assertEqual(managed.expected_version(source, spec), '1.28.7-1ubuntu0.2+rogdv5')
+        self.assertEqual(managed.reviewed_version(source, spec), '1.28.7-1ubuntu0.2')
 
     def test_webkit_publication_requires_exact_reviewed_package_version(self):
         spec = managed.families()['webkit2gtk']
