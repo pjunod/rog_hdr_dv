@@ -1,5 +1,14 @@
 # Status — what is working and what remains
 
+**December 23, 2026 — first player matrix attempt for frame-rate matching.**
+Stopped during the stock pass, so there is no verdict and vrrrepeat13 stays
+uninstalled. The recordings showed a double count in the test tools, now fixed,
+and faults that would have failed the matrix anyway: GStreamer players leak about one
+decoded picture per frame, default WebKit playback stalls, and Showtime's
+frames are not visible to the gates. The matrix is not worth repeating until
+these are settled.
+[Findings](FRAME_RATE_MATCHING.md#december-23--first-matrix-attempt-stopped-during-the-stock-pass).
+
 **December 23, 2026 — approved Aptly intake and package monitor.**
 The publisher can fetch, verify and publish one Forgejo release bound to an
 approved commit and checksum list. It published the EasyEffects `+rog6`

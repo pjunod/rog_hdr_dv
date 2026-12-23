@@ -47,7 +47,9 @@ def parse(lines):
 
     Only feedback requested in a commit that attached a buffer counts as a
     presentation: Mesa's Vulkan WSI also sends an empty FIFO-barrier commit
-    per frame, whose feedback reports the same picture again. `buffer_commits`
+    per frame, whose feedback reports the same picture again. For the same
+    reason only the first feedback of a commit counts: mpv requests its own on
+    the frame callback, and it can share a commit with Mesa's. `buffer_commits`
     holds the client-side time of each buffer commit (wall clock, for
     intervals only). `discarded_after` holds, for each discarded feedback,
     the latest presented time the surface had received by then (None before
@@ -70,9 +72,8 @@ def parse(lines):
                 data["commits"] += 1
                 if block["attach"]:
                     data["buffer_commits"].append(wall_seconds(match["ts"]))
-                for fb in block["feedback"]:
-                    if not block["attach"]:
-                        feedback.pop(fb, None)
+                for fb in block["feedback"][1 if block["attach"] else 0:]:
+                    feedback.pop(fb, None)
             elif iface == "wp_presentation" and msg == "feedback":
                 objects = {m["iface"]: int(m["id"]) for m in OBJECT.finditer(args)}
                 surface = objects.get("wl_surface")

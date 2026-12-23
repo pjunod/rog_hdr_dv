@@ -11,6 +11,7 @@
 # Overrides: SECS (default 45) for every run; FS_SECS (default SECS) for the
 # fullscreen project-player runs (plurxargs, gtkvideo, showtime, webkit fs);
 # H7_VOS (default "wlshm dmabuf") selects the h7 discriminators that run.
+# Pages load from serve_fixtures.py on 127.0.0.1:PORT (default 18973).
 # RATES are N or N-D (24000-1001); a "/" is refused.
 cd "$(dirname "$0")/.."
 SECS=${SECS:-45}
@@ -18,6 +19,11 @@ FS_SECS=${FS_SECS:-$SECS}
 GAP=${GAP:-3}
 RATES=${RATES:-"24000-1001 24 25 30"}
 H7_VOS=${H7_VOS:-"wlshm dmabuf"}
+# WEBKIT_CELLS (default: every rate, fs and win) limits the default WebKit cells;
+# WEBKIT_SW_RATES (default none) adds h7-webkitsw-fs-R diagnostics with software decoding.
+WEBKIT_CELLS=${WEBKIT_CELLS:-$(for r in $RATES; do echo "fs-$r win-$r"; done)}
+WEBKIT_SW_RATES=${WEBKIT_SW_RATES:-}
+listed() { case " $(echo $2) " in *" $1 "*) return 0 ;; esac; return 1; }
 case $RATES in */*) echo "refusing to start: RATES must use N-D, not N/D (got: $RATES)"; exit 2 ;; esac
 for vo in $H7_VOS; do
   case $vo in wlshm|dmabuf) ;; *) echo "refusing to start: unknown H7_VOS entry: $vo"; exit 2 ;; esac
@@ -34,11 +40,13 @@ export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
 LABELS=""
 for r in $RATES; do
   for m in fs win; do
-    for p in plurxargs gtkvideo showtime webkit; do LABELS="$LABELS $p-$m-$r"; done
+    for p in plurxargs gtkvideo showtime; do LABELS="$LABELS $p-$m-$r"; done
+    listed "$m-$r" "$WEBKIT_CELLS" && LABELS="$LABELS webkit-$m-$r"
   done
 done
 H7=""
 for r in $RATES; do for vo in $H7_VOS; do H7="$H7 h7-$vo-fs-$r"; done; done
+for r in $WEBKIT_SW_RATES; do H7="$H7 h7-webkitsw-fs-$r"; done
 LABELS="h3-osd-fs-24$H7$LABELS"
 [ "${ATTENDED:-0}" = 1 ] && LABELS="h3-osd-fs-24 h3-pointer-fs-24${LABELS#h3-osd-fs-24}"
 N=0; for l in $LABELS; do N=$((N + 1)); done
@@ -68,11 +76,18 @@ sudo -n true || { echo "sudo -n is not usable"; exit 2; }
 snapshot() {
   sudo -n $CADENCE lifecycle snapshot "$1" --monitors-xml "$HOME/.config/monitors.xml" > /dev/null && sudo -n chown "$(id -u):$(id -g)" "$1"
 }
+# WebKit's media sandbox cannot read file:// videos under the home directory.
+PORT=${PORT:-18973}
+python3 tools/serve_fixtures.py "$PWD/fixtures" "$PORT" & SERVER=$!
+trap 'kill "$SERVER" 2>/dev/null' EXIT
+sleep 1
+python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=5)' "http://127.0.0.1:$PORT/page-${RATES%% *}.html" \
+  || { echo "refusing to start: the fixture server does not answer"; exit 2; }
 snapshot logs/window-1b-start.json || echo "warning: the starting snapshot failed"
 
 run() { # LABEL ARGV...  (mpv runs sample counters; fullscreen runs check VRR engaged)
   label=$1
-  case $label in plurxargs-*|h3-*|h7-*) MPV_IPC=1 ;; *) MPV_IPC=0 ;; esac
+  case $label in h7-webkitsw-*) MPV_IPC=0 ;; plurxargs-*|h3-*|h7-*) MPV_IPC=1 ;; *) MPV_IPC=0 ;; esac
   case $label in *-fs-*) EXPECT_VRR=1 ;; *) EXPECT_VRR=0 ;; esac
   export MPV_IPC EXPECT_VRR
   sh "$RUN_ONE" "$@"
@@ -125,9 +140,14 @@ for r in $RATES; do
   done
 done
 
+for r in $WEBKIT_SW_RATES; do
+  run h7-webkitsw-fs-$r $SECS env WEBKIT_GST_ENABLE_HW=0 GST_PLUGIN_FEATURE_RANK=vah265dec:NONE,vah265lpdec:NONE,nvh265dec:NONE \
+    $WEBKIT --full-screen --autoplay-policy=allow "http://127.0.0.1:$PORT/page-$r.html"
+done
+
 for r in $RATES; do
   f=$F/cadence-hdr10-$r-1920x1080-660s.mp4
-  page=file://$PWD/fixtures/page-$r.html
+  page=http://127.0.0.1:$PORT/page-$r.html
   for m in fs win; do
     if [ $m = fs ]; then s=$FS_SECS; else s=$SECS; fi
     PLURX_SECS=$s; plurx plurxargs-$m-$r $m $r
@@ -142,6 +162,10 @@ for r in $RATES; do
         n=0
         while [ $n -lt 25 ]; do
           sleep 1; n=$((n + 1))
+          # Calling a name nobody owns makes D-Bus start a second, windowless
+          # Showtime, and the measured one then exits as "already running".
+          gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+            --method org.freedesktop.DBus.NameHasOwner org.gnome.Showtime 2>/dev/null | grep -q true || continue
           gdbus call --session --dest org.gnome.Showtime --object-path /org/gnome/Showtime/window/1 \
             --method org.gtk.Actions.Activate toggle-fullscreen "[]" "{}" > logs/showtime-fs-$r.dbus 2>&1 && break
         done
@@ -149,7 +173,7 @@ for r in $RATES; do
     fi
     run showtime-$m-$r $s showtime "$f"
     # shellcheck disable=SC2086
-    run webkit-$m-$r $s $WEBKIT $wkflag --autoplay-policy=allow "$page"
+    listed "$m-$r" "$WEBKIT_CELLS" && run webkit-$m-$r $s $WEBKIT $wkflag --autoplay-policy=allow "$page"
   done
 done
 

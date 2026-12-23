@@ -8,15 +8,26 @@ import os
 from fractions import Fraction
 from pathlib import Path
 import shutil
+import socket
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
+import urllib.error
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools/cadence/matrix_gates.py"
 SPEC = importlib.util.spec_from_file_location("matrix_gates", SCRIPT)
 mg = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mg)
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
 
 
 def run(label, rate="24/1", vrr=None, **client):
@@ -213,6 +224,16 @@ class CellGates(unittest.TestCase):
         self.assertEqual(short["missing_project_cells"], ["plurxargs-win-24"])
         self.assertEqual(mg.evaluate(receipt(), receipt())["overall"], "not met")
 
+    def test_expected_rates_catch_cells_absent_from_both_passes(self):
+        cells = [run(f"{player}-{mode}-24") for player in mg.PROJECT_PLAYERS
+                 for mode in ("fs", "win")]
+        full, short = receipt(*cells), receipt(*cells[:-1])
+        self.assertEqual(mg.evaluate(full, full, rates=["24"])["overall"], "met")
+        self.assertEqual(mg.evaluate(short, short)["overall"], "met")      # unseen without rates
+        result = mg.evaluate(short, short, rates=["24"])
+        self.assertEqual(result["overall"], "not met")
+        self.assertEqual(result["missing_project_cells"], ["webkit-win-24"])
+
     def test_missing_client_fails(self):
         bare = run("webkit-fs-24")
         del bare["client"]
@@ -265,6 +286,13 @@ class Main(unittest.TestCase):
                              {"fs": 54.0, "win": 36.0})
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(mg.main(["x", str(stock), str(cand), str(out), "--fs-window"]), 2)
+                self.assertEqual(mg.main(["x", str(stock), str(cand), str(out),
+                                          "--rates", "24000/1001"]), 2)
+            cand.write_text(stock.read_text())
+            with contextlib.redirect_stdout(io.StringIO()) as text:
+                self.assertEqual(mg.main(["x", str(stock), str(cand), str(out),
+                                          "--rates", "24"]), 1)
+            self.assertIn("missing: gtkvideo-fs-24", text.getvalue())
 
 
 class Window1bRates(unittest.TestCase):
@@ -304,7 +332,7 @@ printf '{"player_rc": %s}' "$STUB_RC" > "runs/$1/run.json"
 printf '{"verdict": "%s"}' "$STUB_LIFE" > "runs/$1/lifecycle.json"
 """
 
-    def run_script(self, on_s, rc=0, life="pass"):
+    def run_script(self, on_s, rc=0, life="pass", **extra):
         info = ('[CRTC:201:pipe A]:\n\tuapi: enable=yes, active=yes, mode="2560x1600": 240\n')
         capture = json.dumps({"before": {"i915_display_info": info},
                               "vrr_samples": [[t / 2, [201, int(2 < t / 2 <= 2.5 + on_s)]]
@@ -313,7 +341,7 @@ printf '{"verdict": "%s"}' "$STUB_LIFE" > "runs/$1/lifecycle.json"
             root = Path(tmp)
             for name in ("tools", "bin", "fixtures/hdr10-standard"):
                 (root / name).mkdir(parents=True)
-            for name in ("window-1b.sh", "presentation_cadence.py"):
+            for name in ("window-1b.sh", "presentation_cadence.py", "serve_fixtures.py"):
                 shutil.copy(ROOT / "tools/cadence" / name, root / "tools" / name)
             (root / "tools/stub.sh").write_text(self.STUB)
             for command in ("sudo", "gdbus"):  # never touch the host from a test
@@ -323,7 +351,8 @@ printf '{"verdict": "%s"}' "$STUB_LIFE" > "runs/$1/lifecycle.json"
             (root / "fixtures/page-24.html").touch()
             env = {"PATH": f"{root / 'bin'}:{os.environ.get('PATH', '')}", "HOME": tmp,
                    "RATES": "24", "GAP": "0", "RUN_ONE": "tools/stub.sh",
-                   "STUB_CAPTURE": capture, "STUB_RC": str(rc), "STUB_LIFE": life}
+                   "STUB_CAPTURE": capture, "STUB_RC": str(rc), "STUB_LIFE": life,
+                   "PORT": str(free_port()), **extra}
             result = subprocess.run(["sh", str(root / "tools/window-1b.sh")], cwd=tmp, env=env,
                                     capture_output=True, text=True, timeout=60)
             labels = (root / "logs/labels.txt").read_text().split()
@@ -350,6 +379,44 @@ printf '{"verdict": "%s"}' "$STUB_LIFE" > "runs/$1/lifecycle.json"
         self.assertNotIn("preflight-fs-24", cells)   # not a matrix cell
         self.assertEqual(len(cells), 11)             # h3, two h7, four players x two modes
         self.assertTrue(kept)
+
+    def test_webkit_cells_can_be_limited_and_software_runs_added(self):
+        result, _, cells, _ = self.run_script(on_s=9, WEBKIT_CELLS="fs-24", WEBKIT_SW_RATES="24")
+        self.assertIn("WINDOW-1B-DONE", result.stdout)
+        self.assertIn("webkit-fs-24", cells)
+        self.assertNotIn("webkit-win-24", cells)
+        self.assertIn("h7-webkitsw-fs-24", cells)
+
+
+class ServeFixtures(unittest.TestCase):
+    def test_whole_file_and_byte_ranges(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "clip.mp4").write_bytes(bytes(range(100)))
+            port = free_port()
+            server = subprocess.Popen([sys.executable, str(ROOT / "tools/cadence/serve_fixtures.py"),
+                                       tmp, str(port)], stderr=subprocess.DEVNULL)
+            try:
+                def get(value=None):
+                    request = urllib.request.Request(f"http://127.0.0.1:{port}/clip.mp4",
+                                                     headers={"Range": value} if value else {})
+                    with urllib.request.urlopen(request, timeout=5) as reply:
+                        return reply.status, reply.headers.get("Content-Range"), reply.read()
+                for _ in range(50):
+                    try:
+                        whole = get()
+                        break
+                    except urllib.error.URLError:
+                        time.sleep(0.1)
+                self.assertEqual(whole, (200, None, bytes(range(100))))
+                self.assertEqual(get("bytes=10-19"), (206, "bytes 10-19/100", bytes(range(10, 20))))
+                self.assertEqual(get("bytes=90-"), (206, "bytes 90-99/100", bytes(range(90, 100))))
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    get("bytes=100-")
+                self.assertEqual(caught.exception.code, 416)
+                caught.exception.close()
+            finally:
+                server.terminate()
+                server.wait()
 
 
 if __name__ == "__main__":

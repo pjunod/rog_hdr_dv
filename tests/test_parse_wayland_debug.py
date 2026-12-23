@@ -73,6 +73,23 @@ class Parse(unittest.TestCase):
         self.assertEqual(data["commits"], 480)
         self.assertEqual(len(data["buffer_commits"]), 240)
 
+    def test_two_feedbacks_in_one_picture_commit_count_once(self):
+        # mpv's frame-callback feedback lands in the same commit as Mesa's own
+        lines = []
+        for k in range(48):
+            stamp = f"[1234567.{k:03d}]"
+            ids = (40, 41) if k % 2 else (40,)
+            for fb in ids:
+                lines.append(f"{stamp}  -> wp_presentation#5.feedback(wl_surface#7, "
+                             f"new id wp_presentation_feedback#{fb})")
+            lines.append(f"{stamp}  -> wl_surface#7.attach(wl_buffer#70, 0, 0)")
+            lines.append(f"{stamp}  -> wl_surface#7.commit()")
+            for fb in ids:
+                lines.append(f"{stamp} wp_presentation_feedback#{fb}.presented("
+                             f"0, {5000 + k}, 0, 0, 0, {k}, 7)")
+        data = wl.parse(lines)[7]
+        self.assertEqual([row[0] for row in data["presented"]], [5000 + k for k in range(48)])
+
     def test_no_feedback_is_incomplete(self):
         lines = ["[1.000] {Default Queue}  -> wl_surface#7.commit()"]
         result = wl.report(wl.parse(lines), Fraction(24))
