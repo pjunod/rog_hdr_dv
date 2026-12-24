@@ -113,10 +113,25 @@ def index_hash_matches(row, reviewed_hash):
     return bool(re.fullmatch('[0-9a-f]{64}', digest) and (reviewed_hash is None or digest == reviewed_hash))
 
 
+def mapper_source_version():
+    changelog = (ROOT / 'packaging/gstreamer-gtk-dovi/debian/changelog').read_text()
+    match = re.match(r'gst-gtk-dovi-map \(([^)]+)\)', changelog)
+    if not match:
+        raise ValueError('gst-gtk-dovi-map: missing authoritative full candidate version')
+    return match.group(1)
+
+
 def expected_version(source, spec):
     """Resolve the reviewed full derivative version, never just a suffix."""
     if spec.get('policy_only'):
         raise ValueError(f'{source}: policy-only release has no managed publication version')
+    if source == 'gst-gtk-dovi-map':
+        built = mapper_source_version()
+        released = spec.get('expected_package_version', built)
+        # A recorded metadata-only release must not outlive its source version.
+        if not re.fullmatch(re.escape(built) + r'(?:\+ccm[0-9]{3})?', released):
+            raise ValueError(f'{source}: expected_package_version {released} is not a release of source {built}; remove or update it in the delivery manifest')
+        return released
     if 'expected_package_version' in spec:
         return spec['expected_package_version']  # Recorded metadata-only release, or an offline fixture.
     if spec.get('automatic'):
@@ -141,11 +156,6 @@ def expected_version(source, spec):
                 if isinstance(version, str):
                     return version
         raise ValueError(f'{source}: missing literal public recipe version {constant}')
-    if source == 'gst-gtk-dovi-map':
-        changelog = (ROOT / 'packaging/gstreamer-gtk-dovi/debian/changelog').read_text()
-        match = re.match(r'gst-gtk-dovi-map \(([^)]+)\)', changelog)
-        if match:
-            return match.group(1)
     raise ValueError(f'{source}: missing authoritative full candidate version')
 
 

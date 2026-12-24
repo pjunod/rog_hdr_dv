@@ -112,6 +112,12 @@ class RecordedReleases(unittest.TestCase):
         for version in (base, base + '+ccm001', base + '+depfix2+ccm1', base + '+depfix2+other', base + '+depfix2+ccm001+x'):
             self.assertFalse(repack._release_number(base, version), version)
 
+    def test_release_built_elsewhere_is_never_rebuilt_under_its_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(repack.PreparationError, 'published archive'):
+                repack.repack('rust-gst-plugin-gtk4', Path(directory) / 'absent.deb', Path(directory) / 'out')
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
     def test_minimum_pins_never_replace_a_current_version(self):
         pins = repack.current_pins()
         floors = repack.consumer_releases()['showtime']['release']

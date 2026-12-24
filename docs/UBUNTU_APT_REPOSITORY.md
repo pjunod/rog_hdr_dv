@@ -63,9 +63,9 @@ path; source pins, family inventory and current status determine each release.
 
 ### Consumer pin re-releases
 
-The GTK sink and Showtime depend on exact versions of the GStreamer families,
-the GTK Dolby mapper and GTK, so a re-release of any of those forces new sink
-and Showtime versions. These are recorded repacks of the qualified payload:
+Earlier releases of the GTK sink and Showtime depended on exact versions of the
+GStreamer families, the GTK Dolby mapper and GTK, so a re-release of any of
+those forced new sink and Showtime versions. The current ones use minimums. These are recorded repacks of the qualified payload:
 [`repack-consumers.py`](../packaging/gstreamer-gtk-dovi/repack-consumers.py)
 changes only `Version` and the exact pins, and
 [`consumer-releases.json`](../packaging/gstreamer-gtk-dovi/package-inputs/consumer-releases.json)
@@ -282,7 +282,7 @@ Every night at 07:23 UTC, on any push to `main` that touches the series or
 always-run monitor: Ubuntu's signed sources and the signed Aptly repository
         │
         ├── stale reviewed pin ⇒ failed job with source/version/rebase action
-        └── reviewed release not served by Aptly ⇒ failed job naming the source
+        └── managed family not served as reviewed ⇒ failed job naming the source
 ```
 
 **Running it by hand.** Nothing needs waiting for the night. To run the
@@ -316,9 +316,12 @@ packaging/ubuntu/publish.sh ~/work/ldi-amd64 ~/work/ldi-i386                   #
 ```
 
 **The monitor.** [`monitor.sh`](../packaging/ubuntu/monitor.sh) checks that
-Ubuntu has no newer source than the reviewed one, and that every managed
-family is served complete, at its reviewed version, by the signed Aptly
-repository that machines use. It installs nothing. It needs three settings,
+Ubuntu has no newer source than the reviewed one, and that the signed Aptly
+repository that machines use serves the managed families complete, at their
+reviewed versions. For `policy_only` families (FFmpeg, Mesa, mpv,
+NetworkManager, GNOME Shell and its extensions) it checks only Ubuntu's
+source, not what is served. Packages without a `forgejo` block in the
+manifest are not checked. It installs nothing. It needs three settings,
 which the workflow takes from Actions secrets of the same names:
 
 | Setting | Value |

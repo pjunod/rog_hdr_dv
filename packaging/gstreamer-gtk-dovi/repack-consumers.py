@@ -72,7 +72,7 @@ def _validate_release(source, record):
         not isinstance(name, str) or name not in pins for name in minimum_pins
     ) or len(minimum_pins) != len(set(minimum_pins)):
         raise PreparationError(f"{source}: minimum_pins must identify distinct release dependency pins")
-    if release.get("archive_method", "legacy") not in ("legacy", "control-member-xz"):
+    if release.get("archive_method", "legacy") not in ("legacy", "control-member-xz", "verify-only"):
         raise PreparationError(f"{source}: unsupported repack archive method")
     if "input" in release:
         predecessor = release["input"]
@@ -284,6 +284,8 @@ def _publish_archive(output, archive, expected_sha):
 def repack(source, base_deb, out_dir, version=None):
     """Build a recorded re-release from its pinned input package."""
     entry = _recorded(source, version)
+    if entry["release"].get("archive_method") == "verify-only":
+        raise PreparationError("this release was not assembled by this helper; use the published archive and verify it")
     _require_base(entry, base_deb)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

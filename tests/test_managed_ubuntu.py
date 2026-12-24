@@ -36,6 +36,14 @@ class ManagedPolicyTests(unittest.TestCase):
             if not spec.get('policy_only'):
                 self.assertIn(spec['derivative'], managed.expected_version(source, spec))
 
+    def test_mapper_release_pin_cannot_hide_a_newer_source_version(self):
+        spec = managed.families()['gst-gtk-dovi-map']
+        source = managed.mapper_source_version()
+        self.assertEqual(managed.expected_version('gst-gtk-dovi-map', spec), source + '+ccm001')
+        with patch.object(managed, 'mapper_source_version', return_value='0.1.0+rogdv12'):
+            with self.assertRaisesRegex(ValueError, 'expected_package_version'):
+                managed.expected_version('gst-gtk-dovi-map', spec)
+
     def test_old_and_arbitrarily_new_derivative_versions_are_not_release_candidates(self):
         data, rows = fixture()
         installed = [{'Package': rows[0]['Package'], 'Architecture': 'amd64'}]
@@ -373,7 +381,6 @@ class RealAptPolicyTests(unittest.TestCase):
         self.assertEqual(subprocess.run(['dpkg', '--compare-versions', '2.52.6-1ubuntu1.1', 'gt', '2.52.6-1ubuntu1+rogdv7']).returncode, 0)
 
 
-@unittest.skipUnless(shutil.which('apt-get'), 'requires the supported Ubuntu shell environment')
 class MonitorShellTests(unittest.TestCase):
     """monitor.sh hands the container the signed feed, never a password argument."""
 
@@ -413,6 +420,7 @@ class MonitorShellTests(unittest.TestCase):
                 self.assertIsNone(recorded)
 
 
+@unittest.skipUnless(shutil.which('apt-get'), 'requires the supported Ubuntu shell environment')
 class SetupShellRegressionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
