@@ -63,9 +63,9 @@ path; source pins, family inventory and current status determine each release.
 
 ### Consumer pin re-releases
 
-The GTK sink and Showtime depend on exact versions of the GStreamer families,
-the GTK Dolby mapper and GTK, so a re-release of any of those forces new sink
-and Showtime versions. These are recorded repacks of the qualified payload:
+Earlier releases of the GTK sink and Showtime depended on exact versions of the
+GStreamer families, the GTK Dolby mapper and GTK, so a re-release of any of
+those forced new sink and Showtime versions. The current ones use minimums. These are recorded repacks of the qualified payload:
 [`repack-consumers.py`](../packaging/gstreamer-gtk-dovi/repack-consumers.py)
 changes only `Version` and the exact pins, and
 [`consumer-releases.json`](../packaging/gstreamer-gtk-dovi/package-inputs/consumer-releases.json)
@@ -279,9 +279,10 @@ Every night at 07:23 UTC, on any push to `main` that touches the series or
  delete the source's older versions ──▶ publish.sh (verify indexed hashes)
         │
         ▼
-always-run signed-source monitor for every managed public source
+always-run monitor: Ubuntu's signed sources and the signed Aptly repository
         │
-        └── stale reviewed pin ⇒ failed job with source/version/rebase action
+        ├── stale reviewed pin ⇒ failed job with source/version/rebase action
+        └── managed family not served as reviewed ⇒ failed job naming the source
 ```
 
 **Running it by hand.** Nothing needs waiting for the night. To run the
@@ -301,7 +302,6 @@ registry does not imply that all separately built browser/video sources are fres
 export FORGEJO_TOKEN=...                      # write:package scope
 export FORGEJO_URL=http://forge.lan:3000      # the default; set it if the name does not resolve
 packaging/ubuntu/rebuild.sh ~/.local/state/rog-hdr-dv/ubuntu-packages
-packaging/ubuntu/monitor.sh 26.10             # signed source drift, no install
 # Retains an exclusive run-* child here when building; never empties the root.
 ```
 
@@ -314,6 +314,28 @@ packaging/ubuntu/build.sh libdisplay-info ~/work/ldi-i386 --arch i386
 packaging/ubuntu/build.sh mutter ~/work/mutter --with ~/work/ldi-amd64          # against that libdisplay-info
 packaging/ubuntu/publish.sh ~/work/ldi-amd64 ~/work/ldi-i386                   # only when it should ship
 ```
+
+**The monitor.** [`monitor.sh`](../packaging/ubuntu/monitor.sh) checks that
+Ubuntu has no newer source than the reviewed one, and that the signed Aptly
+repository that machines use serves the managed families complete, at their
+reviewed versions. For `policy_only` families (FFmpeg, Mesa, mpv,
+NetworkManager, GNOME Shell and its extensions) it checks only Ubuntu's
+source, not what is served. Packages without a `forgejo` block in the
+manifest are not checked. It installs nothing. It needs three settings,
+which the workflow takes from Actions secrets of the same names:
+
+| Setting | Value |
+|---|---|
+| `ROG_APT_REPOSITORY_URL` | The repository's `https://` address |
+| `ROG_APT_READER_PASSWORD` | The password of the read-only `rog-apt-reader` account |
+| `ROG_APT_CA` | The PEM certificate of the CA that signed the server's certificate |
+
+With those in the environment, `packaging/ubuntu/monitor.sh 26.10` runs it by hand.
+
+The rebuild above it still publishes Mutter and libdisplay-info to the Forgejo
+registry, which no machine reads any more. After such a rebuild the monitor
+stays red until the packages are also
+[published to the Aptly repository](PACKAGE_DELIVERY.md#publishing).
 
 **The runner.** The job runs on `lab3-rog-hdr-01`, a Forgejo runner on lab3
 registered to this repository only (the other runners belong to plurx's

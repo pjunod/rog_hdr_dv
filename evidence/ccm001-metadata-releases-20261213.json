@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "date": "2026-12-13",
+  "compared": "2026-12-23",
+  "scope": "Package identity of the +ccm001 re-releases of the GTK sink and the GTK Dolby mapper. They were published to the signed APT repository on December 13 with the libplacebo-rog387 +ccm001 renderer and installed on lab5 on December 14 (the development package was not). This repository did not record them until December 23.",
+  "packages": {
+    "gstreamer1.0-gtk4": {
+      "input_version": "0.15.2-1ubuntu2+rogdv5.8+depfix4",
+      "input_sha256": "71c3182296032863d040a4b3cf32f8fc6ea07c08c12938720639a85cd5537a35",
+      "version": "0.15.2-1ubuntu2+rogdv5.8+depfix4+ccm001",
+      "sha256": "4a9280df2da0059a9ff7704756eb5dbebfaae4e6eb8ebbc257c7ca5bc13d499f",
+      "data_member_sha256": "cba243b332bcac10448f37f445c150bf645760d88c86e88c28736ba6d8b0db55",
+      "control_changes": [
+        "Version",
+        "Depends: the exact pins on libgtk-4-1, gstreamer1.0-gl, libgstreamer-gl1.0-0, libgstreamer-plugins-base1.0-0 and libgstgtk-dovi-core0 became minimums at the same versions"
+      ]
+    },
+    "gstreamer1.0-gtk-dovi": {
+      "input_version": "0.1.0+rogdv11",
+      "input_sha256": "2a71aa54f6db17a571a30f025cf54b579c115c7f5366a21171105cccce95311f",
+      "version": "0.1.0+rogdv11+ccm001",
+      "sha256": "24dd97f4748dbe15c8c642c5d2afb885ddb3219e964d81e01bad340f738e2b24",
+      "data_member_sha256": "b87d66239ccc85fbaf53e8db3b26f2d8eba0b46866643c27e9e745c1dc9865eb",
+      "control_changes": [
+        "Version",
+        "Depends: the exact pin on the sibling libgstgtk-dovi-core0 names the new version"
+      ]
+    },
+    "libgstgtk-dovi-core-dev": {
+      "input_version": "0.1.0+rogdv11",
+      "input_sha256": "0d5a2b68935648bcf17d975531a091e8cab24814150b0d201af6d548137965d4",
+      "version": "0.1.0+rogdv11+ccm001",
+      "sha256": "2b6c2cf8cd15190d906db3cd03cba8c3160dfb6330308cac26c887ba747039f3",
+      "data_member_sha256": "a1dd9137eeded7815e5552db5e4706981297c295ad176dd396394d547e03ff2f",
+      "control_changes": [
+        "Version",
+        "Depends: the exact pin on the sibling libgstgtk-dovi-core0 names the new version"
+      ]
+    },
+    "libgstgtk-dovi-core0": {
+      "input_version": "0.1.0+rogdv11",
+      "input_sha256": "85ef83552d63ae55e656fe1435aae42efbf65208ab74ddb06f66a5cc2a5e8d52",
+      "version": "0.1.0+rogdv11+ccm001",
+      "sha256": "5050f73ed63815b53ff048d57995f18bca02fe37eddd76f10cc443bef882863a",
+      "data_member_sha256": "9558f5e46ae1a5b72f13b0bc2943909644e423fdb929d4b129acdd79da1e5c07",
+      "control_changes": [
+        "Version",
+        "Depends: the exact pin on libplacebo-rog387 became a minimum at the same version"
+      ]
+    }
+  },
+  "checks": {
+    "served_archives_downloaded_from_the_signed_repository": true,
+    "compressed_payload_members_byte_identical_to_the_input": true,
+    "control_file_is_the_only_changed_control_member": true,
+    "reproducible_from_the_public_repack_helper": false,
+    "runtime_qualification_in_scope": false
+  },
+  "limits": "The archives were assembled by a private cohort script, not by repack-consumers.py, so the helper can verify the recorded sink but does not rebuild it byte for byte."
+}

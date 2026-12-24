@@ -97,12 +97,32 @@ class RecordedReleases(unittest.TestCase):
         releases = repack.consumer_releases()
         self.assertEqual(releases['showtime']['release']['version'], '50.0-2+rogdv5.18+depfix2')
         sink = releases['rust-gst-plugin-gtk4']
-        self.assertEqual(sink['release']['input']['version'], '0.15.2-1ubuntu2+rogdv5.8+depfix2')
+        self.assertEqual(sink['release']['input']['version'], '0.15.2-1ubuntu2+rogdv5.8+depfix4')
         pins = repack.current_pins()
         self.assertEqual(pins['libgstgtk-dovi-core0'], repack.recipe.CORE_VERSION)
-        self.assertEqual(pins['gstreamer1.0-gtk4'], '0.15.2-1ubuntu2+rogdv5.8+depfix4')
+        self.assertEqual(pins['gstreamer1.0-gtk4'], '0.15.2-1ubuntu2+rogdv5.8+depfix4+ccm001')
         self.assertEqual(pins['libgtk-4-1'], '4.24.1+ds-1+rogdv7')
         self.assertEqual(pins['gstreamer1.0-plugins-bad'], '1.28.6-1ubuntu1+rogdv12')
+
+    def test_cohort_releases_sort_after_their_base_release(self):
+        base = '1-1+rogdv5'
+        order = [base + suffix for suffix in ('+depfix1', '+depfix2', '+depfix2+ccm001', '+depfix2+ccm002', '+depfix3')]
+        numbers = [repack._release_number(base, version) for version in order]
+        self.assertEqual(numbers, sorted(set(numbers)))
+        for version in (base, base + '+ccm001', base + '+depfix2+ccm1', base + '+depfix2+other', base + '+depfix2+ccm001+x'):
+            self.assertFalse(repack._release_number(base, version), version)
+
+    def test_release_built_elsewhere_is_never_rebuilt_under_its_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(repack.PreparationError, 'published archive'):
+                repack.repack('rust-gst-plugin-gtk4', Path(directory) / 'absent.deb', Path(directory) / 'out')
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+    def test_minimum_pins_never_replace_a_current_version(self):
+        pins = repack.current_pins()
+        floors = repack.consumer_releases()['showtime']['release']
+        self.assertIn('gstreamer1.0-plugins-bad', floors['minimum_pins'])
+        self.assertNotEqual(floors['pins']['gstreamer1.0-plugins-bad'], pins['gstreamer1.0-plugins-bad'])
 
     def test_historical_release_retains_its_original_pins(self):
         rollback = repack._recorded('showtime', '50.0-2+rogdv5.16+depfix1')
@@ -141,7 +161,7 @@ class RecordedReleases(unittest.TestCase):
 
     def test_publisher_uses_recorded_release_versions(self):
         self.assertEqual(managed.expected_version('rust-gst-plugin-gtk4', {}),
-                         '0.15.2-1ubuntu2+rogdv5.8+depfix4')
+                         '0.15.2-1ubuntu2+rogdv5.8+depfix4+ccm001')
         self.assertEqual(managed.expected_version('showtime', {}), '50.0-2+rogdv5.18+depfix2')
 
 
