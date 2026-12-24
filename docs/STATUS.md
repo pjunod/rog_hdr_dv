@@ -10,19 +10,48 @@ all-keyframe fixtures, and Showtime's frames are not visible to the gates. The
 matrix is not worth repeating until these are settled.
 [Findings](FRAME_RATE_MATCHING.md#december-23--first-matrix-attempt-stopped-during-the-stock-pass).
 
+**December 23, 2026 — Mutter and libdisplay-info rebuilds use the signed APT repository.**
+The rebuild workflow now attaches finished packages to private Forgejo releases
+instead of the retired registry, and the automatic publisher accepts both
+sources. The monitor is a separate daily job. No rebuild has gone through this
+path yet: the reviewed versions, `+nativehdr17`, are already served.
+[How it runs](UBUNTU_APT_REPOSITORY.md#keeping-it-current--githubworkflowsubuntu-packagesyml).
+
+**December 23, 2026 — the package monitor reads the signed APT repository.**
+It had failed on every run since November 28: first its container could not reach
+the forge, then it found GStreamer and Showtime releases missing from the retired
+Forgejo registry, where they were never published. It now checks the signed
+repository machines use. That exposed two releases this repository had
+not recorded: the December 13 `+ccm001` builds of the GTK sink and the GTK Dolby mapper.
+Their files are identical to the versions recorded before; only versions and
+dependencies changed ([receipt](../evidence/ccm001-metadata-releases-20261213.json)).
+[The monitor](UBUNTU_APT_REPOSITORY.md#original-automatic-builder).
+
+**December 23, 2026 — automatic publication enabled for two packages.**
+New Plurx Player and EasyEffects releases are now added to the private APT
+repository automatically once they are merged and built. The first runs
+accepted the current releases, player `0.5.17-1` and EasyEffects `+rog7`. Both
+were already served, so the live snapshot did not change. No new release has
+gone through it yet. Everything else stays manual, and nothing is installed on
+the ROG automatically.
+[Rules, limits and rollback](PACKAGE_DELIVERY.md#automatic-publication).
+
 **December 23, 2026 — approved Aptly intake and package monitor.**
 The publisher can fetch, verify and publish one Forgejo release bound to an
 approved commit and checksum list. It published the EasyEffects `+rog6`
-release on December 4. The Ubuntu package monitor now reaches a Forgejo
-listener on the runner's loopback address. Signing still needs an operator;
-no project publishes to the feed automatically on merge.
+release on December 4. The Ubuntu package monitor could then reach a Forgejo
+listener on the runner's loopback address (replaced by the change above). Signing needed an
+operator until the change above.
 [Package delivery](PACKAGE_DELIVERY.md#publishing).
 
-**December 22, 2026 — 10-bit output for pass-through surfaces; candidate built.**
+**December 23, 2026 — 10-bit output for pass-through surfaces installed on lab5.**
 mpv, started with Cinema's libraries, dropped 8 to 15 frames in 7.5 s when it
 scaled 1080p60 video to the 4K television. The GPU was at 100% with RGBA16F
-frames. libplacebo patch 0006 makes 10-bit the choice. The candidate library then
-dropped none in seven 60 fps runs, three of them 4K HDR10. It is not installed or published.
+frames. libplacebo patch 0006 makes 10-bit the choice. It is published and
+installed as `libplacebo-rog387 -4+ccm001+10bit1`. Through Cinema on the television,
+four 60 fps HDR10 runs, three of them 4K, dropped none on a quiet laptop. While a server image was
+being built there, three 4K runs dropped 0, 6 and 9 frames in 14 s and a fourth could
+not be measured; the cause of those drops is not proven.
 [Cause, checks and limits](PASS_THROUGH_10BIT.md).
 
 **December 22, 2026 — APT pins reconciled with the published config.**
@@ -40,7 +69,7 @@ lock held, so variable refresh never engaged on any output. `51.0-2ubuntu3+nativ
 adds upstream commits `e2f53842` and `cf96728a`. Shortly after a new login
 the test window's TV frames were accepted for variable refresh, but the lock was
 held again later in that login; a notification pop-up shown while the user is
-idle can still hold it. Cinema's player at 60 fps still drops frames; see the entry above.
+idle can still hold it. Cinema's dropped frames at 60 fps are covered in the 10-bit entry above.
 An Ubuntu update can replace the package without the fix. [Fault, build, results and limits](GNOME_SHELL_UNREDIRECT.md).
 
 **December 22, 2026 — mpv `+rogdv5.13` installed on the ROG.**

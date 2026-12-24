@@ -23,11 +23,35 @@
   "release_channels": {
     "plurx": {
       "repository": "noirr/plurx",
-      "tag_prefix": "plurx-player-deb-"
+      "tag_prefix": "plurx-player-deb-",
+      "automatic": {
+        "sources": [
+          "plurx-player"
+        ],
+        "workflow": "linux-player-apt.yml",
+        "pull_request_check": "main fast lane / Main promotion gate (pull_request)"
+      }
+    },
+    "rog_hdr_dv": {
+      "repository": "pjunod/rog_hdr_dv",
+      "tag_prefix": "rog-hdr-dv-ubuntu-deb-",
+      "automatic": {
+        "sources": [
+          "libdisplay-info",
+          "mutter"
+        ],
+        "workflow": "ubuntu-packages.yml"
+      }
     },
     "rog_audio": {
       "repository": "pjunod/rog_audio",
-      "tag_prefix": "rog-audio-easyeffects-deb-"
+      "tag_prefix": "rog-audio-easyeffects-deb-",
+      "automatic": {
+        "sources": [
+          "rog-audio-easyeffects"
+        ],
+        "workflow": "easyeffects-apt.yml"
+      }
     }
   },
   "packages": [
@@ -533,7 +557,7 @@
         "amd64"
       ],
       "shadows_ubuntu": true,
-      "version": "0.15.2-1ubuntu2+rogdv5.8+depfix4",
+      "version": "0.15.2-1ubuntu2+rogdv5.8+depfix4+ccm001",
       "reconcile_with": "packaging/gstreamer-gtk-dovi",
       "forgejo": {
         "provenance": "gtk",
@@ -571,12 +595,13 @@
         "amd64"
       ],
       "shadows_ubuntu": false,
-      "version": "0.1.0+rogdv11",
+      "version": "0.1.0+rogdv11+ccm001",
       "reconcile_with": "packaging/gstreamer-gtk-dovi",
-      "note": "Its debian/control also declares libgstgtk-dovi-core-dev, which the ROG does not have installed.",
+      "note": "Its debian/control also declares libgstgtk-dovi-core-dev, which the ROG does not have installed. +ccm001 is a metadata-only re-release of 0.1.0+rogdv11, the version in debian/changelog (evidence/ccm001-metadata-releases-20261213.json); remove expected_package_version when a new version is built from source.",
       "forgejo": {
         "project": true,
-        "derivative": "+rogdv"
+        "derivative": "+rogdv",
+        "expected_package_version": "0.1.0+rogdv11+ccm001"
       }
     },
     {
@@ -619,7 +644,7 @@
         "amd64"
       ],
       "shadows_ubuntu": false,
-      "version": "1.0.0+private20261108-4",
+      "version": "1.0.0+private20261108-4+ccm001+10bit1",
       "reconcile_with": "patches/libplacebo-fel-system-dv",
       "note": "ABI-named: the source name is the binary name."
     },
@@ -648,7 +673,7 @@
         "amd64"
       ],
       "shadows_ubuntu": false,
-      "version": "1.0.0+private20261108-5+depfix2",
+      "version": "1.0.0+private20261108-5+depfix2+ccm001",
       "note": "ABI-named. Its source series is not yet located in this repository."
     },
     {

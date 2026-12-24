@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
-# Keep the Forgejo Debian registry in step with Ubuntu.
+# Rebuild Mutter and libdisplay-info when the signed APT repository lacks the
+# reviewed version, and attach each rebuild to a private Forgejo release.
 #
-#   FORGEJO_TOKEN=... packaging/ubuntu/rebuild.sh WORK [--release 26.10]
+#   packaging/ubuntu/rebuild.sh WORK [--release 26.10]
 #
-# For libdisplay-info and Mutter, discover current authenticated Ubuntu sources
-# and require equality with the reviewed source pins before any build or write.
-# Build missing current derivatives or a reviewed series revision, validate the
-# complete family and all existing target bytes, then prune superseded versions
-# and publish. Retain exact prior payloads independently for rollback.
-# Forgejo v16 refreshes its indexes on upload, not reliably after deleting the
-# final file of a version. Pruning therefore precedes upload only after full
-# publication preflight. Numeric source-order downgrades require a separate
-# reviewed exact-version install; generic setup and the 999 pins do not force one.
+# Discover the current authenticated Ubuntu sources and require equality with
+# the reviewed source pins before any build. A version the repository serves, or
+# one already released, needs nothing: the repository host fetches, checks, signs
+# and publishes releases itself (docs/PACKAGE_DELIVERY.md, "Automatic
+# publication"). It accepts only a successful run, so releases are attached
+# last, after every build and check has passed; libdisplay-info comes first
+# because Mutter depends on it.
+#
+# Needs the three ROG_APT_* settings in signed-feed.sh, and to release also
+# ROG_APT_FORGEJO_URL, ROG_APT_FORGEJO_TOKEN, FORGEJO_SHA and FORGEJO_REPOSITORY.
+#
 # WORK is a private durable retention root, never emptied. A run-* child is
-# reserved exclusively when a build is needed; an already-published no-op
+# reserved exclusively when a build is needed; a run with nothing to build
 # leaves WORK untouched. Keep failed/partial runs as well as successful ones.
 set -euo pipefail
 
@@ -23,47 +26,40 @@ umask 077
 release=26.10
 [ "${1:-}" = --release ] && release=$2
 here=$(cd "$(dirname "$0")" && pwd)
-FORGEJO_URL=${FORGEJO_URL:-http://forge.lan:3000} FORGEJO_OWNER=${FORGEJO_OWNER:-pjunod}
-export FORGEJO_URL FORGEJO_OWNER
+releases=$here/../delivery/forgejo-release.py
 revision=$(tr -d '[:space:]' < "$here/REVISION")
 # A series change without a REVISION bump would look published and never ship.
 python3 "$here/../../scripts/check_repository.py" >/dev/null
+# shellcheck source=signed-feed.sh
+. "$here/signed-feed.sh"
 
-discovered=$(docker run --rm "ubuntu:$release" bash -euo pipefail -c '
-  sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/ubuntu.sources
-  apt-get update -qq -o APT::Update::Error-Mode=any >/dev/null
-  newest() {
-    local versions version newest=
-    versions=$(apt-cache showsrc "$1" | sed -n "s/^Version: //p") || return
-    for version in $versions; do
-      if [ -z "$newest" ] || dpkg --compare-versions "$version" gt "$newest"; then newest=$version; fi
-    done
-    echo "$newest"
-  }
-  . /etc/os-release
-  ldi=$(newest libdisplay-info)
-  mutter=$(newest mutter)
-  echo "$VERSION_CODENAME $ldi $mutter"')
-read -r CODENAME ldi_ubuntu mutter_ubuntu <<< "$discovered"
-[ -n "$mutter_ubuntu" ] || { echo "rebuild.sh: could not read Ubuntu's source versions" >&2; exit 1; }
-# Source changes require a reviewed pin refresh even when patches still apply.
-python3 "$here/managed.py" require-reviewed "libdisplay-info=$ldi_ubuntu" "mutter=$mutter_ubuntu"
-# shellcheck source=registry.sh
-. "$here/registry.sh"
-# Stop here, not after an hour of building, when the registry cannot be read.
-packages_index amd64 >/dev/null
+# One "SOURCE UBUNTU-VERSION served|absent" line each. Fails on a source that
+# differs from its reviewed pin, even when the patches would still apply.
+# shellcheck disable=SC2016  # expanded in the container
+discovered=$(with_signed_feed "$release" \
+  'python3 /recipe/packaging/ubuntu/managed.py discover --registry "$repository" libdisplay-info mutter')
+ldi_ubuntu='' ldi_state='' mutter_ubuntu='' mutter_state=''
+while read -r source ubuntu state; do
+  case $source in
+    libdisplay-info) ldi_ubuntu=$ubuntu ldi_state=$state ;;
+    mutter) mutter_ubuntu=$ubuntu mutter_state=$state ;;
+  esac
+done <<< "$discovered"
+[ -n "$ldi_state" ] && [ -n "$mutter_state" ] || {
+  echo "rebuild.sh: could not read the source versions" >&2; exit 1; }
+ldi=$ldi_ubuntu+nativehdr$revision mutter=$mutter_ubuntu+nativehdr$revision
+echo "Ubuntu $release: libdisplay-info $ldi_ubuntu, mutter $mutter_ubuntu; series revision $revision"
 
-# Delete every version but KEEP of a source's binaries, on the given archs.
-prune() {  # prune SOURCE KEEP ARCH...
-  local src=$1 keep=$2 arch name version; shift 2
-  for arch in "$@"; do
-    binaries_of "$src" "$arch" | while read -r name version; do
-      [ "$version" = "$keep" ] && continue
-      delete_package "$name" "$version" "$arch"
-      echo "removed superseded $name $version $arch"
-    done
-  done
+# Refine "absent" to "released" or "absent". An interrupted draft stops the run
+# here, not after an hour of building.
+state_of() {  # state_of VERSION STATE
+  [ "$2" = absent ] || { echo "$2"; return; }
+  python3 "$releases" --project rog_hdr_dv --state "$1"
 }
+ldi_state=$(state_of "$ldi" "$ldi_state")
+mutter_state=$(state_of "$mutter" "$mutter_state")
+echo "libdisplay-info $ldi: $ldi_state"
+echo "mutter $mutter: $mutter_state"
 
 ensure_work() {
   [ -z "$work" ] || return 0
@@ -90,15 +86,19 @@ build_retained() {  # build_retained SOURCE ARCH UBUNTU-VERSION VERSION [BUILD-A
     "$src" "$ubuntu" "$version" "$arch"
 }
 
-ldi=$ldi_ubuntu+nativehdr$revision mutter=$mutter_ubuntu+nativehdr$revision
-echo "Ubuntu $CODENAME: libdisplay-info $ldi_ubuntu, mutter $mutter_ubuntu; series revision $revision"
+# The complete family's packages and their checksums, ready to attach.
+stage_release() {  # stage_release SOURCE BUILD-DIRECTORY...
+  local stage=$work/release-$1; shift
+  python3 "$here/managed.py" bundle "$@" >/dev/null
+  mkdir "$stage"
+  local directory
+  for directory in "$@"; do cp -- "$directory"/*.deb "$stage/"; done
+  (cd "$stage" && sha256sum -- *.deb > SHA256SUMS)
+}
 
 # Both architectures: a Multi-Arch: same library must ship byte-identical
 # shared files (its changelog, copyright) on each.
-if family_is_published libdisplay-info "$ldi" amd64 i386; then
-  echo "libdisplay-info $ldi: published"
-else
-  rc=$?; [ "$rc" = 1 ] || exit "$rc"
+if [ "$ldi_state" = absent ]; then
   for arch in amd64 i386; do
     build_retained libdisplay-info "$arch" "$ldi_ubuntu" "$ldi"
   done
@@ -106,25 +106,35 @@ else
     "$here/multiarch-same.sh" "$work"/libdisplay-info-amd64/"$name"_*.deb \
       "$work"/libdisplay-info-i386/"$name"_*.deb
   done
-  python3 "$here/managed.py" bundle "$work/libdisplay-info-amd64" "$work/libdisplay-info-i386" >/dev/null
-  "$here/publish.sh" --preflight-only "$work/libdisplay-info-amd64" "$work/libdisplay-info-i386" --release "$release"
-  prune libdisplay-info "$ldi" amd64 i386
-  "$here/publish.sh" "$work/libdisplay-info-amd64" "$work/libdisplay-info-i386" --release "$release"
+  stage_release libdisplay-info "$work/libdisplay-info-amd64" "$work/libdisplay-info-i386"
 fi
 
-if family_is_published mutter "$mutter" amd64; then
-  echo "mutter $mutter: published"
-else
-  rc=$?; [ "$rc" = 1 ] || exit "$rc"
-  # The libdisplay-info Mutter builds against: the registry's.
+if [ "$mutter_state" = absent ]; then
+  # Mutter builds against this version of libdisplay-info: the one just built,
+  # or the one the repository serves.
+  [ "$ldi_state" != released ] || {
+    echo "rebuild.sh: mutter needs libdisplay-info $ldi, which is released but not served yet; run again once it is. If the run that released it failed, delete that release and its tag instead" >&2
+    exit 1; }
   ensure_work
-  mkdir -p "$work/with"
-  for name in libdisplay-info3 libdisplay-info-dev; do
-    curl -sf -o "$work/with/${name}_${ldi}_amd64.deb" "$pool/${name}_${ldi}_amd64.deb"
-  done
+  mkdir "$work/with"
+  if [ "$ldi_state" = absent ]; then
+    cp -- "$work"/libdisplay-info-amd64/libdisplay-info3_*_amd64.deb \
+      "$work"/libdisplay-info-amd64/libdisplay-info-dev_*_amd64.deb "$work/with/"
+  else
+    # shellcheck disable=SC2016  # expanded in the container
+    with_signed_feed "$release" '
+      cd /with
+      apt-get -qq -o APT::Sandbox::User=root download \
+        "libdisplay-info3:amd64=$LDI" "libdisplay-info-dev:amd64=$LDI" >&2
+      chown "$OWNER" ./*.deb' \
+      -e "LDI=$ldi" -e "OWNER=$(id -u):$(id -g)" -v "$work/with:/with"
+  fi
   build_retained mutter amd64 "$mutter_ubuntu" "$mutter" --with "$work/with"
-  python3 "$here/managed.py" bundle "$work/mutter-amd64" >/dev/null
-  "$here/publish.sh" --preflight-only "$work/mutter-amd64" --release "$release"
-  prune mutter "$mutter" amd64 all
-  "$here/publish.sh" "$work/mutter-amd64" --release "$release"
+  stage_release mutter "$work/mutter-amd64"
 fi
+
+for source in libdisplay-info mutter; do
+  [ -z "$work" ] || [ ! -d "$work/release-$source" ] || \
+    python3 "$releases" --project rog_hdr_dv --attach \
+      "$(git -C "$here" rev-parse HEAD)" "$work/release-$source"
+done

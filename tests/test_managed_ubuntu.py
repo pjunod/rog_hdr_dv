@@ -36,6 +36,14 @@ class ManagedPolicyTests(unittest.TestCase):
             if not spec.get('policy_only'):
                 self.assertIn(spec['derivative'], managed.expected_version(source, spec))
 
+    def test_mapper_release_pin_cannot_hide_a_newer_source_version(self):
+        spec = managed.families()['gst-gtk-dovi-map']
+        source = managed.mapper_source_version()
+        self.assertEqual(managed.expected_version('gst-gtk-dovi-map', spec), source + '+ccm001')
+        with patch.object(managed, 'mapper_source_version', return_value='0.1.0+rogdv12'):
+            with self.assertRaisesRegex(ValueError, 'expected_package_version'):
+                managed.expected_version('gst-gtk-dovi-map', spec)
+
     def test_old_and_arbitrarily_new_derivative_versions_are_not_release_candidates(self):
         data, rows = fixture()
         installed = [{'Package': rows[0]['Package'], 'Architecture': 'amd64'}]
@@ -173,6 +181,37 @@ class ManagedPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'separate project release') as error:
                 managed.freshness(data)
         self.assertIn('Ubuntu packaging base only', str(error.exception))
+
+    @unittest.skipUnless(shutil.which('dpkg'), 'requires dpkg')
+    def test_ubuntu_revision_that_sorts_below_the_served_build_is_refused(self):
+        row = {'Package': 'libdisplay-info3', 'Source': 'libdisplay-info',
+               'Version': '0.3.0-1+nativehdr17', 'Architecture': 'amd64'}
+        for ubuntu in ('0.3.0-1ubuntu1', '0.3.0-1build1'):
+            spec = {'expected_package_version': ubuntu + '+nativehdr18', 'packages': {'amd64': ['libdisplay-info3']}}
+            with patch.object(managed, 'reviewed_version', return_value=ubuntu), \
+                    patch.object(managed, 'newest_ubuntu_source', return_value=ubuntu), \
+                    self.assertRaisesRegex(ValueError, 'sorts below the served'):
+                list(managed.discover({'libdisplay-info': spec}, [row], ['libdisplay-info']))
+
+    def test_discovery_reports_service_and_refuses_unreviewed_sources(self):
+        spec = {'expected_package_version': '1-1+nativehdr2', 'derivative': '+nativehdr',
+                'packages': {'amd64': ['liba', 'liba-dev'], 'i386': ['liba']}}
+        rows = [{'Package': name, 'Source': 'a', 'Version': '1-1+nativehdr2', 'Architecture': arch}
+                for name, arch in (('liba', 'amd64'), ('liba-dev', 'amd64'), ('liba', 'i386'))]
+        with patch.object(managed, 'reviewed_version', return_value='1-1'), \
+                patch.object(managed, 'newest_ubuntu_source', return_value='1-1') as newest:
+            for index, state in ((rows, 'served'), (rows[:2], 'absent'), ([], 'absent'),
+                                 ([dict(row, Version='1-1+nativehdr1') for row in rows], 'absent')):
+                with patch.object(managed.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1)):
+                    self.assertEqual(list(managed.discover({'a': spec}, index, ['a'])), [('a', '1-1', state)])
+            above = [dict(rows[0], Version='1-1a+nativehdr1')]
+            with patch.object(managed.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)):
+                with self.assertRaisesRegex(ValueError, 'sorts below the served'):
+                    list(managed.discover({'a': spec}, above, ['a']))
+            for other in ('1-2', '1-0'):
+                newest.return_value = other
+                with self.assertRaisesRegex(ValueError, 'differs from reviewed'):
+                    list(managed.discover({'a': spec}, rows, ['a']))
 
     @patch.object(managed, 'reviewed_version', return_value='2.52.6-1ubuntu1')
     def test_current_source_requires_complete_current_published_family(self, _reviewed):
@@ -373,6 +412,45 @@ class RealAptPolicyTests(unittest.TestCase):
         self.assertEqual(subprocess.run(['dpkg', '--compare-versions', '2.52.6-1ubuntu1.1', 'gt', '2.52.6-1ubuntu1+rogdv7']).returncode, 0)
 
 
+class MonitorShellTests(unittest.TestCase):
+    """monitor.sh hands the container the signed feed, never a password argument."""
+
+    PASSWORD = 'reader-password-fixture'
+
+    def run_monitor(self, **changes):
+        with tempfile.TemporaryDirectory() as directory:
+            docker, record = Path(directory) / 'docker', Path(directory) / 'record'
+            docker.write_text('#!/bin/sh\n{ printf "%s\\n" "$@"; echo ---; env; } > "$DOCKER_RECORD"\n')
+            docker.chmod(0o755)
+            env = {'PATH': directory + os.pathsep + os.environ['PATH'], 'DOCKER_RECORD': str(record),
+                   'ROG_APT_REPOSITORY_URL': 'https://apt.invalid:8095/',
+                   'ROG_APT_READER_PASSWORD': self.PASSWORD, 'ROG_APT_CA': 'certificate', **changes}
+            result = subprocess.run(['bash', str(ROOT / 'packaging/ubuntu/monitor.sh')],
+                                    env=env, text=True, capture_output=True)
+            return result, record.read_text().split('---\n') if record.exists() else None
+
+    def test_password_is_passed_only_through_the_environment(self):
+        result, recorded = self.run_monitor()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        arguments, environment = recorded
+        self.assertNotIn(self.PASSWORD, arguments)
+        self.assertIn('-e\nROG_APT_READER_PASSWORD\n', arguments)
+        self.assertIn('ROG_APT_READER_PASSWORD=' + self.PASSWORD, environment)
+        self.assertNotIn('api/packages', arguments)
+        self.assertNotIn(self.PASSWORD, result.stdout + result.stderr)
+
+    def test_missing_settings_and_clear_text_are_refused_before_any_container(self):
+        for changes, message in (({'ROG_APT_READER_PASSWORD': ''}, 'not set: ROG_APT_READER_PASSWORD'),
+                                 ({'ROG_APT_CA': '', 'ROG_APT_REPOSITORY_URL': ''},
+                                  'not set: ROG_APT_REPOSITORY_URL ROG_APT_CA'),
+                                 ({'ROG_APT_REPOSITORY_URL': 'http://apt.invalid/'}, 'must be an https')):
+            with self.subTest(message=message):
+                result, recorded = self.run_monitor(**changes)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(message, result.stderr)
+                self.assertIsNone(recorded)
+
+
 @unittest.skipUnless(shutil.which('apt-get'), 'requires the supported Ubuntu shell environment')
 class SetupShellRegressionTests(unittest.TestCase):
     def setUp(self):
@@ -501,6 +579,7 @@ class PublisherShellRegressionTests(unittest.TestCase):
         manifest = self.recipe.parent / 'delivery/manifest.json'
         manifest.parent.mkdir()
         data = json.loads(managed.MANIFEST.read_text())
+        del data['release_channels']  # their automatic sources are not in this fixture
         data['packages'] = [{
             'source': 'fixture-source', 'project': 'rog_hdr_dv', 'class': 'imported',
             'shadows_ubuntu': True, 'version': None,

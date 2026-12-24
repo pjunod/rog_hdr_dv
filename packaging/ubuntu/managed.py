@@ -113,12 +113,27 @@ def index_hash_matches(row, reviewed_hash):
     return bool(re.fullmatch('[0-9a-f]{64}', digest) and (reviewed_hash is None or digest == reviewed_hash))
 
 
+def mapper_source_version():
+    changelog = (ROOT / 'packaging/gstreamer-gtk-dovi/debian/changelog').read_text()
+    match = re.match(r'gst-gtk-dovi-map \(([^)]+)\)', changelog)
+    if not match:
+        raise ValueError('gst-gtk-dovi-map: missing authoritative full candidate version')
+    return match.group(1)
+
+
 def expected_version(source, spec):
     """Resolve the reviewed full derivative version, never just a suffix."""
     if spec.get('policy_only'):
         raise ValueError(f'{source}: policy-only release has no managed publication version')
+    if source == 'gst-gtk-dovi-map':
+        built = mapper_source_version()
+        released = spec.get('expected_package_version', built)
+        # A recorded metadata-only release must not outlive its source version.
+        if not re.fullmatch(re.escape(built) + r'(?:\+ccm[0-9]{3})?', released):
+            raise ValueError(f'{source}: expected_package_version {released} is not a release of source {built}; remove or update it in the delivery manifest')
+        return released
     if 'expected_package_version' in spec:
-        return spec['expected_package_version']  # Explicit small offline fixture/release metadata.
+        return spec['expected_package_version']  # Recorded metadata-only release, or an offline fixture.
     if spec.get('automatic'):
         return reviewed_version(source, spec) + '+nativehdr' + (HERE / 'REVISION').read_text().strip()
     if 'pin' in spec:
@@ -141,11 +156,6 @@ def expected_version(source, spec):
                 if isinstance(version, str):
                     return version
         raise ValueError(f'{source}: missing literal public recipe version {constant}')
-    if source == 'gst-gtk-dovi-map':
-        changelog = (ROOT / 'packaging/gstreamer-gtk-dovi/debian/changelog').read_text()
-        match = re.match(r'gst-gtk-dovi-map \(([^)]+)\)', changelog)
-        if match:
-            return match.group(1)
     raise ValueError(f'{source}: missing authoritative full candidate version')
 
 
@@ -304,6 +314,35 @@ def reviewed_version(source, spec):
     raise ValueError(f'{source}: missing reviewed Ubuntu source identity')
 
 
+def newest_ubuntu_source(source):
+    versions = [r['Version'] for r in records(run('apt-cache', 'showsrc', source)) if 'Version' in r]
+    if not versions:
+        raise ValueError(f'{source}: authenticated Ubuntu source index is missing')
+    newest = versions[0]
+    for version in versions[1:]:
+        if subprocess.run(['dpkg', '--compare-versions', version, 'gt', newest]).returncode == 0:
+            newest = version
+    return newest
+
+
+def discover(data, index, sources):
+    """Yield (source, reviewed Ubuntu version, whether its derivative is served complete)."""
+    for source in sources:
+        spec = data[source]
+        newest, reviewed = newest_ubuntu_source(source), reviewed_version(source, spec)
+        if newest != reviewed:
+            raise ValueError(f'{source}: discovered Ubuntu {newest} differs from reviewed {reviewed}; refresh authenticated source review before any build or release')
+        version = expected_version(source, spec)
+        for row in index:
+            # The publisher refuses such a version, but only after a full build and release.
+            if source_matches(row, source, row['Version']) and subprocess.run(
+                    ['dpkg', '--compare-versions', row['Version'], 'gt', version]).returncode == 0:
+                raise ValueError(f"{source}: {version} sorts below the served {row['Version']}, so machines would never upgrade to it; it needs a reviewed version that sorts higher")
+        served = {(row['Package'], row['Architecture']) for row in index
+                  if row['Version'] == version and source_matches(row, source, version)}
+        yield source, newest, 'served' if expected(spec) <= served else 'absent'
+
+
 def freshness(data):
     stale = []
     current = {}
@@ -311,14 +350,7 @@ def freshness(data):
         if spec.get('project'):
             continue  # Project-owned source has no Ubuntu counterpart.
         reviewed = reviewed_version(source, spec)
-        versions = [r['Version'] for r in records(run('apt-cache', 'showsrc', source)) if 'Version' in r]
-        if not versions:
-            raise ValueError(f'{source}: authenticated Ubuntu source index is missing')
-        newest = versions[0]
-        for version in versions[1:]:
-            if subprocess.run(['dpkg', '--compare-versions', version, 'gt', newest]).returncode == 0:
-                newest = version
-        current[source] = newest
+        newest = current[source] = newest_ubuntu_source(source)
         if subprocess.run(['dpkg', '--compare-versions', newest, 'gt', reviewed]).returncode == 0:
             action = ('Refresh authenticated source/patch review and qualify a separate project release; generic family publication does not manage this subset.'
                       if spec.get('policy_only') else
@@ -419,14 +451,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('names')
-    reviewed = sub.add_parser('require-reviewed')
-    reviewed.add_argument('sources', nargs='+', help='SOURCE=UBUNTU-VERSION discovered from authenticated APT')
+    found = sub.add_parser('discover')
+    found.add_argument('--registry', required=True)
+    found.add_argument('sources', nargs='+')
     sub.add_parser('preferences').add_argument('host')
     sub.add_parser('freshness').add_argument('--registry', help='also require complete current-source publication from authenticated APT cache')
-    complete = sub.add_parser('complete-index')
-    complete.add_argument('source')
-    complete.add_argument('version')
-    complete.add_argument('architectures', nargs='+')
     simulation = sub.add_parser('simulation')
     simulation.add_argument('index')
     bundle = sub.add_parser('bundle')
@@ -442,27 +471,14 @@ def main():
     before.add_argument('indices', nargs='+')
     args = parser.parse_args()
     data = families()
-    if args.command == 'require-reviewed':
-        for item in args.sources:
-            source, version = item.split('=', 1)
-            reviewed = reviewed_version(source, data[source])
-            if version != reviewed:
-                raise ValueError(f'{source}: discovered Ubuntu {version} differs from reviewed {reviewed}; refresh authenticated source review before any build/prune/publication')
+    if args.command == 'discover':
+        # Every source is checked before any is reported.
+        for line in list(discover(data, authenticated_project_index(args.registry), args.sources)):
+            print(*line)
     elif args.command == 'names':
         print('\n'.join(sorted(package_map({s: f for s, f in data.items() if not f.get('policy_only')}))))
     elif args.command == 'preferences':
         print(preferences(data, args.host))
-    elif args.command == 'complete-index':
-        spec = data[args.source]
-        wanted = {(n, a) for n, a in expected(spec) if a in args.architectures or a == 'all'}
-        reviewed_hash = reviewed_archive_hash(args.source)
-        available = {(r['Package'], r['Architecture']) for r in records(sys.stdin.read())
-                     if source_matches(r, args.source, args.version) and r['Version'] == args.version
-                     and index_hash_matches(r, reviewed_hash)}
-        if args.version != expected_version(args.source, spec):
-            raise ValueError(f'{args.source}: completion requested for an unintended full version')
-        if not wanted <= available:
-            sys.exit(1)
     elif args.command == 'simulation':
         validate_simulation(sys.stdin.read(), records(Path(args.index).read_text()), data)
     elif args.command == 'freshness':
