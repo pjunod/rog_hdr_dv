@@ -41,8 +41,12 @@ def _checked_sha(value, label):
 
 
 def _release_number(base, version):
-    match = re.fullmatch(re.escape(base) + r"\+depfix([1-9][0-9]*)", version)
-    return int(match[1]) if base and match else 0
+    """Order releases of a base: +depfixN, then +depfixN+ccmNNN; () if neither.
+
+    The +ccm suffix marks a re-release for a libplacebo cohort of that name.
+    """
+    match = re.fullmatch(re.escape(base) + r"\+depfix([1-9][0-9]*)(?:\+ccm([0-9]{3}))?", version)
+    return (int(match[1]), int(match[2] or 0)) if base and match else ()
 
 
 def _validate_release(source, record):
@@ -51,7 +55,7 @@ def _validate_release(source, record):
     _checked_sha(release.get("deb_sha256"), f"{source} release")
     number = _release_number(base["version"], release["version"])
     if not number:
-        raise PreparationError(f"{source}: release version must be base version + '+depfixN'")
+        raise PreparationError(f"{source}: release version must be base version + '+depfixN[+ccmNNN]'")
     receipt = Path(release.get("receipt", ""))
     if receipt.is_absolute() or ".." in receipt.parts or receipt.parts[:1] != ("evidence",) \
             or not (ROOT / receipt).is_file():
@@ -73,7 +77,7 @@ def _validate_release(source, record):
     if "input" in release:
         predecessor = release["input"]
         _checked_sha(predecessor.get("deb_sha256"), f"{source} input")
-        if not 0 < _release_number(base["version"], predecessor["version"]) < number:
+        if not () < _release_number(base["version"], predecessor["version"]) < number:
             raise PreparationError(f"{source}: repack input must be an earlier release of the base")
 
 
@@ -113,8 +117,12 @@ def current_pins():
     for entry in releases.values():
         release = entry["release"]
         minimum_pins = release.get("minimum_pins", ())
-        pins.update((name, version) for name, version in release["pins"].items()
-                    if name not in minimum_pins)
+        for name, version in release["pins"].items():
+            # A minimum is an older floor; it must not replace a current version.
+            if name in minimum_pins:
+                pins.setdefault(name, version)
+            else:
+                pins[name] = version
     return pins
 
 

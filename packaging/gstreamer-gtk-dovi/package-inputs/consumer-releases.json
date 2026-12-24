@@ -9,19 +9,48 @@
         "deb_sha256": "4c168c9ff8b5011fca9e818401eb5b3d7c888102481ee2887c780423239f67f4"
       },
       "release": {
-        "version": "0.15.2-1ubuntu2+rogdv5.8+depfix4",
-        "deb_sha256": "71c3182296032863d040a4b3cf32f8fc6ea07c08c12938720639a85cd5537a35",
+        "version": "0.15.2-1ubuntu2+rogdv5.8+depfix4+ccm001",
+        "deb_sha256": "4a9280df2da0059a9ff7704756eb5dbebfaae4e6eb8ebbc257c7ca5bc13d499f",
         "input": {
-          "version": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
-          "deb_sha256": "16c7a76da28d084f9703915645f3ec17703d2bed92b740f7228b6b9bafafe41b"
+          "version": "0.15.2-1ubuntu2+rogdv5.8+depfix4",
+          "deb_sha256": "71c3182296032863d040a4b3cf32f8fc6ea07c08c12938720639a85cd5537a35"
         },
-        "archive_method": "control-member-xz",
         "pins": {
+          "gstreamer1.0-gl": "1.28.7-1+rogdv4.ubuntu0.2",
+          "libgstgtk-dovi-core0": "0.1.0+rogdv11",
+          "libgstreamer-gl1.0-0": "1.28.7-1+rogdv4.ubuntu0.2",
+          "libgstreamer-plugins-base1.0-0": "1.28.7-1+rogdv4.ubuntu0.2",
           "libgtk-4-1": "4.24.1+ds-1+rogdv7"
         },
-        "receipt": "evidence/gtk-consumer-pin-repacks-20261128.json"
+        "minimum_pins": [
+          "gstreamer1.0-gl",
+          "libgstgtk-dovi-core0",
+          "libgstreamer-gl1.0-0",
+          "libgstreamer-plugins-base1.0-0",
+          "libgtk-4-1"
+        ],
+        "receipt": "evidence/ccm001-metadata-releases-20261213.json"
       },
       "history": [
+        {
+          "base": {
+            "version": "0.15.2-1ubuntu2+rogdv5.8",
+            "deb_sha256": "4c168c9ff8b5011fca9e818401eb5b3d7c888102481ee2887c780423239f67f4"
+          },
+          "release": {
+            "version": "0.15.2-1ubuntu2+rogdv5.8+depfix4",
+            "deb_sha256": "71c3182296032863d040a4b3cf32f8fc6ea07c08c12938720639a85cd5537a35",
+            "input": {
+              "version": "0.15.2-1ubuntu2+rogdv5.8+depfix2",
+              "deb_sha256": "16c7a76da28d084f9703915645f3ec17703d2bed92b740f7228b6b9bafafe41b"
+            },
+            "archive_method": "control-member-xz",
+            "pins": {
+              "libgtk-4-1": "4.24.1+ds-1+rogdv7"
+            },
+            "receipt": "evidence/gtk-consumer-pin-repacks-20261128.json"
+          }
+        },
         {
           "base": {
             "version": "0.15.2-1ubuntu2+rogdv5.8",

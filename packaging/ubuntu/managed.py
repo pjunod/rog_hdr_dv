@@ -118,7 +118,7 @@ def expected_version(source, spec):
     if spec.get('policy_only'):
         raise ValueError(f'{source}: policy-only release has no managed publication version')
     if 'expected_package_version' in spec:
-        return spec['expected_package_version']  # Explicit small offline fixture/release metadata.
+        return spec['expected_package_version']  # Recorded metadata-only release, or an offline fixture.
     if spec.get('automatic'):
         return reviewed_version(source, spec) + '+nativehdr' + (HERE / 'REVISION').read_text().strip()
     if 'pin' in spec:

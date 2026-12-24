@@ -374,6 +374,45 @@ class RealAptPolicyTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which('apt-get'), 'requires the supported Ubuntu shell environment')
+class MonitorShellTests(unittest.TestCase):
+    """monitor.sh hands the container the signed feed, never a password argument."""
+
+    PASSWORD = 'reader-password-fixture'
+
+    def run_monitor(self, **changes):
+        with tempfile.TemporaryDirectory() as directory:
+            docker, record = Path(directory) / 'docker', Path(directory) / 'record'
+            docker.write_text('#!/bin/sh\n{ printf "%s\\n" "$@"; echo ---; env; } > "$DOCKER_RECORD"\n')
+            docker.chmod(0o755)
+            env = {'PATH': directory + os.pathsep + os.environ['PATH'], 'DOCKER_RECORD': str(record),
+                   'ROG_APT_REPOSITORY_URL': 'https://apt.invalid:8095/',
+                   'ROG_APT_READER_PASSWORD': self.PASSWORD, 'ROG_APT_CA': 'certificate', **changes}
+            result = subprocess.run(['bash', str(ROOT / 'packaging/ubuntu/monitor.sh')],
+                                    env=env, text=True, capture_output=True)
+            return result, record.read_text().split('---\n') if record.exists() else None
+
+    def test_password_is_passed_only_through_the_environment(self):
+        result, recorded = self.run_monitor()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        arguments, environment = recorded
+        self.assertNotIn(self.PASSWORD, arguments)
+        self.assertIn('-e\nROG_APT_READER_PASSWORD\n', arguments)
+        self.assertIn('ROG_APT_READER_PASSWORD=' + self.PASSWORD, environment)
+        self.assertNotIn('api/packages', arguments)
+        self.assertNotIn(self.PASSWORD, result.stdout + result.stderr)
+
+    def test_missing_settings_and_clear_text_are_refused_before_any_container(self):
+        for changes, message in (({'ROG_APT_READER_PASSWORD': ''}, 'not set: ROG_APT_READER_PASSWORD'),
+                                 ({'ROG_APT_CA': '', 'ROG_APT_REPOSITORY_URL': ''},
+                                  'not set: ROG_APT_REPOSITORY_URL ROG_APT_CA'),
+                                 ({'ROG_APT_REPOSITORY_URL': 'http://apt.invalid/'}, 'must be an https')):
+            with self.subTest(message=message):
+                result, recorded = self.run_monitor(**changes)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(message, result.stderr)
+                self.assertIsNone(recorded)
+
+
 class SetupShellRegressionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])

@@ -48,7 +48,10 @@ jobs:
           packaging/ubuntu/rebuild.sh "$retention_home/.local/state/rog-hdr-dv/ubuntu-packages"
       - name: Refuse an unnoticed Ubuntu security/source update
         if: always()
+        # The signed APT repository that machines use. Its address, read-only
+        # password and CA certificate are Actions secrets.
         env:
-          FORGEJO_URL: ${{ github.server_url }}
-          FORGEJO_OWNER: ${{ github.repository_owner }}
+          ROG_APT_REPOSITORY_URL: ${{ secrets.ROG_APT_REPOSITORY_URL }}
+          ROG_APT_READER_PASSWORD: ${{ secrets.ROG_APT_READER_PASSWORD }}
+          ROG_APT_CA: ${{ secrets.ROG_APT_CA }}
         run: bash packaging/ubuntu/monitor.sh

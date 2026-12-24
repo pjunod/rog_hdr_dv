@@ -1,5 +1,15 @@
 # Status — what is working and what remains
 
+**December 23, 2026 — the package monitor reads the signed APT repository.**
+It had failed on every run since November 28: first its container could not reach
+the forge, then it found GStreamer and Showtime releases missing from the retired
+Forgejo registry, where they were never published. It now checks the signed
+repository machines use. That exposed two releases this repository had
+not recorded: the December 13 `+ccm001` builds of the GTK sink and the GTK Dolby mapper.
+Their files are identical to the versions recorded before; only versions and
+dependencies changed ([receipt](../evidence/ccm001-metadata-releases-20261213.json)).
+[The monitor](UBUNTU_APT_REPOSITORY.md#original-automatic-builder).
+
 **December 23, 2026 — automatic publication enabled for two packages.**
 New Plurx Player and EasyEffects releases are now added to the private APT
 repository automatically once they are merged and built. The first runs
@@ -12,8 +22,8 @@ the ROG automatically.
 **December 23, 2026 — approved Aptly intake and package monitor.**
 The publisher can fetch, verify and publish one Forgejo release bound to an
 approved commit and checksum list. It published the EasyEffects `+rog6`
-release on December 4. The Ubuntu package monitor now reaches a Forgejo
-listener on the runner's loopback address. Signing needed an
+release on December 4. The Ubuntu package monitor could then reach a Forgejo
+listener on the runner's loopback address (replaced by the change above). Signing needed an
 operator until the change above.
 [Package delivery](PACKAGE_DELIVERY.md#publishing).
 
