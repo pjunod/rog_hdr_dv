@@ -1,7 +1,7 @@
 # Status — what is working and what remains
 
 **December 24, 2026 — two playback faults found by the first player matrix attempt are fixed in source.**
-Neither fix is published or installed. `gst-gtk-dovi-map +rogdv12` stops the GTK
+Both are built as release packages; their APT publication follows the merge of this record. `gst-gtk-dovi-map +rogdv12` stops the GTK
 Dolby mapper from keeping every picture it does not map, about 7 MB per 1080p
 frame in GTK video, Showtime and software-decoded WebKit. Patch 0024 for
 `gst-plugins-bad1.0` stops `h265parse` from repeating a slow downstream query at

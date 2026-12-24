@@ -330,7 +330,7 @@ echo "$1" >> logs/labels.txt
 printf '%s' "$STUB_CAPTURE" > "runs/$1/capture.json"
 printf '{"player_rc": %s}' "$STUB_RC" > "runs/$1/run.json"
 printf '{"verdict": "%s"}' "$STUB_LIFE" > "runs/$1/lifecycle.json"
-[ "$1" = preflight-showtime-fs-24 ] && python3 tools/showtime_logs.py "runs/$1" "$STUB_OFFSET"
+[ "$1" = preflight-showtime-fs-24 ] && python3 tools/showtime_logs.py "runs/$1" "$STUB_OFFSET" "$STUB_SURFACE"
 case "$*" in *showtime*) echo "$*" >> logs/showtime.txt ;; esac
 exit 0
 """
@@ -339,6 +339,8 @@ exit 0
     SHOWTIME = """import sys
 out, offset = sys.argv[1], float(sys.argv[2])
 log = ["[0.1] wp_presentation#5.clock_id(1)"]
+if sys.argv[3] == "sub":
+    log.append("[0.1]  -> wl_subcompositor#3.get_subsurface(new id wl_subsurface#8, wl_surface#7, wl_surface#6)")
 trace = []
 for k in range(150):
     when = 100 + k / 24
@@ -351,7 +353,8 @@ open(out + "/wayland-debug.log", "w").write("\\n".join(log))
 open(out + "/trace.txt", "w").write("\\n".join(trace))
 """
 
-    def run_script(self, on_s, rc=0, life="pass", offset=0.0001, shim=True, **extra):
+    def run_script(self, on_s, rc=0, life="pass", offset=0.0001, shim=True,
+                   surface="sub", started=True, **extra):
         info = ('[CRTC:201:pipe A]:\n\tuapi: enable=yes, active=yes, mode="2560x1600": 240\n')
         capture = json.dumps({"before": {"i915_display_info": info},
                               "vrr_samples": [[t / 2, [201, int(2 < t / 2 <= 2.5 + on_s)]]
@@ -375,11 +378,11 @@ open(out + "/trace.txt", "w").write("\\n".join(trace))
             env = {"PATH": f"{root / 'bin'}:{os.environ.get('PATH', '')}", "HOME": tmp,
                    "RATES": "24", "GAP": "0", "RUN_ONE": "tools/stub.sh",
                    "STUB_CAPTURE": capture, "STUB_RC": str(rc), "STUB_LIFE": life,
-                   "STUB_OFFSET": str(offset),
+                   "STUB_OFFSET": str(offset), "STUB_SURFACE": surface,
                    "PORT": str(free_port()), **extra}
             result = subprocess.run(["sh", str(root / "tools/window-1b.sh")], cwd=tmp, env=env,
                                     capture_output=True, text=True, timeout=60)
-            if not shim:
+            if not shim or not started:
                 return result, sorted(p.name for p in root.iterdir())
             labels = (root / "logs/labels.txt").read_text().split()
             seen = root / "logs/showtime.txt"
@@ -415,10 +418,20 @@ open(out + "/trace.txt", "w").write("\\n".join(trace))
             self.assertRegex(command, r" env LD_PRELOAD=\S+/tools/feedback_shim\.so showtime ")
 
     def test_refuses_when_added_feedback_does_not_match_the_flips(self):
-        result, labels, cells, _ = self.run_script(on_s=9, offset=0.002)
-        self.assertEqual(result.returncode, 3, result.stderr)
-        self.assertIn("does not match the page flips", result.stdout)
-        self.assertEqual((labels, cells), (["preflight-fs-24", "preflight-showtime-fs-24"], []))
+        for case in (dict(offset=0.002), dict(surface="main")):
+            with self.subTest(case):
+                result, labels, cells, _ = self.run_script(on_s=9, **case)
+                self.assertEqual(result.returncode, 3, result.stderr)
+                self.assertIn("does not match the page flips", result.stdout)
+                self.assertEqual((labels, cells), (["preflight-fs-24", "preflight-showtime-fs-24"], []))
+
+    def test_refuses_when_another_server_holds_the_port(self):
+        with socket.socket() as holder:
+            holder.bind(("127.0.0.1", 0))
+            holder.listen()
+            result, _ = self.run_script(on_s=9, started=False, PORT=str(holder.getsockname()[1]))
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("the fixture server exited", result.stdout)
 
     def test_refuses_without_the_shim_before_touching_anything(self):
         result, left = self.run_script(on_s=9, shim=False)

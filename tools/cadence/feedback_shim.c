@@ -14,7 +14,8 @@
  * CADENCE_FEEDBACK_ALL=1 also adds one where the client has its own, to check
  * that both report the same time.
  *
- * cc -shared -fPIC -O2 -Wall -Wextra -Werror -o feedback_shim.so feedback_shim.c -lwayland-client
+ * cc -shared -fPIC -O2 -Wall -Wextra -Werror -o feedback_shim.so \
+ *    feedback_shim.c -lwayland-client
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>

@@ -120,6 +120,16 @@ class Parse(unittest.TestCase):
         self.assertEqual([row[0] for row in data["presented"]], [10, 12])
         self.assertEqual(data["discarded"], 0)
 
+    def test_reused_surface_id_starts_afresh(self):
+        lines = ["[1.0]  -> wl_surface#7.attach(wl_buffer#9, 0, 0)", "[1.0]  -> wl_surface#7.commit()",
+                 "[1.1]  -> wl_surface#7.destroy()",
+                 "[1.2]  -> wp_presentation#5.feedback(wl_surface#7, new id wp_presentation_feedback#40)",
+                 "[1.2]  -> wl_surface#7.commit()",
+                 "[1.3] wp_presentation_feedback#40.presented(0, 10, 0, 0, 0, 0, 7)"]
+        found = wl.parse(lines)
+        self.assertEqual((found[7]["presented"], found[7]["buffer_commits"]), ([], []))
+        self.assertEqual(len(found["7~1"]["buffer_commits"]), 1)
+
     def test_no_feedback_is_incomplete(self):
         lines = ["[1.000] {Default Queue}  -> wl_surface#7.commit()"]
         result = wl.report(wl.parse(lines), Fraction(24))

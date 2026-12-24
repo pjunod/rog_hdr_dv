@@ -243,9 +243,9 @@
         "amd64"
       ],
       "shadows_ubuntu": true,
-      "version": "1.28.6-1ubuntu1+rogdv12",
+      "version": "1.28.6-1ubuntu1+rogdv13",
       "reconcile_with": "patches/ubuntu-gst-plugins-bad-rpu",
-      "note": "The published rogdv12 preserves the paused-subtitle change and corrects the DTS core side-surround labels.",
+      "note": "rogdv13 adds the h265parse fix for repeated caps queries to rogdv12, which preserves the paused-subtitle change and corrects the DTS core side-surround labels.",
       "forgejo": {
         "component": "ubuntu-gst-plugins-bad-rpu",
         "derivative": "+rogdv",
@@ -595,9 +595,9 @@
         "amd64"
       ],
       "shadows_ubuntu": false,
-      "version": "0.1.0+rogdv11+ccm001",
+      "version": "0.1.0+rogdv12",
       "reconcile_with": "packaging/gstreamer-gtk-dovi",
-      "note": "Its debian/control also declares libgstgtk-dovi-core-dev, which the ROG does not have installed. The published +ccm001 is a metadata-only re-release of 0.1.0+rogdv11 (evidence/ccm001-metadata-releases-20261213.json). The source is at +rogdv12, which is not published yet and carries the same dependency floors.",
+      "note": "Its debian/control also declares libgstgtk-dovi-core-dev, which the ROG does not have installed. +rogdv12 replaces 0.1.0+rogdv11+ccm001 (evidence/ccm001-metadata-releases-20261213.json) and carries the same dependency floors.",
       "forgejo": {
         "project": true,
         "derivative": "+rogdv"

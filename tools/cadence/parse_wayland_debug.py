@@ -66,6 +66,7 @@ def parse(lines):
     feedback = {}       # feedback object id -> [surface id, picture or None]
     pending = {}        # surface -> {"attach": None or bool, "feedback": [ids]}
     current = {}        # surface -> the picture its latest buffer holds
+    gone = 0            # destroyed surfaces, kept under "ID~N"
 
     def settle(surface, picture):
         """Count a picture as discarded once nothing can still present it."""
@@ -107,6 +108,18 @@ def parse(lines):
                     elif fb in feedback:
                         feedback[fb][1] = picture
                         picture["open"] += 1
+            elif iface == "wl_surface" and msg == "destroy":
+                pending.pop(obj, None)
+                if obj in current:
+                    done = current.pop(obj)
+                    done["closed"] = True
+                    settle(obj, done)
+                if obj in surfaces:     # its id may name another surface later
+                    gone += 1
+                    surfaces[f"{obj}~{gone}"] = surfaces.pop(obj)
+                    for entry in feedback.values():
+                        if entry[0] == obj:
+                            entry[0] = f"{obj}~{gone}"
             elif iface == "wl_subcompositor" and msg == "get_subsurface":
                 child = [int(m["id"]) for m in OBJECT.finditer(args) if m["iface"] == "wl_surface"]
                 if child:
@@ -253,7 +266,10 @@ def main(argv=None):
     parser.add_argument("--tolerance-ms", type=float, default=cadence.DEFAULT_TOLERANCE_MS)
     parser.add_argument("--match-flips", metavar="TRACE",
                         help="only compare presented times with this trace's page flips; "
-                             "exit 0 when at least 99%% of 100 or more match within 0.5 ms")
+                             "exit 0 when at least 99%% of 100 or more match within 0.5 ms "
+                             "and at most 2%% of pictures were discarded")
+    parser.add_argument("--subsurface", action="store_true",
+                        help="with --match-flips: the measured surface must be a subsurface")
     args = parser.parse_args(argv)
     with open(args.log, errors="replace") as handle:
         lines = handle.readlines()
@@ -269,7 +285,9 @@ def main(argv=None):
         result.update(surface=surface, subsurface=data["subsurface"], clock_id=clock_id(lines),
                       pictures=len(data["buffer_commits"]), discarded=data["discarded"])
         good = (result["clock_id"] == 1 and result["inside_trace"] >= 100
-                and result["fraction"] >= 0.99)
+                and result["fraction"] >= 0.99
+                and result["discarded"] <= 0.02 * result["pictures"]
+                and (result["subsurface"] or not args.subsurface))
         result["verdict"] = "match" if good else "no match"
         print(json.dumps(result, indent=1))
         return 0 if good else 1

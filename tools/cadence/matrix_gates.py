@@ -383,6 +383,8 @@ def main(argv):
               f" {','.join(cell.get('failed_gates', []))}{extra}")
     if result["missing_project_cells"]:
         print("missing: " + " ".join(result["missing_project_cells"]))
+    if not rates:
+        print("warning: without --rates, cells missing from both passes go unnoticed; not a matrix verdict")
     print(f"overall: {result['overall']}")
     return 0 if result["overall"] == "met" else 1
 

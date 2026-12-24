@@ -84,7 +84,9 @@ snapshot() {
 PORT=${PORT:-18973}
 python3 tools/serve_fixtures.py "$PWD/fixtures" "$PORT" & SERVER=$!
 trap 'kill "$SERVER" 2>/dev/null' EXIT
+trap 'exit 130' INT; trap 'exit 143' TERM    # dash runs no EXIT trap on a signal
 sleep 1
+kill -0 "$SERVER" 2>/dev/null || { echo "refusing to start: the fixture server exited (is port $PORT in use?)"; exit 2; }
 python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=5)' "http://127.0.0.1:$PORT/page-${RATES%% *}.html" \
   || { echo "refusing to start: the fixture server does not answer"; exit 2; }
 snapshot logs/window-1b-start.json || echo "warning: the starting snapshot failed"
@@ -150,7 +152,7 @@ python3 tools/presentation_cadence.py validity "$PREFLIGHT/capture.json" --min-o
 PREFLIGHT=$PREFLIGHT-showtime
 showtime preflight-showtime-fs-24 fs 24 15
 mv runs/preflight-showtime-fs-24 "$PREFLIGHT"
-python3 tools/parse_wayland_debug.py "$PREFLIGHT/wayland-debug.log" --rate 24 --match-flips "$PREFLIGHT/trace.txt" \
+python3 tools/parse_wayland_debug.py "$PREFLIGHT/wayland-debug.log" --rate 24 --subsurface --match-flips "$PREFLIGHT/trace.txt" \
   > "$PREFLIGHT/flip-match.json" || refuse "Showtime's added presentation feedback does not match the page flips"
 
 # H3: do the on-screen display or the pointer cause extra flips?
