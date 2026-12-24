@@ -1,7 +1,7 @@
 {
   "title": "GStreamer mapper leak and h265parse repeated caps query: private builds and tests",
   "date": "2026-12-24",
-  "scope": "Private container builds and playback on a private headless Mutter, before publication or installation. No panel cadence claim.",
+  "scope": "Private container builds and playback on a private headless Mutter, before and after publication and installation. No panel cadence claim.",
   "mapper": {
     "source": "gst-gtk-dovi-map 0.1.0+rogdv12",
     "probe": {
@@ -93,5 +93,17 @@
     },
     "parser_old_against_new": "24 of 24 recordings identical, 17 with frames"
   },
-  "raw_logs": "Private; the counts here were read from them."
+  "raw_logs": "Private; the counts here were read from them.",
+  "release": {
+    "merge_commit": "c1791ba4d72f8f07829ee4bc9e2a6736bf584107",
+    "apt_snapshot": "rog-stonking-20261224T195700277976Z-rog_hdr_dv",
+    "binary_packages_published": 11,
+    "installed_on_lab5": 7,
+    "installed_packages_headless_14s": {
+      "gtkvideo": "16 dmabuf handles, steady",
+      "showtime": "17 dmabuf handles, steady",
+      "webkit_default_24000/1001": "302 in 12.60 s, 0 dropped",
+      "webkit_default_60": "749 in 12.62 s, 0 dropped"
+    }
+  }
 }
