@@ -7,12 +7,12 @@ Two accounts on the repository host share the work:
     auto_publish.py publish STATE READY   as the aptly account
 
 `intake` can read the project forge and nothing else. For each release channel
-with an `automatic` entry it takes the highest-versioned release of that
+with an `automatic` entry it takes the highest-versioned release of each listed
 source, checks where it came from, downloads it and leaves it in STATE/ready.
 
 `publish` has no network. It copies each new bundle out of READY, repeats
-every package check on its own copy, allows only the channel's automatic
-source, and runs the ordinary publisher locally. STATE/handled.json records
+every package check on its own copy, allows only one of the channel's automatic
+sources, and runs the ordinary publisher locally. STATE/handled.json records
 one outcome per release tag, starting just before the live snapshot changes, so
 a release is never published twice: after a rollback the older snapshot stays
 live until a newer release arrives, even if the first run was interrupted.
@@ -58,8 +58,7 @@ def automatic_channels(manifest):
             if "automatic" in channel}
 
 
-def automatic_binaries(manifest, project, channel):
-    source = channel["automatic"]["source"]
+def automatic_binaries(manifest, project, source):
     return next(set(entry["binaries"]) for entry in manifest["packages"]
                 if entry["source"] == source and entry["project"] == project)
 
@@ -85,7 +84,7 @@ def tag_version(tag, channel):
 
 
 def newest_release(releases, channel, binaries, newer=dpkg_newer):
-    """The highest-versioned published release that carries only the automatic source."""
+    """The highest-versioned published release that carries exactly these binaries."""
     candidates = []
     for release in releases:
         names = {asset["name"].split("_", 1)[0] for asset in release["assets"]
@@ -138,7 +137,10 @@ def intake(manifest, state, server, token):
     shutil.rmtree(incoming, ignore_errors=True)
     incoming.mkdir(mode=0o700)
     failed = False
-    for project, channel in sorted(automatic_channels(manifest).items()):
+    # Sources are fetched, and so published, in the order the manifest lists them.
+    for project, channel, source in [(project, channel, source)
+                                     for project, channel in sorted(automatic_channels(manifest).items())
+                                     for source in channel["automatic"]["sources"]]:
         try:
             _, api, request, _ = forgejo_release.project_release_api(manifest, project, server, token)
 
@@ -147,14 +149,14 @@ def intake(manifest, state, server, token):
                     return json.load(response)
 
             release = newest_release(get("/releases?limit=50"), channel,
-                                     automatic_binaries(manifest, project, channel))
+                                     automatic_binaries(manifest, project, source))
             if release is None:
                 continue
             target = ready / f"{project}--{release['tag_name']}"
             if target.exists():
                 continue
             origin = check_origin(get, channel, release)
-            bundle = incoming / project
+            bundle = incoming / source
             forgejo_release.retrieve(manifest, project, release["tag_name"], bundle, server, token,
                                      expected_commit=origin["source_commit"])
             if asset_identity(get(f"/releases/tags/{quote(release['tag_name'], safe='')}")) != asset_identity(release):
@@ -167,12 +169,12 @@ def intake(manifest, state, server, token):
             print(f"ready: {target.name}")
             previous = sorted((path for path in ready.glob(f"{project}--*") if path != target),
                               key=lambda path: path.stat().st_mtime, reverse=True)
-            for path in previous[KEEP_READY - 1:]:
+            for path in previous[KEEP_READY * len(channel["automatic"]["sources"]) - 1:]:
                 shutil.rmtree(path)
         except Waiting as reason:
             print(f"waiting: {reason}")
-        except Exception as error:  # one project's bad release must not stop the other
-            print(f"{project}: {type(error).__name__}: {error}", file=sys.stderr)
+        except Exception as error:  # one bad release must not stop the others
+            print(f"{project} {source}: {type(error).__name__}: {error}", file=sys.stderr)
             failed = True
     return 1 if failed else 0
 
@@ -206,8 +208,9 @@ def publish_bundle(manifest, project, tag, bundle, remote, note_switch):
     hashes = publish.verify_release_receipt(bundle, paths, manifest, project, required=True)
     receipt = json.loads((bundle / "release.json").read_text(encoding="utf-8"))
     debs = [delivery.Deb(path) for path in paths]
-    if {deb.name for deb in debs} != automatic_binaries(manifest, project, channel):
-        raise ValueError("only the channel's automatic source may be published this way")
+    if {deb.name for deb in debs} not in [automatic_binaries(manifest, project, source)
+                                          for source in channel["automatic"]["sources"]]:
+        raise ValueError("only one of the channel's automatic sources may be published this way")
     if receipt["tag"] != tag or forgejo_release.package_tag(manifest, project, channel, debs) != tag:
         raise ValueError("bundle, receipt and package version name different releases")
     return receipt, publish.publish(manifest, project, debs, remote, release_hashes=hashes,

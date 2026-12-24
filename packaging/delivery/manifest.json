@@ -25,16 +25,31 @@
       "repository": "noirr/plurx",
       "tag_prefix": "plurx-player-deb-",
       "automatic": {
-        "source": "plurx-player",
+        "sources": [
+          "plurx-player"
+        ],
         "workflow": "linux-player-apt.yml",
         "pull_request_check": "main fast lane / Main promotion gate (pull_request)"
+      }
+    },
+    "rog_hdr_dv": {
+      "repository": "pjunod/rog_hdr_dv",
+      "tag_prefix": "rog-hdr-dv-ubuntu-deb-",
+      "automatic": {
+        "sources": [
+          "libdisplay-info",
+          "mutter"
+        ],
+        "workflow": "ubuntu-packages.yml"
       }
     },
     "rog_audio": {
       "repository": "pjunod/rog_audio",
       "tag_prefix": "rog-audio-easyeffects-deb-",
       "automatic": {
-        "source": "rog-audio-easyeffects",
+        "sources": [
+          "rog-audio-easyeffects"
+        ],
         "workflow": "easyeffects-apt.yml"
       }
     }

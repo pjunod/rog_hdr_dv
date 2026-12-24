@@ -1,7 +1,8 @@
 # Rebuild the Ubuntu desktop packages (Mutter, libdisplay-info) when Ubuntu
-# publishes a new source version or the series revision changes, and publish
-# them to this owner's Forgejo Debian registry. packaging/ubuntu/rebuild.sh
-# does nothing when the registry already has the current versions.
+# publishes a reviewed new source version or the series revision changes, and
+# attach them to a private release. The APT repository host publishes a release
+# only after this whole run has succeeded, so nothing here may depend on that
+# having happened; ubuntu-package-monitor.yml checks it separately.
 name: Ubuntu packages
 
 on:
@@ -11,11 +12,9 @@ on:
     branches: [main]
     paths:
       - "packaging/ubuntu/**"
-      - "packaging/delivery/manifest.json"
+      - "packaging/delivery/**"
       - "patches/ubuntu-mutter/**"
       - "patches/ubuntu-libdisplay-info/**"
-      - "packaging/webkitgtk-native-hdr/**"
-      - "packaging/gstreamer-gtk-dovi/**"
       - "sources.json"
       - ".github/workflows/ubuntu-packages.yml"
   workflow_dispatch:
@@ -26,19 +25,22 @@ concurrency:
 
 jobs:
   rebuild:
+    # A release made from another branch would be refused and would block the
+    # version for the real one.
+    if: github.server_url != 'https://github.com' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, lab]
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Require reviewed sources, then build and publish missing automatic families
+      - name: Require reviewed sources, then build and release missing versions
         env:
-          FORGEJO_URL: ${{ github.server_url }}
-          FORGEJO_OWNER: ${{ github.repository_owner }}
-          # A personal access token with write:package: the automatic Actions
-          # token can only read an owner's packages.
-          FORGEJO_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
+          ROG_APT_REPOSITORY_URL: ${{ secrets.ROG_APT_REPOSITORY_URL }}
+          ROG_APT_READER_PASSWORD: ${{ secrets.ROG_APT_READER_PASSWORD }}
+          ROG_APT_CA: ${{ secrets.ROG_APT_CA }}
+          ROG_APT_FORGEJO_URL: ${{ vars.ROG_APT_FORGEJO_URL }}
+          ROG_APT_FORGEJO_TOKEN: ${{ github.token }}
         # Private runner-owned storage, outside checkout and runner temp cleanup.
         # rebuild.sh reserves an exclusive run-* child only if a build is needed.
         # Do not upload raw source/build records to public mirrored CI artifacts.
@@ -46,12 +48,3 @@ jobs:
           # Resolve the host account home independently of job-level HOME overrides.
           retention_home=$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
           packaging/ubuntu/rebuild.sh "$retention_home/.local/state/rog-hdr-dv/ubuntu-packages"
-      - name: Refuse an unnoticed Ubuntu security/source update
-        if: always()
-        # The signed APT repository that machines use. Its address, read-only
-        # password and CA certificate are Actions secrets.
-        env:
-          ROG_APT_REPOSITORY_URL: ${{ secrets.ROG_APT_REPOSITORY_URL }}
-          ROG_APT_READER_PASSWORD: ${{ secrets.ROG_APT_READER_PASSWORD }}
-          ROG_APT_CA: ${{ secrets.ROG_APT_CA }}
-        run: bash packaging/ubuntu/monitor.sh

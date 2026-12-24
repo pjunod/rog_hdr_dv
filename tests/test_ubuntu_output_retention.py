@@ -1,7 +1,7 @@
 """Offline output lifecycle regressions; no Docker, network or real packages.
 
-Exercise the real rebuild/registry/retention code with fake external build,
-Ubuntu query and publication boundaries. Fake records stay under ignored work/
+Exercise the real rebuild and retention code with fake build, signed-feed
+container and forge release boundaries. Fake records stay under ignored work/
 for failure diagnosis, never in system temporary storage or public artifacts.
 """
 
@@ -34,7 +34,7 @@ class UbuntuOutputRetentionTests(unittest.TestCase):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.work = self.root / "retained outputs"
-        for name in ("rebuild.sh", "registry.sh", "outputs.py", "REVISION", "managed.py"):
+        for name in ("rebuild.sh", "signed-feed.sh", "outputs.py", "REVISION", "managed.py"):
             shutil.copy2(PACKAGING / name, self.here / name)
         delivery = self.here.parent / "delivery"
         delivery.mkdir()
@@ -47,25 +47,42 @@ class UbuntuOutputRetentionTests(unittest.TestCase):
         self.mutter_version = origins["ubuntu-mutter"]["version"]
         self.revision = (self.here / "REVISION").read_text().strip()
         self.write(self.root / "repo/scripts/check_repository.py", "# fake offline prerequisite\n")
-        self.executable(self.bin / "docker", '#!/bin/sh\n[ "${FAIL_DISCOVERY:-no}" != yes ] || exit 19\nprintf "testrelease %s %s\\n" "$LDI_VERSION" "$MUTTER_VERSION"\n')
-        self.executable(self.bin / "curl", r'''#!/usr/bin/env python3
-import json
-import os
-import sys
+        self.executable(self.bin / "docker", r'''#!/usr/bin/env python3
+import os, sys
 from pathlib import Path
 args = sys.argv[1:]
-if "-o" in args:
-    Path(args[args.index("-o") + 1]).write_bytes(b"fake registry dependency")
+if os.environ["FAIL_DISCOVERY"] == "yes":
+    sys.exit(19)
+script = args[-1]
+if "managed.py discover" in script:
+    print("libdisplay-info", os.environ["LDI_VERSION"], os.environ["LDI_STATE"])
+    print("mutter", os.environ["MUTTER_VERSION"], os.environ["MUTTER_STATE"])
+elif "download" in script:
+    out = Path(next(a for a in args if a.endswith(":/with"))[:-len(":/with")])
+    version = next(a for a in args if a.startswith("LDI="))[4:]
+    for name in ("libdisplay-info3", "libdisplay-info-dev"):
+        (out / f"{name}_{version}_amd64.deb").write_bytes(b"served dependency")
 else:
-    if os.environ.get("PUBLISHED") in ("yes", "old"):
-        version = os.environ["REVISION"] if os.environ.get("PUBLISHED") == "yes" else "0"
-        import runpy
-        data = runpy.run_path(os.environ["MANAGED_SCRIPT"])["families"]()
-        for source, base in (("libdisplay-info", os.environ["LDI_VERSION"]), ("mutter", os.environ["MUTTER_VERSION"])):
-            for arch, names in data[source]["packages"].items():
-                for name in names:
-                    print(f"Package: {name}\nSource: {source}\nVersion: {base}+nativehdr{version}\nArchitecture: {arch}\nSHA256: {'a' * 64}\n")
-    print("200")
+    sys.exit("unexpected container")
+''')
+        self.executable(self.bin / "git", "#!/bin/sh\necho " + "c" * 40 + "\n")
+        self.write(delivery / "forgejo-release.py", r'''import os, subprocess, sys
+from pathlib import Path
+args = sys.argv[1:]
+assert args[:2] == ["--project", "rog_hdr_dv"]
+log = Path(os.environ["RELEASE_LOG"])
+if args[2] == "--state":
+    if os.environ["RELEASED"] == "draft":
+        sys.exit("forgejo-release: unfinished draft")
+    print("released" if args[3] in os.environ["RELEASED"].split() else "absent")
+else:
+    assert args[2:4] == ["--attach", "c" * 40]
+    stage = Path(args[4])
+    if os.environ["FAIL_ATTACH"] == "yes":
+        sys.exit(7)
+    subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=stage, check=True, stdout=subprocess.DEVNULL)
+    with log.open("a") as stream:
+        stream.write(stage.name + " " + " ".join(sorted(p.name for p in stage.iterdir())) + "\n")
 ''')
         self.executable(self.bin / "dpkg-deb", r'''#!/usr/bin/env python3
 import json, sys
@@ -87,7 +104,7 @@ ubuntu = sys.argv[sys.argv.index("--version") + 1]
 version = ubuntu + "+nativehdr" + os.environ["REVISION"]
 print("private full build diagnostic", flush=True)
 (out / "partial").write_bytes(b"partial bytes")
-if os.environ.get("FAIL_BUILD") == "yes":
+if os.environ["FAIL_BUILD"] in ("yes", src):
     sys.exit(9)
 (out / "partial").unlink()
 for suffix in ("changes", "buildinfo"):
@@ -111,28 +128,15 @@ if arch == "amd64":
 (out / f"{src}-{arch}-build.log").write_text("fake complete build log\n")
 ''')
         self.executable(self.here / "multiarch-same.sh", "#!/bin/sh\nexit 0\n")
-        self.executable(self.here / "publish.sh", '''#!/usr/bin/env python3
-import os
-import sys
-from pathlib import Path
-# Actual producer outputs and task-owned external TMPDIR must exist before prune.
-assert os.environ.get("TMPDIR") and Path(os.environ["TMPDIR"]).is_dir()
-assert Path(os.environ["TMPDIR"]).name == "tmp"
-for item in sys.argv[1:]:
-    path = Path(item)
-    if path.is_dir():
-        assert list(path.glob("*.deb"))
-if os.environ.get("FAIL_PUBLISH") == "yes":
-    sys.exit(7)
-''')
         self.env = os.environ.copy()
-        self.env.pop("FORGEJO_TOKEN", None)
         self.env.update(PATH=str(self.bin) + os.pathsep + self.env["PATH"],
                         MANAGED_SCRIPT=str(self.here / "managed.py"),
                         LDI_VERSION=self.ldi_version, MUTTER_VERSION=self.mutter_version,
-                        REVISION=self.revision, FORGEJO_URL="http://registry.invalid",
-                        FORGEJO_OWNER="operator", PUBLISHED="no", FAIL_BUILD="no",
-                        FAIL_PUBLISH="no")
+                        REVISION=self.revision, LDI_STATE="absent", MUTTER_STATE="absent",
+                        RELEASED="", RELEASE_LOG=str(self.root / "releases"),
+                        FAIL_DISCOVERY="no", FAIL_BUILD="no", FAIL_ATTACH="no",
+                        ROG_APT_REPOSITORY_URL="https://apt.invalid/", ROG_APT_READER_PASSWORD="reader",
+                        ROG_APT_CA="certificate")
 
     def write(self, path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -164,6 +168,10 @@ if os.environ.get("FAIL_PUBLISH") == "yes":
         self.write(self.work / "failed/partial.log", "previous failure\n")
         self.write(self.work / "unknown", "caller-owned data\n")
 
+    def releases(self):
+        log = self.root / "releases"
+        return [line.split() for line in log.read_text().splitlines()] if log.exists() else []
+
     def runs(self):
         return sorted(self.work.glob("run-*"))
 
@@ -174,25 +182,16 @@ if os.environ.get("FAIL_PUBLISH") == "yes":
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.runs(), [])
 
-    def test_unreviewed_ubuntu_source_refuses_before_any_mutation(self):
-        self.old_outputs()
-        before = self.snapshot()
-        stdout, stderr = self.run_rebuild(expected=1, MUTTER_VERSION=self.mutter_version + '.1')
-        self.assertIn('differs from reviewed', stderr)
-        self.assertNotIn('removed superseded', stdout)
-        self.assertEqual(self.snapshot(), before)
-        self.assertEqual(self.runs(), [])
-
     def test_published_noop_leaves_successful_partial_and_unknown_bytes_and_metadata(self):
         self.old_outputs()
         before = self.snapshot()
-        stdout, _ = self.run_rebuild(PUBLISHED="yes")
+        stdout, _ = self.run_rebuild(LDI_STATE="served", MUTTER_STATE="served")
         self.assertEqual(self.snapshot(), before)
         self.assertNotIn("retained build outputs:", stdout)
         self.assertEqual(self.runs(), [])
 
     def test_published_noop_does_not_create_output_root(self):
-        self.run_rebuild(PUBLISHED="yes")
+        self.run_rebuild(LDI_STATE="served", MUTTER_STATE="served")
         self.assertFalse(self.work.exists())
 
     def test_concurrent_runs_are_exclusive_and_do_not_mix_outputs(self):
@@ -209,10 +208,10 @@ if os.environ.get("FAIL_PUBLISH") == "yes":
                 OUTPUTS.verify(run / name, run / (name + ".manifest.json"))
             self.assertEqual(len(list(run.glob("with/*.deb"))), 2)
 
-    def test_publication_failure_preserves_completed_original_records(self):
+    def test_release_failure_preserves_completed_original_records(self):
         self.old_outputs()
         before = {p: p.read_bytes() for p in self.work.rglob("*") if p.is_file()}
-        stdout, stderr = self.run_rebuild(expected=7, FAIL_PUBLISH="yes")
+        stdout, stderr = self.run_rebuild(expected=7, FAIL_ATTACH="yes")
         self.assertNotIn("private full build diagnostic", stdout + stderr)
         self.assertEqual(len(self.runs()), 1)
         run = self.runs()[0]
@@ -225,15 +224,45 @@ if os.environ.get("FAIL_PUBLISH") == "yes":
         amd64 = run / "libdisplay-info-amd64"
         self.assertEqual(len(list(amd64.glob("*.dsc"))), 1)
         self.assertEqual(len(list(amd64.glob("*.orig.tar.xz"))), 1)
-        self.assertFalse((run / "mutter-amd64").exists())
         for path, data in before.items():
             self.assertEqual(path.read_bytes(), data)
 
-    def test_incomplete_local_family_fails_before_pruning_published_packages(self):
-        stdout, stderr = self.run_rebuild(expected=1, PUBLISHED="old", MISSING_BINARY="yes")
+    def test_incomplete_local_family_is_never_released(self):
+        _, stderr = self.run_rebuild(expected=1, MISSING_BINARY="yes")
         self.assertIn("incomplete family", stderr)
-        self.assertNotIn("removed superseded", stdout)
         self.assertFalse((self.runs()[0] / "mutter-amd64").exists())
+        self.assertEqual(self.releases(), [])
+
+    def test_both_families_are_released_last_dependency_first(self):
+        self.run_rebuild()
+        self.assertEqual([line[0] for line in self.releases()], ["release-libdisplay-info", "release-mutter"])
+        version = f"{self.ldi_version}+nativehdr{self.revision}"
+        self.assertEqual(set(self.releases()[0][1:]), {"SHA256SUMS"} | {
+            f"{name}_{version}_{arch}.deb" for arch in ("amd64", "i386")
+            for name in ("libdisplay-info3", "libdisplay-info-dev", "libdisplay-info-bin")})
+
+    def test_a_failed_mutter_build_releases_nothing(self):
+        # Intake accepts only successful runs, so a lone release would be stuck.
+        self.run_rebuild(expected=1, FAIL_BUILD="mutter")
+        self.assertTrue((self.runs()[0] / "release-libdisplay-info").is_dir())
+        self.assertEqual(self.releases(), [])
+
+    def test_mutter_alone_builds_against_the_served_libdisplay_info(self):
+        self.run_rebuild(LDI_STATE="served")
+        (run,) = self.runs()
+        self.assertEqual({p.read_bytes() for p in run.glob("with/*.deb")}, {b"served dependency"})
+        self.assertEqual([line[0] for line in self.releases()], ["release-mutter"])
+
+    def test_released_versions_are_not_built_again(self):
+        ldi, mutter = (f"{v}+nativehdr{self.revision}" for v in (self.ldi_version, self.mutter_version))
+        self.run_rebuild(RELEASED=f"{ldi} {mutter}")
+        self.assertFalse(self.work.exists())
+        _, stderr = self.run_rebuild(expected=1, RELEASED=ldi)
+        self.assertIn("released but not served yet", stderr)
+        self.assertFalse(self.work.exists())
+        self.run_rebuild(expected=1, RELEASED="draft")
+        self.assertFalse(self.work.exists())
+        self.assertEqual(self.releases(), [])
 
     def test_build_failure_preserves_partial_output_and_diagnostics(self):
         self.run_rebuild(expected=1, FAIL_BUILD="yes")
@@ -241,7 +270,7 @@ if os.environ.get("FAIL_PUBLISH") == "yes":
         self.assertEqual((out / "partial").read_bytes(), b"partial bytes")
         self.assertIn("private full build diagnostic", (out / "invocation.log").read_text())
         self.assertFalse(out.with_suffix(".manifest.json").exists())
-        self.run_rebuild(PUBLISHED="yes")
+        self.run_rebuild(LDI_STATE="served", MUTTER_STATE="served")
         self.assertEqual((out / "partial").read_bytes(), b"partial bytes")
 
     def test_manifest_detects_changed_missing_and_additional_bytes(self):

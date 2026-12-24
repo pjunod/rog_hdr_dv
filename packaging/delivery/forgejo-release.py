@@ -92,8 +92,28 @@ def package_tag(manifest, project, channel, debs):
         raise ValueError("\n".join(errors))
     if len({(deb.source, deb.version) for deb in debs}) != 1:
         raise ValueError("one source release must carry one Debian source and version")
-    version = debs[0].version.replace("_", "_u").replace(":", "_c").replace("~", "_t")
-    return channel["tag_prefix"] + version
+    return version_tag(channel, debs[0].version)
+
+
+def version_tag(channel, version):
+    return channel["tag_prefix"] + version.replace("_", "_u").replace(":", "_c").replace("~", "_t")
+
+
+def release_state(manifest, project, version, server, token):
+    """"released" or "absent"; an unfinished draft needs a person."""
+    channel, api, request, _ = project_release_api(manifest, project, server, token)
+    tag = version_tag(channel, version)
+    try:
+        with request(f"{api}/releases/tags/{quote(tag, safe='')}") as response:
+            release = json.load(response)
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        error.close()
+        return "absent"
+    if release["draft"]:
+        raise ValueError(f"{tag} is an unfinished draft from an interrupted run; delete it to build that version again")
+    return "released"
 
 
 def retrieve(manifest, project, tag, output, server, token, *,
@@ -225,13 +245,16 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--attach", action="store_true", help="attach a CI release instead of retrieving one")
     mode.add_argument("--publish", action="store_true", help="retrieve and publish an explicitly approved release")
+    mode.add_argument("--state", metavar="VERSION", help="print whether a package version is already released")
     parser.add_argument("--expected-commit", help="approved full Git commit of the release tag")
     parser.add_argument("--expected-checksums-sha256", help="approved SHA-256 of the release SHA256SUMS attachment")
-    parser.add_argument("ref", help="release tag for retrieval or checkout commit for attachment")
-    parser.add_argument("directory", type=Path)
+    parser.add_argument("ref", nargs="?", help="release tag for retrieval or checkout commit for attachment")
+    parser.add_argument("directory", nargs="?", type=Path)
     args = parser.parse_args()
     pins = (args.expected_commit, args.expected_checksums_sha256)
-    if args.attach and any(pin is not None for pin in pins):
+    if (args.state is None) != (args.directory is not None) or (args.state is not None and args.ref is not None):
+        parser.error("--state takes only a version; every other mode takes a release or commit and a directory")
+    if (args.attach or args.state) and any(pin is not None for pin in pins):
         parser.error("approval pins apply only when retrieving a release")
     if (args.publish or any(pin is not None for pin in pins)) and not all(pins):
         parser.error("release approval requires --expected-commit and --expected-checksums-sha256")
@@ -240,7 +263,9 @@ def main():
         if errors := delivery.validate(manifest):
             raise ValueError("\n".join(errors))
         server, token = os.environ["ROG_APT_FORGEJO_URL"], os.environ["ROG_APT_FORGEJO_TOKEN"]
-        if args.attach:
+        if args.state is not None:
+            print(release_state(manifest, args.project, args.state, server, token))
+        elif args.attach:
             attach(manifest, args.project, args.directory, args.ref, server, token)
         else:
             host = os.environ["ROG_APT_HOST"] if args.publish else None

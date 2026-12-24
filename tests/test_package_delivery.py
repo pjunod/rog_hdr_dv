@@ -611,7 +611,7 @@ class AutomaticIntakeTests(unittest.TestCase):
             self.check()
 
     def test_only_the_newest_release_of_the_automatic_source_is_considered(self):
-        binaries = auto_publish.automatic_binaries(self.manifest, "plurx", self.channel)
+        binaries = auto_publish.automatic_binaries(self.manifest, "plurx", "plurx-player")
         older = self.make_release("0.5.17-1", "plurx-player", created="2026-12-20T00:00:00Z")
         runtime = self.make_release("8.1.3-1", "plurx-cinema-jellyfin-runtime", created="2026-12-23T00:00:00Z")
         mixed = self.make_release("0.5.19-1", "plurx-player", "plurx-cinema-jellyfin-runtime",
@@ -635,7 +635,7 @@ class AutomaticIntakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state, patch.object(
                 auto_publish.forgejo_release, "project_release_api", side_effect=api) as opened:
             self.assertEqual(auto_publish.intake(self.manifest, Path(state), "", ""), 1)
-        self.assertEqual([call.args[1] for call in opened.call_args_list], ["plurx", "rog_audio"])
+        self.assertEqual([call.args[1] for call in opened.call_args_list], ["plurx", "rog_audio", "rog_hdr_dv", "rog_hdr_dv"])
 
     def test_files_swapped_during_the_download_are_refused(self):
         for number, asset in enumerate(self.release["assets"]):
@@ -653,7 +653,8 @@ class AutomaticIntakeTests(unittest.TestCase):
                     None, "", lambda path: io.BytesIO(json.dumps(self.answers[path]).encode()), None)), patch.object(
                 auto_publish.forgejo_release, "retrieve", side_effect=retrieve):
             manifest = copy.deepcopy(self.manifest)
-            del manifest["release_channels"]["rog_audio"]
+            for project in ("rog_audio", "rog_hdr_dv"):
+                del manifest["release_channels"][project]
             self.assertEqual(auto_publish.intake(manifest, Path(state), "", ""), 1)
             self.assertEqual(list((Path(state) / "ready").iterdir()), [])
             self.answers[f"/releases/tags/{tag}"] = self.release
@@ -666,10 +667,42 @@ class AutomaticIntakeTests(unittest.TestCase):
             manifest = copy.deepcopy(self.manifest)
             manifest["release_channels"][project] = {
                 "repository": "example/project", "tag_prefix": "example-deb-",
-                "automatic": {"source": source, "workflow": "build.yml"}}
+                "automatic": {"sources": [source], "workflow": "build.yml"}}
             with self.subTest(source):
                 self.assertTrue(any("not one non-kernel source" in e for e in delivery.validate(manifest)))
-        self.assertEqual(set(auto_publish.automatic_channels(self.manifest)), {"plurx", "rog_audio"})
+        self.assertEqual(set(auto_publish.automatic_channels(self.manifest)), {"plurx", "rog_audio", "rog_hdr_dv"})
+        for sources in ([], ["plurx-player", "plurx-player"], "plurx-player", [1]):
+            manifest = copy.deepcopy(self.manifest)
+            manifest["release_channels"]["plurx"]["automatic"]["sources"] = sources
+            with self.subTest(sources):
+                self.assertTrue(any("invalid automatic publication rules" in e for e in delivery.validate(manifest)))
+
+
+class ReleaseStateTests(unittest.TestCase):
+    """The rebuild asks before building; an unfinished draft must stop it."""
+
+    def state(self, answer):
+        seen = []
+
+        def request(url):
+            seen.append(url)
+            if isinstance(answer, int):
+                raise HTTPError(url, answer, "", {}, io.BytesIO())
+            return io.BytesIO(json.dumps(answer).encode())
+
+        with patch.object(auto_publish.forgejo_release, "project_release_api", return_value=(
+                {"tag_prefix": "x-deb-"}, "api", request, "")):
+            result = auto_publish.forgejo_release.release_state({}, "p", "1:2~rc1-1", "", "")
+        self.assertEqual(seen, ["api/releases/tags/x-deb-1_c2_trc1-1"])
+        return result
+
+    def test_states(self):
+        self.assertEqual(self.state(404), "absent")
+        self.assertEqual(self.state({"draft": False}), "released")
+        with self.assertRaisesRegex(ValueError, "unfinished draft"):
+            self.state({"draft": True})
+        with self.assertRaises(HTTPError):
+            self.state(500)
 
 
 class PublisherTests(unittest.TestCase):
@@ -912,8 +945,43 @@ class AutomaticPublisherTests(unittest.TestCase):
                 (added,) = set(self.handled()) - known
                 self.assertEqual(self.handled()[added]["outcome"], "refused")
                 self.assertEqual(self.served(), before)
-        self.offer("6.0-1", project="rog_hdr_dv")
+        self.offer("6.0-1", project="asus-rog")
         self.assertEqual(self.sign().returncode, 0)
+        self.assertEqual(self.served(), before)
+
+    def offer_rebuild(self, directory):
+        (deb, *_) = directory.glob("*.deb")
+        tag = "rog-hdr-dv-ubuntu-deb-" + deb.name.split("_")[1]
+        bundle = self.ready / f"rog_hdr_dv--{tag}"
+        directory.rename(bundle)
+        (bundle / "release.json").write_text(json.dumps({
+            "forgejo_repository": "pjunod/rog_hdr_dv", "tag": tag, "source_commit": "a" * 40,
+            "package_sha256": {deb.name: publish.sha256(deb) for deb in bundle.glob("*.deb")}}))
+        (bundle / "origin.json").write_text('{"run": 9}')
+        return bundle
+
+    def test_each_rebuilt_source_is_published_whole_and_alone(self):
+        self.offer_rebuild(PublisherTests.release(self, "v18", "nativehdr18"))
+        mutter = self.debs / "mutter"
+        mutter.mkdir()
+        entry = next(e for e in delivery.load_manifest()["packages"] if e["source"] == "mutter")
+        for name in entry["binaries"]:
+            make_deb(mutter, name, "51.0-1ubuntu3+nativehdr18", *delivery.binary_architectures(entry, name), "mutter")
+        self.offer_rebuild(mutter)
+        result = self.sign()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.served()), 6 + len(entry["binaries"]))
+        before = self.served()
+
+        incomplete = PublisherTests.release(self, "v19", "nativehdr19")
+        (incomplete / "libdisplay-info-bin_0.3.0-1+nativehdr19_i386.deb").unlink()
+        self.offer_rebuild(incomplete)
+        mixed = PublisherTests.release(self, "v20", "nativehdr20")
+        make_deb(mixed, "mutter", "0.3.0-1+nativehdr20", "amd64", "mutter")
+        self.offer_rebuild(mixed)
+        self.assertEqual(self.sign().returncode, 1)
+        reasons = [e.get("reason", "") for e in self.handled().values() if e["outcome"] == "refused"]
+        self.assertEqual(len(reasons), 2)
         self.assertEqual(self.served(), before)
 
     def test_links_in_a_bundle_are_not_followed(self):

@@ -1,0 +1,31 @@
+# Fail when Ubuntu has a newer source than the reviewed one, or when the signed
+# APT repository does not serve a managed family complete at its reviewed
+# version. It runs daily, late enough for that morning's rebuild to be
+# published, and not on pushes: a rebuild needs up to two hours to arrive.
+name: Ubuntu package monitor
+
+on:
+  schedule:
+    - cron: "23 10 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ubuntu-package-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    if: github.server_url != 'https://github.com'
+    runs-on: [self-hosted, lab]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Refuse an unnoticed Ubuntu update or an undelivered package
+        # The repository's address, read-only password and CA certificate.
+        env:
+          ROG_APT_REPOSITORY_URL: ${{ secrets.ROG_APT_REPOSITORY_URL }}
+          ROG_APT_READER_PASSWORD: ${{ secrets.ROG_APT_READER_PASSWORD }}
+          ROG_APT_CA: ${{ secrets.ROG_APT_CA }}
+        run: bash packaging/ubuntu/monitor.sh
