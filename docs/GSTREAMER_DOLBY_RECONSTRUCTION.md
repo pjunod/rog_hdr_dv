@@ -213,7 +213,7 @@ The [negotiation probe](../packaging/gstreamer-gtk-dovi/negotiation-probe.c) pas
 version, including the pre-start, unfiltered-reverse and overlay-pairing controls. Since `0.1.0+rogdv12` it has 175
 and also requires every unmapped picture to be released. The coherent family is
 core `0.1.0+rogdv10`, sink `0.15.2-1ubuntu2+rogdv5.6` and Showtime `50.0-2+rogdv5.10`, with the
-base `rogdv3`, good `rogdv3` and bad/extra `rogdv8` pins in [qualified-pipeline.json](../packaging/gstreamer-gtk-dovi/package-inputs/qualified-pipeline.json).
+base `rogdv4`, good `rogdv4` and bad/extra `rogdv13` pins in [qualified-pipeline.json](../packaging/gstreamer-gtk-dovi/package-inputs/qualified-pipeline.json).
 Browser results are in [WebKitGTK clear video and native HDR](WEBKIT_NATIVE_HDR.md#runtime-qualification).
 
 These runs used private process overlays and owned GPU-backed compositors, not the user's desktop. They establish digital composition and same-picture retention, not physical panel accuracy or browser playback. No candidate package was installed on the host; the installed 45-package release is unchanged.

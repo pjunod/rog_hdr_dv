@@ -1,6 +1,6 @@
 # Status — what is working and what remains
 
-**December 24, 2026 — two playback faults found by the first player matrix attempt are fixed in source.**
+**December 24, 2026 — two playback faults found by the first player matrix attempt are fixed and released.**
 Both are in the signed APT repository and installed on the ROG since December 24. `gst-gtk-dovi-map +rogdv12` stops the GTK
 Dolby mapper from keeping every picture it does not map, about 7 MB per 1080p
 frame in GTK video, Showtime and software-decoded WebKit. Patch 0024 for

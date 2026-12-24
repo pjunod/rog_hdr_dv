@@ -1,5 +1,5 @@
 {
-  "title": "GStreamer mapper leak and h265parse repeated caps query: private builds and tests",
+  "title": "GStreamer mapper leak and h265parse repeated caps query: builds, tests and release",
   "date": "2026-12-24",
   "scope": "Private container builds and playback on a private headless Mutter, before and after publication and installation. No panel cadence claim.",
   "mapper": {
