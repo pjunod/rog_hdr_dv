@@ -735,6 +735,8 @@ No verdict. The stock pass started at 00:01 and was stopped after 14 of 73 cells
   - `h264parse` has the same comparison. No H.264 file has been tested for it.
   - **[evidence limit]** The headless runs show decoding, delivery and memory use. They say nothing about cadence on the panel.
 - **Windowed Plurx is uneven on stock.** Holds alternate between 8 and 12 refreshes where 10 is ideal (520 and 516 of 1,082 intervals), so 97% depart from gate W's model by two or more. The November 28 recording has a similar spread, so the television attached since then is not the cause.
+  - **[measured, December 24, from the same recording]** The fault is on the compositor side. mpv commits every picture 10 refreshes apart, and its rendering finishes 0.83 ms (median) after the commit for short and long holds alike. Its commit-timer targets are already 25–33 ms in the past, so they hold nothing back. Commit to display then takes 4.7 ms before an 8-refresh hold and 13.1 ms before a 12-refresh one (455 and 453 frames).
+  - Mutter's own GPU work ends before its last atomic ioctl in both cases. The kernel's plane update follows that ioctl by 0.59 ms for the short holds and 5.80 ms for the long ones. **[inference]** On every second picture Mutter aims two refreshes later and holds a finished frame until then. Which rule in the frame clock alternates is not established, and neither is whether vrrrepeat13 changes it. Gate W measures that in the matrix.
 
 **[evidence limit]** The pass ran with a television attached; the measured windows opened on the panel. The rehearsals used 10 s cells and are not matrix evidence.
 
