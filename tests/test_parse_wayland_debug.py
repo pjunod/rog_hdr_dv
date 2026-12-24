@@ -90,6 +90,36 @@ class Parse(unittest.TestCase):
         data = wl.parse(lines)[7]
         self.assertEqual([row[0] for row in data["presented"]], [5000 + k for k in range(48)])
 
+    @staticmethod
+    def pictures(*pictures):
+        """Each picture: a buffer commit, then a bufferless one, each with feedback and its outcome."""
+        lines, fb = [], 40
+        for number, outcomes in enumerate(pictures):
+            for step, outcome in enumerate(outcomes):
+                if not step:
+                    lines.append(f"[1.{number}]  -> wl_surface#7.attach(wl_buffer#9, 0, 0)")
+                lines.append(f"[1.{number}]  -> wp_presentation#5.feedback(wl_surface#7, new id wp_presentation_feedback#{fb + step})")
+                lines.append(f"[1.{number}]  -> wl_surface#7.commit()")
+            for step, outcome in enumerate(outcomes):
+                lines.append(f"[1.{number}] wp_presentation_feedback#{fb + step}." + (
+                    "discarded()" if outcome is None else f"presented(0, {outcome}, 0, 0, 0, 0, 7)"))
+        return wl.parse(lines)[7]
+
+    def test_picture_carried_by_a_bufferless_commit_is_presented(self):
+        data = self.pictures((None, 10), (None, 11))
+        self.assertEqual([row[0] for row in data["presented"]], [10, 11])
+        self.assertEqual(data["discarded"], 0)
+
+    def test_picture_discarded_only_when_every_commit_was(self):
+        data = self.pictures((None, 10), (None, None), (None, 12))
+        self.assertEqual([row[0] for row in data["presented"]], [10, 12])
+        self.assertEqual((data["discarded"], data["discarded_after"]), (1, [10]))
+
+    def test_later_feedback_of_a_shown_picture_is_ignored(self):
+        data = self.pictures((10, 11), (12, None))
+        self.assertEqual([row[0] for row in data["presented"]], [10, 12])
+        self.assertEqual(data["discarded"], 0)
+
     def test_no_feedback_is_incomplete(self):
         lines = ["[1.000] {Default Queue}  -> wl_surface#7.commit()"]
         result = wl.report(wl.parse(lines), Fraction(24))
@@ -113,6 +143,18 @@ class Tail(unittest.TestCase):
         self.assertEqual(result["discarded"], 12)
         # windows [5 s, 15 s]: discards after the presentations at k = 150 .. 450
         self.assertEqual(result["discarded_in_window"], 6)
+
+
+class FlipMatch(unittest.TestCase):
+    def test_two_pictures_on_one_flip_count_once(self):
+        result = wl.flip_match([1.0, 2.0, 2.0001, 9.0], [0.5, 1.0002, 2.0, 3.0])
+        self.assertEqual((result["inside_trace"], result["matched"]), (3, 2))
+
+    def test_far_flip_does_not_match(self):
+        self.assertEqual(wl.flip_match([1.0], [0.9, 1.001])["matched"], 0)
+
+    def test_empty_trace_matches_nothing(self):
+        self.assertEqual(wl.flip_match([1.0], [])["fraction"], 0.0)
 
 
 class ClockId(unittest.TestCase):

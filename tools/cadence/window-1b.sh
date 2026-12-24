@@ -55,7 +55,7 @@ echo "window-1b: $N runs of ${SECS} s (fullscreen players ${FS_SECS} s), ETA at 
 
 # Refuse before touching anything if any output already exists.
 PREFLIGHT=logs/window-1b-preflight
-for f in "$PREFLIGHT" runs/preflight-fs-24; do
+for f in "$PREFLIGHT" runs/preflight-fs-24 "$PREFLIGHT-showtime" runs/preflight-showtime-fs-24; do
   [ -e "$f" ] && { echo "refusing to start: $f exists"; exit 2; }
 done
 for l in $LABELS; do
@@ -70,6 +70,10 @@ for r in $RATES; do
     [ -e "$f" ] || { echo "missing: $f (pages come from tools/make_webkit_page.py fixtures)"; exit 2; }
   done
 done
+# GTK requests no presentation feedback for Showtime's offloaded video, so its
+# cells add it (tools/feedback_shim.c, measurement only).
+SHIM=$PWD/tools/feedback_shim.so
+[ -e "$SHIM" ] || { echo "missing: $SHIM (build tools/feedback_shim.c as its header says)"; exit 2; }
 mkdir -p logs runs
 sudo -n true || { echo "sudo -n is not usable"; exit 2; }
 
@@ -103,6 +107,27 @@ plurx() { # LABEL MODE RATE [EXTRA mpv options...]  (PLURX_SECS, when set, overr
     --script=$P --length=$ps "$@" "$F/cadence-hdr10-$r-1920x1080-660s.mp4"
 }
 
+showtime() { # LABEL MODE RATE SECONDS
+  if [ "$2" = fs ]; then
+    # batch 2: the call returned () but the run exited rc=1 and VRR never engaged;
+    # the call is kept, retried until Showtime's window is on the bus. The
+    # validity check after the run decides whether fullscreen took effect.
+    (
+      n=0
+      while [ $n -lt 25 ]; do
+        sleep 1; n=$((n + 1))
+        # Calling a name nobody owns makes D-Bus start a second, windowless
+        # Showtime, and the measured one then exits as "already running".
+        gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+          --method org.freedesktop.DBus.NameHasOwner org.gnome.Showtime 2>/dev/null | grep -q true || continue
+        gdbus call --session --dest org.gnome.Showtime --object-path /org/gnome/Showtime/window/1 \
+          --method org.gtk.Actions.Activate toggle-fullscreen "[]" "{}" > logs/$1.dbus 2>&1 && break
+      done
+    ) &
+  fi
+  run "$1" "$4" env LD_PRELOAD="$SHIM" showtime "$F/cadence-hdr10-$3-1920x1080-660s.mp4"
+}
+
 # Preflight: a pass is worth its 1.6 hours only if fullscreen playback engages
 # VRR on the panel. One short run proves it before the first measured cell; it
 # is not a matrix cell and stays out of runs/.
@@ -120,6 +145,13 @@ case $PRE in
 esac
 python3 tools/presentation_cadence.py validity "$PREFLIGHT/capture.json" --min-on-seconds 7 \
   || refuse "the preflight did not keep VRR on"
+
+# The added feedback must report real page flips on this panel and compositor.
+PREFLIGHT=$PREFLIGHT-showtime
+showtime preflight-showtime-fs-24 fs 24 15
+mv runs/preflight-showtime-fs-24 "$PREFLIGHT"
+python3 tools/parse_wayland_debug.py "$PREFLIGHT/wayland-debug.log" --rate 24 --match-flips "$PREFLIGHT/trace.txt" \
+  > "$PREFLIGHT/flip-match.json" || refuse "Showtime's added presentation feedback does not match the page flips"
 
 # H3: do the on-screen display or the pointer cause extra flips?
 plurx h3-osd-fs-24 fs 24 --osd-level=3 '--osd-msg3=cadence ${playback-time} ${estimated-vf-fps} ${avsync}'
@@ -154,24 +186,7 @@ for r in $RATES; do
     if [ $m = fs ]; then fsflag=--fullscreen; wkflag=--full-screen; else fsflag=; wkflag=; fi
     # shellcheck disable=SC2086
     run gtkvideo-$m-$r $s python3 tools/gtk_video_window.py "$f" $s $fsflag
-    if [ $m = fs ]; then
-      # batch 2: the call returned () but the run exited rc=1 and VRR never engaged;
-      # the call is kept, retried until Showtime's window is on the bus. The
-      # validity check after the run decides whether fullscreen took effect.
-      (
-        n=0
-        while [ $n -lt 25 ]; do
-          sleep 1; n=$((n + 1))
-          # Calling a name nobody owns makes D-Bus start a second, windowless
-          # Showtime, and the measured one then exits as "already running".
-          gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
-            --method org.freedesktop.DBus.NameHasOwner org.gnome.Showtime 2>/dev/null | grep -q true || continue
-          gdbus call --session --dest org.gnome.Showtime --object-path /org/gnome/Showtime/window/1 \
-            --method org.gtk.Actions.Activate toggle-fullscreen "[]" "{}" > logs/showtime-fs-$r.dbus 2>&1 && break
-        done
-      ) &
-    fi
-    run showtime-$m-$r $s showtime "$f"
+    showtime showtime-$m-$r $m $r $s
     # shellcheck disable=SC2086
     listed "$m-$r" "$WEBKIT_CELLS" && run webkit-$m-$r $s $WEBKIT $wkflag --autoplay-policy=allow "$page"
   done

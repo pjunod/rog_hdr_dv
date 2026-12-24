@@ -8,7 +8,8 @@ frame in GTK video, Showtime and software-decoded WebKit. Patch 0024 for
 every repeated header, which froze default WebKit on all-keyframe clips and
 stalled it at keyframes in ordinary ones. The December 23 matrix attempt itself
 stopped during the stock pass: no verdict, and vrrrepeat13 stays uninstalled.
-Showtime's frames still need a measurement before it is repeated.
+Showtime's frames can now be measured, checked so far only on a private headless
+compositor. The matrix can be repeated once both fixes are installed.
 [Findings](FRAME_RATE_MATCHING.md#december-23--first-matrix-attempt-stopped-during-the-stock-pass).
 
 **December 23, 2026 — Mutter and libdisplay-info rebuilds use the signed APT repository.**
