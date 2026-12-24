@@ -101,6 +101,54 @@ pipeline_control (const gchar *format, const gchar *memory, gboolean marked)
   gst_object_unref (pipeline);
 }
 
+static void
+count_release (gpointer count, GstMiniObject *object)
+{
+  (void) object;
+  g_atomic_int_inc ((gint *) count);
+}
+
+/* A picture the element does not map leaves as the same buffer. Every one has
+ * to be freed: an extra reference here keeps the decoder's whole picture. */
+static void
+unmapped_release_control (const gchar *format, const gchar *memory)
+{
+  enum { PICTURES = 48 };
+  GstElement *pipeline = gst_pipeline_new (NULL);
+  GstElement *src = gst_element_factory_make ("appsrc", NULL);
+  GstElement *map = gst_element_factory_make ("gtkdovimap", NULL);
+  GstElement *sink = gst_element_factory_make ("fakesink", NULL);
+  GstCaps *caps = caps_for (format, memory, FALSE);
+  gint released = 0;
+
+  g_object_set (src, "caps", caps, "format", GST_FORMAT_TIME, NULL);
+  g_object_set (sink, "sync", FALSE, "async", FALSE, "enable-last-sample", FALSE, NULL);
+  gst_caps_unref (caps);
+  gst_bin_add_many (GST_BIN (pipeline), src, map, sink, NULL);
+  require (gst_element_link_many (src, map, sink, NULL), "release control links");
+  GstBus *bus = gst_element_get_bus (pipeline);
+  gst_element_set_state (pipeline, GST_STATE_PLAYING);
+  for (guint i = 0; i < PICTURES; i++) {
+    GstBuffer *buffer = gst_buffer_new_allocate (NULL, 768, NULL);
+    GST_BUFFER_PTS (buffer) = i * GST_SECOND / 24;
+    GST_BUFFER_DURATION (buffer) = GST_SECOND / 24;
+    gst_mini_object_weak_ref (GST_MINI_OBJECT_CAST (buffer), count_release, &released);
+    gst_app_src_push_buffer (GST_APP_SRC (src), buffer);
+  }
+  gst_app_src_end_of_stream (GST_APP_SRC (src));
+  GstMessage *message = gst_bus_timed_pop_filtered (bus, 10 * GST_SECOND,
+      GST_MESSAGE_EOS | GST_MESSAGE_ERROR);
+  require (message && GST_MESSAGE_TYPE (message) == GST_MESSAGE_EOS,
+      "release control plays to the end");
+  if (message) gst_message_unref (message);
+  gst_element_set_state (pipeline, GST_STATE_NULL);
+  gst_object_unref (bus);
+  gst_object_unref (pipeline);
+  g_print ("RELEASE memory=%s pushed=%d released=%d\n",
+      memory ? memory : "SystemMemory", PICTURES, g_atomic_int_get (&released));
+  require (g_atomic_int_get (&released) == PICTURES, "every unmapped picture is released");
+}
+
 typedef struct {
   GstCaps *offered;
   gboolean normalize_stream_fields;
@@ -652,6 +700,8 @@ main (int argc, char **argv)
   pipeline_control ("NV12", "memory:DMABuf", TRUE);
   pipeline_control ("NV21", NULL, FALSE);
   pipeline_control ("NV12", "memory:DMABuf", FALSE);
+  unmapped_release_control ("NV21", NULL);
+  unmapped_release_control ("NV12", "memory:DMABuf");
   g_print ("RESULT checks=%u failures=%u\n", checks, failures);
   return failures ? 1 : 0;
 }

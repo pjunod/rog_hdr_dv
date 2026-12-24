@@ -102,7 +102,7 @@ class RecordedReleases(unittest.TestCase):
         self.assertEqual(pins['libgstgtk-dovi-core0'], repack.recipe.CORE_VERSION)
         self.assertEqual(pins['gstreamer1.0-gtk4'], '0.15.2-1ubuntu2+rogdv5.8+depfix4+ccm001')
         self.assertEqual(pins['libgtk-4-1'], '4.24.1+ds-1+rogdv7')
-        self.assertEqual(pins['gstreamer1.0-plugins-bad'], '1.28.6-1ubuntu1+rogdv12')
+        self.assertEqual(pins['gstreamer1.0-plugins-bad'], '1.28.6-1ubuntu1+rogdv13')
 
     def test_cohort_releases_sort_after_their_base_release(self):
         base = '1-1+rogdv5'

@@ -1,3 +1,14 @@
+gst-gtk-dovi-map (0.1.0+rogdv12) UNRELEASED; urgency=medium
+
+  * Return an unmapped picture without taking another reference. The base
+    class releases the input only when the output is a different buffer, so
+    every picture without Dolby mapping stayed allocated: about 7 MB per
+    1080p HDR10 frame in GtkVideo.
+  * Require libplacebo-rog387 1.0.0+private20261108-4 or later, the floor the
+    +ccm001 re-release already carried.
+
+ -- ROG HDR contributors <rog-hdr@invalid>  Wed, 23 Dec 2026 12:15:00 -0500
+
 gst-gtk-dovi-map (0.1.0+rogdv11) UNRELEASED; urgency=medium
 
   * Let the renderer decide whether a Profile 7 master is reconstructed.

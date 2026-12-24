@@ -1,0 +1,97 @@
+{
+  "title": "GStreamer mapper leak and h265parse repeated caps query: private builds and tests",
+  "date": "2026-12-24",
+  "scope": "Private container builds and playback on a private headless Mutter, before publication or installation. No panel cadence claim.",
+  "mapper": {
+    "source": "gst-gtk-dovi-map 0.1.0+rogdv12",
+    "probe": {
+      "checks": 175,
+      "previous_source_failures": 2,
+      "previous_source_pictures_released": "0 of 48, SystemMemory and DMABuf",
+      "fixed_failures": 0,
+      "fixed_pictures_released": "48 of 48, SystemMemory and DMABuf"
+    },
+    "rebuild_identical": true,
+    "packages_sha256": {
+      "gstreamer1.0-gtk-dovi": "a55a3c8adadc21c7526fa97aacf12f7c8a7158827f126d87f82d9ac63b087d80",
+      "libgstgtk-dovi-core0": "5de7331eeac104ef6a35b42a6cb31f4411e97cda7c6261d505a998d23cfdf924",
+      "libgstgtk-dovi-core-dev": "b6eb812aa39c511a43153bea3efda14aebaaa79458c507ed1fe280c104d3bb97"
+    },
+    "players_12s_dmabuf_handles": {
+      "gtkvideo": {
+        "installed_rogdv11": "138, rising",
+        "rogdv12": "16, steady"
+      },
+      "showtime": {
+        "installed_rogdv11": "257, rising",
+        "rogdv12": "17, steady"
+      },
+      "webkit_software_decoding": {
+        "installed_rogdv11": "325, rising",
+        "rogdv12": "no process above 13",
+        "frames": "303 of 303 both ways"
+      }
+    }
+  },
+  "h265parse": {
+    "patch": "patches/ubuntu-gst-plugins-bad-rpu/0024-h265parse-compare-the-profile-without-upstream-codec-data.patch",
+    "package_version": "1.28.6-1ubuntu1+rogdv13",
+    "candidate_tree": "689b59e8d07e157b653a507f72f4c19f086ad8ae",
+    "unit_tests": {
+      "checks": 26,
+      "without_patch_failures": 1,
+      "without_patch_repeated_queries": "16 in 8 pictures",
+      "with_patch_failures": 0,
+      "h264parse_suites": "pass on both"
+    },
+    "package_comparison": "dependencies and file lists of the five installed binary packages equal +rogdv12",
+    "package_tests": "the package build ran with nocheck; the parser suites ran separately on the same source",
+    "packages_sha256": {
+      "gstreamer1.0-plugins-bad": "33ca6fe57f366f28303c892510c5229a4d5d3a1f31f9ec0812707ed960109755",
+      "libgstreamer-plugins-bad1.0-0": "819b291d4af12c42da1847f5fb978288a37c9894ac49a9a085149c45708a3c9c",
+      "gstreamer1.0-plugins-extra": "fbbe16cdc543df238d679ab9c196eb0143884a424ff0364d5e66d2a53e220313",
+      "libgstreamer-plugins-extra1.0-0": "0a79e491a5eeaa04b731bd64ca53c3fd78e3338a022adbf33898d7e81cf64a8c",
+      "gir1.2-gst-plugins-extra-1.0": "72f6837910fc23e0c6d6b3d1f3bf2a52c26a7a05a32b16bcd30bef044a29530b"
+    },
+    "webkit_default_page_counters": {
+      "parser_comparison_both_with_mapper_rogdv12": {
+        "without_patch": {
+          "24000/1001": "1 frame shown, 2 dropped",
+          "60": "1 frame shown, 2 dropped"
+        },
+        "with_patch": {
+          "24000/1001": "158 in 6.6 s, 0 dropped",
+          "60": "638 in 10.7 s, 0 dropped"
+        },
+        "ms_per_repeated_header_with_patch": "at most 0.1 after the first query"
+      },
+      "separate_run_of_the_packaged_rogdv13": {
+        "24000/1001": "133 in 5.57 s, 0 dropped",
+        "60": "325 in 5.59 s, 0 dropped",
+        "50": "323 in 6.62 s, 0 dropped",
+        "repeated-header film clip": "159 in 6.60 s, 0 dropped"
+      }
+    }
+  },
+  "limits": [
+    "one run per arm",
+    "headless compositor: decoding, delivery and memory only",
+    "no H.264 file tested"
+  ],
+  "showtime_feedback": {
+    "headless_fullscreen_24000/1001": {
+      "pictures_presented": 267,
+      "expected": 267.1,
+      "discarded": 0
+    },
+    "pairs_of_native_and_added_feedback_with_identical_times": "607 of 607 (Showtime 389, mpv 218)",
+    "native_feedback_against_page_flips": {
+      "recordings": 14,
+      "stock": 10,
+      "vrrrepeat13": 4,
+      "worst_ms": 0.48
+    },
+    "parser_old_against_new": "24 of 24 recordings identical, 17 with frames"
+  },
+  "raw_logs": "Private; the counts here were read from them."
+}

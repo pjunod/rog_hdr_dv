@@ -2,7 +2,7 @@
 """Per-cell gates for the player matrix: stock and candidate receipts in, verdicts out.
 
 usage: matrix_gates.py RECEIPT_STOCK.json RECEIPT_CAND.json OUT.json
-                       [--fs-window S] [--win-window S]
+                       [--fs-window S] [--win-window S] [--rates "R ..."]
 
 Both receipts come from summarise_runs.py. Every gate reads the run's
 `client` section (per-source-frame wp_presentation feedback), never `flips`:
@@ -70,7 +70,9 @@ W-regress (win cells only, reported separately, counts toward the verdict)
 
 A cell passes when no gate fails. Overall: "met" when every project cell
 passes and every project cell of the stock receipt is present in the
-candidate; otherwise "not met" with the failing and missing cells listed.
+candidate. --rates "24000-1001 24 ..." names the pre-registered rates: every
+project player's fs and win cell at each must then be present too, so a cell
+left out of both passes also counts as missing. Otherwise "not met" with the failing and missing cells listed.
 Unchecked gates never fail a cell and are listed.
 
 WebKit cells carry time_source "page-compositor surface": their presented
@@ -105,6 +107,7 @@ W_GE1_MARGIN = 0.01
 PERIODIC_TOLERANCE = 0.10
 PERIODIC_MULTIPLES = (1, 2, 3)
 BEAT_MAX_S = 60.0
+PROJECT_PLAYERS = ("plurxargs", "gtkvideo", "showtime", "webkit")
 LABEL = re.compile(r"^(?P<player>.+?)-(?P<mode>fs|win)-(?P<rate>\d+(?:-\d+)?)$")
 
 
@@ -316,13 +319,15 @@ def evaluate_cell(run, stock, windows=None):
     return cell
 
 
-def evaluate(stock_receipt, candidate_receipt, windows=None):
+def evaluate(stock_receipt, candidate_receipt, windows=None, rates=()):
     windows = dict(DEFAULT_WINDOWS if windows is None else windows)
     stock = {run["label"]: run for run in stock_receipt.get("runs", [])}
     cells = [evaluate_cell(run, stock.get(run["label"]), windows)
              for run in candidate_receipt.get("runs", [])]
     present = {cell["label"] for cell in cells}
-    missing = sorted(label for label in stock
+    expected = {f"{player}-{mode}-{rate}" for player in PROJECT_PLAYERS
+                for mode in ("fs", "win") for rate in rates}
+    missing = sorted(label for label in expected | set(stock)
                      if label not in present
                      and not label.startswith(("h7-", "h3-")))
     failing = [cell["label"] for cell in cells
@@ -348,15 +353,21 @@ def evaluate(stock_receipt, candidate_receipt, windows=None):
 
 
 def main(argv):
-    args, windows = [], dict(DEFAULT_WINDOWS)
+    args, windows, rates = [], dict(DEFAULT_WINDOWS), []
     rest = iter(argv[1:])
     for item in rest:
-        if item in ("--fs-window", "--win-window"):
+        if item in ("--fs-window", "--win-window", "--rates"):
             value = next(rest, None)
             if value is None:
                 print(f"{item} needs a value", file=sys.stderr)
                 return 2
-            windows[item[2:].split("-")[0]] = float(value)
+            if item == "--rates":
+                rates = value.split()
+                if not rates or not all(re.fullmatch(r"\d+(-\d+)?", rate) for rate in rates):
+                    print("--rates needs N or N-D values", file=sys.stderr)
+                    return 2
+            else:
+                windows[item[2:].split("-")[0]] = float(value)
         else:
             args.append(item)
     if len(args) != 3:
@@ -364,12 +375,16 @@ def main(argv):
         return 2
     stock = json.loads(Path(args[0]).read_text())
     candidate = json.loads(Path(args[1]).read_text())
-    result = evaluate(stock, candidate, windows)
+    result = evaluate(stock, candidate, windows, rates)
     Path(args[2]).write_text(json.dumps(result, indent=1) + "\n")
     for cell in result["cells"]:
         extra = f" ({cell['attribution']})" if cell.get("attribution") else ""
         print(f"{cell['label']:28} {cell['class']:10} {cell['verdict']}"
               f" {','.join(cell.get('failed_gates', []))}{extra}")
+    if result["missing_project_cells"]:
+        print("missing: " + " ".join(result["missing_project_cells"]))
+    if not rates:
+        print("warning: without --rates, cells missing from both passes go unnoticed; not a matrix verdict")
     print(f"overall: {result['overall']}")
     return 0 if result["overall"] == "met" else 1
 

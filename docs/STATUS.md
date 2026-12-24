@@ -1,5 +1,17 @@
 # Status — what is working and what remains
 
+**December 24, 2026 — two playback faults found by the first player matrix attempt are fixed in source.**
+Both are built as release packages; their APT publication follows the merge of this record. `gst-gtk-dovi-map +rogdv12` stops the GTK
+Dolby mapper from keeping every picture it does not map, about 7 MB per 1080p
+frame in GTK video, Showtime and software-decoded WebKit. Patch 0024 for
+`gst-plugins-bad1.0` stops `h265parse` from repeating a slow downstream query at
+every repeated header, which froze default WebKit on all-keyframe clips and
+stalled it at keyframes in ordinary ones. The December 23 matrix attempt itself
+stopped during the stock pass: no verdict, and vrrrepeat13 stays uninstalled.
+Showtime's frames can now be measured, checked so far only on a private headless
+compositor. The matrix can be repeated once both fixes are installed.
+[Findings](FRAME_RATE_MATCHING.md#december-23--first-matrix-attempt-stopped-during-the-stock-pass).
+
 **December 23, 2026 — Mutter and libdisplay-info rebuilds use the signed APT repository.**
 The rebuild workflow now attaches finished packages to private Forgejo releases
 instead of the retired registry, and the automatic publisher accepts both

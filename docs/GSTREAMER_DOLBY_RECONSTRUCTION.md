@@ -209,8 +209,9 @@ client exercised. Each is fixed at its cause:
   thread that left Skia without a context and crashed the tile painter after a source change. The
   core now destroys devices on a thread of its own, one at a time.
 
-The [negotiation probe](../packaging/gstreamer-gtk-dovi/negotiation-probe.c) passes 169 checks,
-including the pre-start, unfiltered-reverse and overlay-pairing controls. The coherent family is
+The [negotiation probe](../packaging/gstreamer-gtk-dovi/negotiation-probe.c) passed 169 checks at that
+version, including the pre-start, unfiltered-reverse and overlay-pairing controls. Since `0.1.0+rogdv12` it has 175
+and also requires every unmapped picture to be released. The coherent family is
 core `0.1.0+rogdv10`, sink `0.15.2-1ubuntu2+rogdv5.6` and Showtime `50.0-2+rogdv5.10`, with the
 base `rogdv3`, good `rogdv3` and bad/extra `rogdv8` pins in [qualified-pipeline.json](../packaging/gstreamer-gtk-dovi/package-inputs/qualified-pipeline.json).
 Browser results are in [WebKitGTK clear video and native HDR](WEBKIT_NATIVE_HDR.md#runtime-qualification).

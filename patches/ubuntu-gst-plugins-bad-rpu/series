@@ -21,3 +21,4 @@
 0021-subtitle-renderers-ask-downstream-with-the-overlay-c.patch
 0022-Version-the-filtered-subtitle-renderer-overlay-query.patch
 0023-correct-DTS-core-surround-labels-in-dtsdec.patch
+0024-h265parse-compare-the-profile-without-upstream-codec-data.patch

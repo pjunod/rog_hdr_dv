@@ -564,7 +564,9 @@ static GstFlowReturn prepare (GstBaseTransform *base, GstBuffer *input, GstBuffe
     gst_gtk_dovi_source_lease_unref (lease); return GST_BASE_TRANSFORM_FLOW_DROPPED;
   }
   if (!s->known_stream || gst_buffer_n_memory (input) == 0) {
-    gst_gtk_dovi_source_lease_unref (lease); *output = gst_buffer_ref (input); return GST_FLOW_OK;
+    /* Same buffer, no extra reference: GstBaseTransform unrefs the input only
+     * when the output is a different buffer, so a ref here kept every picture. */
+    gst_gtk_dovi_source_lease_unref (lease); *output = input; return GST_FLOW_OK;
   }
   /* A negotiated Profile 5 stream remains IPT even if one picture loses its
    * immutable metadata. Never replace the required grade with a base decode. */

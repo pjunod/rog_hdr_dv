@@ -61,7 +61,8 @@ CLIENT_KEEP = ("nominal_ms", "span_s", "within_1ms_of_period", "held_over_period
                "fixed_refresh_departures", "fixed_refresh_departure_fraction",
                "fixed_refresh_departures_ge1", "fixed_refresh_departure_fraction_ge1",
                "discarded", "commits", "flags", "refresh_ns", "buffer_commit_interval_ms",
-               "surface", "discarded_in_window", "window_first_s", "window_last_s")
+               "surface", "discarded_in_window", "window_first_s", "window_last_s",
+               "subsurface", "pictures")
 
 
 def rate_of(label):
@@ -189,6 +190,8 @@ def receipt(run, skip, window, tail=0.0):
         confirmed, detail = webkit_playback(counts)
         out["playback_source"] = "page title"
     else:
+        if label.startswith("showtime-"):
+            out["time_source"] = "feedback added by feedback_shim.c"
         confirmed, detail = commit_playback(out.get("client"), rate)
         out["playback_source"] = "client commit rate"
     out["playback_confirmed"] = confirmed

@@ -10,6 +10,7 @@ Stdlib only; the player is not modified.
 """
 
 import argparse
+import bisect
 from collections import Counter
 import importlib.util
 import json
@@ -43,65 +44,126 @@ def wall_seconds(stamp):
 
 
 def parse(lines):
-    """Return {surface: {"presented", "discarded", "commits", "buffer_commits"}}.
+    """Return {surface: {"presented", "discarded", "commits", "buffer_commits", "subsurface"}}.
 
-    Only feedback requested in a commit that attached a buffer counts as a
-    presentation: Mesa's Vulkan WSI also sends an empty FIFO-barrier commit
-    per frame, whose feedback reports the same picture again. `buffer_commits`
-    holds the client-side time of each buffer commit (wall clock, for
-    intervals only). `discarded_after` holds, for each discarded feedback,
-    the latest presented time the surface had received by then (None before
-    the first), which places the discard in a presentation-clock window.
+    One result per picture, that is per commit that attached a buffer. A later
+    commit without a buffer keeps the same picture, and Mutter then discards
+    the earlier commit's feedback if it had not been painted yet, although the
+    picture is shown (GTK does this for every offloaded video frame). So a
+    picture is presented at the first `presented` among the feedback of its own
+    commit and of the bufferless commits that follow it, up to the surface's
+    next buffer. It is discarded only when all of that feedback was. Feedback
+    after a picture's first `presented` is ignored: Mesa's empty FIFO-barrier
+    commits report the same picture again. Only the first feedback of a commit
+    is read: mpv requests its own on the frame callback, and it can share a
+    commit with Mesa's. `buffer_commits` holds the client-side time of each
+    buffer commit (wall clock, for intervals only). `discarded_after` holds, for
+    each discarded picture, the latest presented time the surface had received
+    when its last feedback was discarded (None before the first), which places
+    the discard in a presentation-clock window.
     """
     surfaces = {}
-    feedback = {}       # feedback object id -> surface id
-    pending = {}        # surface -> {"attach": bool, "feedback": [ids]}
+    feedback = {}       # feedback object id -> [surface id, picture or None]
+    pending = {}        # surface -> {"attach": None or bool, "feedback": [ids]}
+    current = {}        # surface -> the picture its latest buffer holds
+    gone = 0            # destroyed surfaces, kept under "ID~N"
+
+    def settle(surface, picture):
+        """Count a picture as discarded once nothing can still present it."""
+        if picture["closed"] and not picture["open"] and picture["lost"] and not picture["shown"]:
+            surfaces[surface]["discarded"] += 1
+            surfaces[surface]["discarded_after"].append(picture["after"])
+            picture["lost"] = False
+
+    def drop(fb):
+        surface, picture = feedback.pop(fb, (None, None))
+        if picture is not None:
+            picture["open"] -= 1
+            settle(surface, picture)
+
     for line in lines:
         match = MESSAGE.match(line)
         if not match:
             continue
         iface, obj, msg, args = match["iface"], int(match["id"]), match["msg"], match["args"]
         if match["request"]:
-            if iface == "wl_surface" and msg == "attach" and "nil" not in args:
-                pending.setdefault(obj, {"attach": False, "feedback": []})["attach"] = True
+            if iface == "wl_surface" and msg == "attach":
+                pending.setdefault(obj, {"attach": None, "feedback": []})["attach"] = "nil" not in args
             elif iface == "wl_surface" and msg == "commit":
-                block = pending.pop(obj, {"attach": False, "feedback": []})
+                block = pending.pop(obj, {"attach": None, "feedback": []})
                 data = surfaces.setdefault(obj, _empty())
                 data["commits"] += 1
+                if block["attach"] is not None and obj in current:
+                    done = current.pop(obj)
+                    done["closed"] = True
+                    settle(obj, done)
                 if block["attach"]:
                     data["buffer_commits"].append(wall_seconds(match["ts"]))
-                for fb in block["feedback"]:
-                    if not block["attach"]:
+                    current[obj] = {"shown": False, "lost": False, "closed": False,
+                                    "open": 0, "after": None}
+                picture = current.get(obj)
+                for index, fb in enumerate(block["feedback"]):
+                    if index or picture is None:
                         feedback.pop(fb, None)
+                    elif fb in feedback:
+                        feedback[fb][1] = picture
+                        picture["open"] += 1
+            elif iface == "wl_surface" and msg == "destroy":
+                pending.pop(obj, None)
+                if obj in current:
+                    done = current.pop(obj)
+                    done["closed"] = True
+                    settle(obj, done)
+                if obj in surfaces:     # its id may name another surface later
+                    gone += 1
+                    surfaces[f"{obj}~{gone}"] = surfaces.pop(obj)
+                    for entry in feedback.values():
+                        if entry[0] == obj:
+                            entry[0] = f"{obj}~{gone}"
+            elif iface == "wl_subcompositor" and msg == "get_subsurface":
+                child = [int(m["id"]) for m in OBJECT.finditer(args) if m["iface"] == "wl_surface"]
+                if child:
+                    surfaces.setdefault(child[0], _empty())["subsurface"] = True
             elif iface == "wp_presentation" and msg == "feedback":
                 objects = {m["iface"]: int(m["id"]) for m in OBJECT.finditer(args)}
                 surface = objects.get("wl_surface")
                 fb = objects.get("wp_presentation_feedback")
                 if surface is not None and fb is not None:
-                    feedback[fb] = surface
-                    pending.setdefault(surface, {"attach": False, "feedback": []})["feedback"].append(fb)
+                    drop(fb)    # a reused id: the old request was never answered
+                    feedback[fb] = [surface, None]
+                    pending.setdefault(surface, {"attach": None, "feedback": []})["feedback"].append(fb)
                     surfaces.setdefault(surface, _empty())
             continue
         if iface != "wp_presentation_feedback" or obj not in feedback:
             continue
-        surface = feedback[obj]
-        if msg == "presented":
+        if msg not in ("presented", "discarded"):
+            continue
+        surface, picture = feedback.pop(obj)
+        if picture is None:
+            continue
+        data = surfaces[surface]
+        picture["open"] -= 1
+        if msg == "presented" and not picture["shown"]:
             sec_hi, sec_lo, nsec, refresh, _seq_hi, _seq_lo, flags = numbers(args)[:7]
             when = ((sec_hi << 32) | sec_lo) + nsec / 1e9
-            surfaces[surface]["presented"].append((when, refresh, flags))
-            del feedback[obj]
+            data["presented"].append((when, refresh, flags))
+            picture["shown"] = True
         elif msg == "discarded":
-            data = surfaces[surface]
-            data["discarded"] += 1
-            data["discarded_after"].append(
-                max(row[0] for row in data["presented"]) if data["presented"] else None)
-            del feedback[obj]
+            picture["lost"] = True
+            picture["after"] = max((row[0] for row in data["presented"]), default=None)
+        settle(surface, picture)
+    for picture in current.values():
+        picture["closed"] = True
+    for fb in list(feedback):   # requests the log leaves unanswered hide no discard
+        drop(fb)
+    for surface, picture in current.items():
+        settle(surface, picture)
     return surfaces
 
 
 def _empty():
     return {"presented": [], "discarded": 0, "discarded_after": [], "commits": 0,
-            "buffer_commits": []}
+            "buffer_commits": [], "subsurface": False}
 
 
 CLOCK = re.compile(r"wp_presentation[#@]\d+\.clock_id\((?P<id>\d+)\)")
@@ -158,6 +220,8 @@ def report(surfaces, rate, surface=None, skip_s=5.0, window_s=None,
                 "min": round(min(gaps), 3), "max": round(max(gaps), 3)}
     result.update({
         "surface": surface,
+        "subsurface": data["subsurface"],
+        "pictures": len(data["buffer_commits"]),
         "commits": data["commits"],
         "discarded": data["discarded"],
         "discarded_in_window": discarded_in_window,
@@ -169,6 +233,29 @@ def report(surfaces, rate, surface=None, skip_s=5.0, window_s=None,
     return result
 
 
+def flip_match(times, flips, tolerance_ms=0.5):
+    """How presented times agree with the kernel's page flips on the same clock.
+
+    Each presentation inside the trace is compared with its nearest flip;
+    `matched` counts distinct flips within the tolerance, so two pictures
+    reported on one flip count once.
+    """
+    flips = sorted(flips)
+    inside = [t for t in sorted(times) if flips and flips[0] <= t <= flips[-1]]
+    used, worst = set(), 0.0
+    for when in inside:
+        index = bisect.bisect(flips, when)
+        nearest = min(range(max(0, index - 1), min(len(flips), index + 1)),
+                      key=lambda k: abs(flips[k] - when))
+        error = 1000 * abs(flips[nearest] - when)
+        worst = max(worst, error)
+        if error <= tolerance_ms:
+            used.add(nearest)
+    return {"presented": len(times), "inside_trace": len(inside), "matched": len(used),
+            "fraction": round(len(used) / len(inside), 5) if inside else 0.0,
+            "tolerance_ms": tolerance_ms, "worst_ms": round(worst, 4)}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("log", help="stderr of the player run with WAYLAND_DEBUG=1")
@@ -177,9 +264,33 @@ def main(argv=None):
     parser.add_argument("--skip", type=float, default=5.0)
     parser.add_argument("--window", type=float)
     parser.add_argument("--tolerance-ms", type=float, default=cadence.DEFAULT_TOLERANCE_MS)
+    parser.add_argument("--match-flips", metavar="TRACE",
+                        help="only compare presented times with this trace's page flips; "
+                             "exit 0 when at least 99%% of 100 or more match within 0.5 ms "
+                             "and at most 2%% of pictures were discarded")
+    parser.add_argument("--subsurface", action="store_true",
+                        help="with --match-flips: the measured surface must be a subsurface")
     args = parser.parse_args(argv)
     with open(args.log, errors="replace") as handle:
-        surfaces = parse(handle)
+        lines = handle.readlines()
+    surfaces = parse(lines)
+    if args.match_flips:
+        surface = args.surface
+        if surface is None:
+            surface = max(surfaces, key=lambda s: len(surfaces[s]["presented"]), default=None)
+        data = surfaces.get(surface, _empty())
+        with open(args.match_flips, errors="replace") as handle:
+            flips = [when for when, _ in cadence.parse_trace(handle)[0]]
+        result = flip_match([row[0] for row in data["presented"]], flips)
+        result.update(surface=surface, subsurface=data["subsurface"], clock_id=clock_id(lines),
+                      pictures=len(data["buffer_commits"]), discarded=data["discarded"])
+        good = (result["clock_id"] == 1 and result["inside_trace"] >= 100
+                and result["fraction"] >= 0.99
+                and result["discarded"] <= 0.02 * result["pictures"]
+                and (result["subsurface"] or not args.subsurface))
+        result["verdict"] = "match" if good else "no match"
+        print(json.dumps(result, indent=1))
+        return 0 if good else 1
     result = report(surfaces, args.rate, args.surface, args.skip, args.window,
                     args.tolerance_ms)
     print(json.dumps(result, indent=1))

@@ -36,17 +36,17 @@
       }
     },
     "gst-plugins-bad1.0": {
-      "source_version": "1.28.6-1ubuntu1+rogdv12",
+      "source_version": "1.28.6-1ubuntu1+rogdv13",
       "binary_packages": {
         "gstreamer1.0-plugins-bad": {
-          "version": "1.28.6-1ubuntu1+rogdv12",
-          "deb_sha256": "20df97adafde760bf39465f119fa20d03a4f653ad644e79c99f8ee3bae648196",
-          "filename": "gstreamer1.0-plugins-bad_1.28.6-1ubuntu1+rogdv12_amd64.deb"
+          "version": "1.28.6-1ubuntu1+rogdv13",
+          "deb_sha256": "33ca6fe57f366f28303c892510c5229a4d5d3a1f31f9ec0812707ed960109755",
+          "filename": "gstreamer1.0-plugins-bad_1.28.6-1ubuntu1+rogdv13_amd64.deb"
         },
         "gstreamer1.0-plugins-extra": {
-          "version": "1.28.6-1ubuntu1+rogdv12",
-          "deb_sha256": "067c977355c82ac186f33b09a4083ad5b2b9c719d089c42f0595b069cf304b51",
-          "filename": "gstreamer1.0-plugins-extra_1.28.6-1ubuntu1+rogdv12_amd64.deb"
+          "version": "1.28.6-1ubuntu1+rogdv13",
+          "deb_sha256": "fbbe16cdc543df238d679ab9c196eb0143884a424ff0364d5e66d2a53e220313",
+          "filename": "gstreamer1.0-plugins-extra_1.28.6-1ubuntu1+rogdv13_amd64.deb"
         }
       }
     },
