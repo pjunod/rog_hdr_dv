@@ -333,6 +333,11 @@ def discover(data, index, sources):
         if newest != reviewed:
             raise ValueError(f'{source}: discovered Ubuntu {newest} differs from reviewed {reviewed}; refresh authenticated source review before any build or release')
         version = expected_version(source, spec)
+        for row in index:
+            # The publisher refuses such a version, but only after a full build and release.
+            if source_matches(row, source, row['Version']) and subprocess.run(
+                    ['dpkg', '--compare-versions', row['Version'], 'gt', version]).returncode == 0:
+                raise ValueError(f"{source}: {version} sorts below the served {row['Version']}, so machines would never upgrade to it; it needs a reviewed version that sorts higher")
         served = {(row['Package'], row['Architecture']) for row in index
                   if row['Version'] == version and source_matches(row, source, version)}
         yield source, newest, 'served' if expected(spec) <= served else 'absent'

@@ -113,7 +113,7 @@ if [ "$mutter_state" = absent ]; then
   # Mutter builds against this version of libdisplay-info: the one just built,
   # or the one the repository serves.
   [ "$ldi_state" != released ] || {
-    echo "rebuild.sh: mutter needs libdisplay-info $ldi, which is released but not served yet; run again once it is" >&2
+    echo "rebuild.sh: mutter needs libdisplay-info $ldi, which is released but not served yet; run again once it is. If the run that released it failed, delete that release and its tag instead" >&2
     exit 1; }
   ensure_work
   mkdir "$work/with"

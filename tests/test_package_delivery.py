@@ -661,6 +661,45 @@ class AutomaticIntakeTests(unittest.TestCase):
             self.assertEqual(auto_publish.intake(manifest, Path(state), "", ""), 0)
             self.assertEqual([p.name for p in (Path(state) / "ready").iterdir()], [f"plurx--{tag}"])
 
+    def test_both_sources_of_a_project_are_fetched_in_order_and_kept(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["release_channels"] = {"rog_hdr_dv": manifest["release_channels"]["rog_hdr_dv"]}
+        prefix = manifest["release_channels"]["rog_hdr_dv"]["tag_prefix"]
+
+        def release(source, version):
+            names = auto_publish.automatic_binaries(manifest, "rog_hdr_dv", source)
+            return {"tag_name": prefix + version, "draft": False, "assets": [
+                {"id": n, "size": 1, "created_at": "", "name": f"{name}_{version}_amd64.deb"}
+                for n, name in enumerate(sorted(names))]}
+
+        library, first = release("libdisplay-info", "0.3"), release("mutter", "51.0")
+        answers = {}
+        fetched = []
+
+        def offer(*releases):
+            answers["/releases?limit=50"] = list(releases)
+            answers.update({f"/releases/tags/{r['tag_name']}": r for r in releases})
+
+        def retrieve(manifest, project, tag, bundle, *_, **__):
+            fetched.append(tag.removeprefix(prefix))
+            bundle.mkdir()
+
+        with tempfile.TemporaryDirectory() as state, patch.object(
+                auto_publish.forgejo_release, "project_release_api", return_value=(
+                    None, "", lambda path: io.BytesIO(json.dumps(answers[path]).encode()), None)), patch.object(
+                auto_publish, "check_origin", return_value={"source_commit": self.COMMIT}), patch.object(
+                auto_publish.forgejo_release, "retrieve", side_effect=retrieve):
+            offer(library, first)
+            self.assertEqual(auto_publish.intake(manifest, Path(state), "", ""), 0)
+            self.assertEqual(fetched, ["0.3", "51.0"])
+            for number in range(1, auto_publish.KEEP_READY + 4):
+                offer(library, release("mutter", f"51.{number}"))
+                self.assertEqual(auto_publish.intake(manifest, Path(state), "", ""), 0)
+            kept = {path.name for path in (Path(state) / "ready").iterdir()}
+        self.assertEqual(fetched.count("0.3"), 1)
+        self.assertIn(f"rog_hdr_dv--{prefix}0.3", kept)
+        self.assertEqual(len(kept), auto_publish.KEEP_READY + 1)
+
     def test_rules_must_name_one_owned_non_kernel_source(self):
         kernel = next(e for e in self.manifest["packages"] if e.get("kernel"))
         for project, source in (("plurx", "rog-audio-easyeffects"), (kernel["project"], kernel["source"])):
@@ -681,19 +720,21 @@ class AutomaticIntakeTests(unittest.TestCase):
 class ReleaseStateTests(unittest.TestCase):
     """The rebuild asks before building; an unfinished draft must stop it."""
 
-    def state(self, answer):
+    def state(self, answer, tag_answer=404):
         seen = []
 
         def request(url):
             seen.append(url)
+            if "/releases/" not in url and tag_answer == 200:
+                return io.BytesIO(json.dumps({"commit": {"sha": "a" * 40}}).encode())
             if isinstance(answer, int):
-                raise HTTPError(url, answer, "", {}, io.BytesIO())
+                raise HTTPError(url, answer if "/releases/" in url else tag_answer, "", {}, io.BytesIO())
             return io.BytesIO(json.dumps(answer).encode())
 
         with patch.object(auto_publish.forgejo_release, "project_release_api", return_value=(
                 {"tag_prefix": "x-deb-"}, "api", request, "")):
             result = auto_publish.forgejo_release.release_state({}, "p", "1:2~rc1-1", "", "")
-        self.assertEqual(seen, ["api/releases/tags/x-deb-1_c2_trc1-1"])
+        self.assertEqual(seen[0], "api/releases/tags/x-deb-1_c2_trc1-1")
         return result
 
     def test_states(self):
@@ -701,6 +742,8 @@ class ReleaseStateTests(unittest.TestCase):
         self.assertEqual(self.state({"draft": False}), "released")
         with self.assertRaisesRegex(ValueError, "unfinished draft"):
             self.state({"draft": True})
+        with self.assertRaisesRegex(ValueError, "tag without a release"):
+            self.state(404, tag_answer=200)
         with self.assertRaises(HTTPError):
             self.state(500)
 
@@ -976,12 +1019,15 @@ class AutomaticPublisherTests(unittest.TestCase):
         incomplete = PublisherTests.release(self, "v19", "nativehdr19")
         (incomplete / "libdisplay-info-bin_0.3.0-1+nativehdr19_i386.deb").unlink()
         self.offer_rebuild(incomplete)
-        mixed = PublisherTests.release(self, "v20", "nativehdr20")
-        make_deb(mixed, "mutter", "0.3.0-1+nativehdr20", "amd64", "mutter")
-        self.offer_rebuild(mixed)
+        manual = self.debs / "manual"  # a source of the same project that is not automatic
+        manual.mkdir()
+        make_deb(manual, "libdovi3", "3.3.2-3+rogdv1", "amd64", "rust-dolby-vision")
+        self.offer_rebuild(manual)
         self.assertEqual(self.sign().returncode, 1)
         reasons = [e.get("reason", "") for e in self.handled().values() if e["outcome"] == "refused"]
         self.assertEqual(len(reasons), 2)
+        self.assertIn("incomplete source release", " ".join(reasons))
+        self.assertIn("only one of the channel's automatic sources", " ".join(reasons))
         self.assertEqual(self.served(), before)
 
     def test_links_in_a_bundle_are_not_followed(self):
@@ -1012,6 +1058,17 @@ class AutomaticPublisherTests(unittest.TestCase):
         self.assertEqual(self.sign(FAKE_ADD_ALSO="mutter_99-1_amd64").returncode, 1)
         self.assertIn("aptly read different packages", self.handled()[bundle.name]["reason"])
         self.assertEqual(self.served(), ["plurx-player_0.5.17-1_amd64"])
+
+    def test_a_retried_release_holds_back_its_projects_later_ones(self):
+        self.offer("0.5.17-1")
+        self.offer("0.5.18-1")
+        (self.home / publish.LOCK).mkdir()
+        result = self.sign()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.count("will retry"), 1, result.stderr)
+        (self.home / publish.LOCK).rmdir()
+        self.assertEqual(self.sign().returncode, 0)
+        self.assertEqual(self.served(), ["plurx-player_0.5.18-1_amd64"])
 
     def test_failed_switches_keep_the_rollback_history(self):
         self.offer("0.5.17-1")

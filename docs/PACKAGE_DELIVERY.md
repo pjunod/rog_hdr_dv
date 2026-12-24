@@ -355,7 +355,8 @@ attempt are refused. Publish such a release with the approved command.
 libdisplay-info and Mutter are separate releases, published one after the other
 in the same run. A machine that updates between them is offered the new library
 with the old Mutter; the packages' own dependencies decide whether apt allows
-that pair.
+that pair. If the library release has to be retried, Mutter waits for it; if it is
+refused, Mutter is still published.
 
 **Rolling back.** The switch below does not take the publisher's lock. Stop the
 timer, wait until both services print `inactive` or `failed` (a running one prints

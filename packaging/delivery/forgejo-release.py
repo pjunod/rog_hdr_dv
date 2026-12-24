@@ -110,6 +110,8 @@ def release_state(manifest, project, version, server, token):
         if error.code != 404:
             raise
         error.close()
+        if release_commit(api, request, tag, missing_ok=True):
+            raise ValueError(f"{tag} is a tag without a release; delete the tag to build that version again")
         return "absent"
     if release["draft"]:
         raise ValueError(f"{tag} is an unfinished draft from an interrupted run; delete it to build that version again")

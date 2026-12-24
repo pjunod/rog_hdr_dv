@@ -137,6 +137,7 @@ def intake(manifest, state, server, token):
     shutil.rmtree(incoming, ignore_errors=True)
     incoming.mkdir(mode=0o700)
     failed = False
+    current = set()
     # Sources are fetched, and so published, in the order the manifest lists them.
     for project, channel, source in [(project, channel, source)
                                      for project, channel in sorted(automatic_channels(manifest).items())
@@ -153,6 +154,7 @@ def intake(manifest, state, server, token):
             if release is None:
                 continue
             target = ready / f"{project}--{release['tag_name']}"
+            current.add(target)
             if target.exists():
                 continue
             origin = check_origin(get, channel, release)
@@ -167,15 +169,17 @@ def intake(manifest, state, server, token):
             bundle.chmod(0o750)
             bundle.rename(target)
             print(f"ready: {target.name}")
-            previous = sorted((path for path in ready.glob(f"{project}--*") if path != target),
-                              key=lambda path: path.stat().st_mtime, reverse=True)
-            for path in previous[KEEP_READY * len(channel["automatic"]["sources"]) - 1:]:
-                shutil.rmtree(path)
         except Waiting as reason:
             print(f"waiting: {reason}")
         except Exception as error:  # one bad release must not stop the others
             print(f"{project} {source}: {type(error).__name__}: {error}", file=sys.stderr)
             failed = True
+    # Old bundles go; a source's newest one stays however old it is.
+    for project in automatic_channels(manifest):
+        previous = sorted((path for path in ready.glob(f"{project}--*") if path not in current),
+                          key=lambda path: path.stat().st_mtime, reverse=True)
+        for path in previous[KEEP_READY - 1:]:
+            shutil.rmtree(path)
     return 1 if failed else 0
 
 
@@ -245,10 +249,13 @@ def publish_ready(manifest, state, ready, remote):
             print(f"{name}: an earlier run was interrupted; {entry['outcome']}", file=sys.stderr)
             failed = True
 
+    held_up = set()
     for source in sorted(ready.iterdir(), key=lambda path: path.lstat().st_mtime):
         name = source.name
         project, separator, tag = name.partition("--")
         if not separator or project not in automatic_channels(manifest) or name in handled:
+            continue
+        if project in held_up:  # a later source may depend on the one that will be retried
             continue
 
         def note_switch(snapshot):
@@ -274,6 +281,7 @@ def publish_ready(manifest, state, ready, remote):
                 if not isinstance(error, (publish.Rejected, RecursionError)):
                     action = "interrupted during the switch" if name in handled else "will retry"
                     print(f"{name}: {action}: {error}", file=sys.stderr)
+                    held_up.add(project)
                     continue
                 outcome = {"outcome": "refused", "reason": f"{type(error).__name__}: {error}"}
             except Exception as error:  # a malformed bundle is final and must not block the next one

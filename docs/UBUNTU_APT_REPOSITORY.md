@@ -287,6 +287,12 @@ It starts within five minutes of the run succeeding. A failed run publishes
 nothing. A new Ubuntu version still needs its reviewed pin refreshed through a
 pull request first; only the build and delivery after that merge are automatic.
 
+The run also stops before building when the new version would sort below the
+served one. Debian orders `0.3.0-1ubuntu1+nativehdr18` below
+`0.3.0-1+nativehdr17`, so apt would never offer it as an upgrade, and raising
+`REVISION` does not help. Such an update needs a reviewed version that sorts
+higher, or a deliberate exact-version install.
+
 An interrupted upload can leave a draft release, which stops later runs with
 its tag name. Delete that draft on the forge, then run the workflow again. If
 the run failed after a release was completed, the host refuses that release;
@@ -396,7 +402,8 @@ producer. This implementation performs no archive copy or automatic cleanup;
 the operator owns capacity planning, backups and deliberate later retention
 decisions. Durable local storage is not an off-host backup or an indefinite
 availability guarantee. Preserve independent rollback packages before upgrades;
-the binary registry still prunes superseded versions.
+the repository serves only the newest version and keeps a limited number of
+older snapshots.
 
 Raw logs/buildinfo may reveal infrastructure paths. Retrieve them privately
 from that runner-owned path through the coordinator, never commit them or add
