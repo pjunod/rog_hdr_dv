@@ -597,11 +597,10 @@
       "shadows_ubuntu": false,
       "version": "0.1.0+rogdv11+ccm001",
       "reconcile_with": "packaging/gstreamer-gtk-dovi",
-      "note": "Its debian/control also declares libgstgtk-dovi-core-dev, which the ROG does not have installed. +ccm001 is a metadata-only re-release of 0.1.0+rogdv11, the version in debian/changelog (evidence/ccm001-metadata-releases-20261213.json); remove expected_package_version when a new version is built from source.",
+      "note": "Its debian/control also declares libgstgtk-dovi-core-dev, which the ROG does not have installed. The published +ccm001 is a metadata-only re-release of 0.1.0+rogdv11 (evidence/ccm001-metadata-releases-20261213.json). The source is at +rogdv12, which is not published yet and carries the same dependency floors.",
       "forgejo": {
         "project": true,
-        "derivative": "+rogdv",
-        "expected_package_version": "0.1.0+rogdv11+ccm001"
+        "derivative": "+rogdv"
       }
     },
     {

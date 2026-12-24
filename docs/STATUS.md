@@ -1,13 +1,14 @@
 # Status — what is working and what remains
 
-**December 23, 2026 — first player matrix attempt for frame-rate matching.**
-Stopped during the stock pass, so there is no verdict and vrrrepeat13 stays
-uninstalled. The recordings showed a double count in the test tools, now fixed.
-They also led to a leak in our `gtkdovimap` element: every picture it did not
-map stayed in memory, about 7 MB per 1080p HDR10 frame. The source is fixed as
-`+rogdv12`; it is not built or installed. Default WebKit cannot keep up with the
-all-keyframe fixtures, and Showtime's frames are not visible to the gates. The
-matrix is not worth repeating until these are settled.
+**December 24, 2026 — two playback faults found by the first player matrix attempt are fixed in source.**
+Neither fix is published or installed. `gst-gtk-dovi-map +rogdv12` stops the GTK
+Dolby mapper from keeping every picture it does not map, about 7 MB per 1080p
+frame in GTK video, Showtime and software-decoded WebKit. Patch 0024 for
+`gst-plugins-bad1.0` stops `h265parse` from repeating a slow downstream query at
+every repeated header, which froze default WebKit on all-keyframe clips and
+stalled it at keyframes in ordinary ones. The December 23 matrix attempt itself
+stopped during the stock pass: no verdict, and vrrrepeat13 stays uninstalled.
+Showtime's frames still need a measurement before it is repeated.
 [Findings](FRAME_RATE_MATCHING.md#december-23--first-matrix-attempt-stopped-during-the-stock-pass).
 
 **December 23, 2026 — Mutter and libdisplay-info rebuilds use the signed APT repository.**

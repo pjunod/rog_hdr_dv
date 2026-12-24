@@ -37,10 +37,10 @@ class ManagedPolicyTests(unittest.TestCase):
                 self.assertIn(spec['derivative'], managed.expected_version(source, spec))
 
     def test_mapper_release_pin_cannot_hide_a_newer_source_version(self):
-        spec = managed.families()['gst-gtk-dovi-map']
         source = managed.mapper_source_version()
+        spec = dict(managed.families()['gst-gtk-dovi-map'], expected_package_version=source + '+ccm001')
         self.assertEqual(managed.expected_version('gst-gtk-dovi-map', spec), source + '+ccm001')
-        with patch.object(managed, 'mapper_source_version', return_value='0.1.0+rogdv12'):
+        with patch.object(managed, 'mapper_source_version', return_value='0.1.0+rogdv999'):
             with self.assertRaisesRegex(ValueError, 'expected_package_version'):
                 managed.expected_version('gst-gtk-dovi-map', spec)
 
