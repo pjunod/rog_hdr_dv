@@ -1,5 +1,12 @@
 # Status — what is working and what remains
 
+**December 23, 2026 — Mutter and libdisplay-info rebuilds use the signed APT repository.**
+The rebuild workflow now attaches finished packages to private Forgejo releases
+instead of the retired registry, and the automatic publisher accepts both
+sources. The monitor is a separate daily job. No rebuild has gone through this
+path yet: the reviewed versions, `+nativehdr17`, are already served.
+[How it runs](UBUNTU_APT_REPOSITORY.md#keeping-it-current--githubworkflowsubuntu-packagesyml).
+
 **December 23, 2026 — the package monitor reads the signed APT repository.**
 It had failed on every run since November 28: first its container could not reach
 the forge, then it found GStreamer and Showtime releases missing from the retired

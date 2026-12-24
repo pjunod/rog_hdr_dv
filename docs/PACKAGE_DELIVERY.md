@@ -126,7 +126,7 @@ The WebKit recovery effort extended the Forgejo registry to cover WebKit,
 GStreamer and their families. It was the ROG’s interim feed before the
 Aptly source switch. Its operating rules were:
 
-- **New builds publish to the Forgejo registry**, through one publisher (this effort), using `packaging/ubuntu/publish.sh` and `registry.sh`. Sessions that build packages hand over a folder of `.deb` files with their SHA-256s; they don't upload or `dpkg -i`.
+- **New builds published to the Forgejo registry** at that time, through one publisher (this effort), using `packaging/ubuntu/publish.sh` and `registry.sh`. Machines now read the Aptly repository instead. Sessions that build packages hand over a folder of `.deb` files with their SHA-256s; they don't upload or `dpkg -i`.
 - **Upload order:** dependencies first and consumers last, so the index never offers a package whose dependencies are missing. Each release is rehearsed on the ROG with `apt-get -s` before and after it is published.
 - **Pins on the ROG come from the delivery manifest.** The interim policy
   uses 999 by registry host and derivative version, such as `+rogdv` or
@@ -314,11 +314,12 @@ but does not check or record that approval.
 
 ### Automatic publication
 
-Two sources are published without an operator: `plurx-player` and
-`rog-audio-easyeffects`. A channel's `automatic` entry in the manifest names
-its one source. Kernels, the Cinema Jellyfin runtime and every other source
-still need the approved command above. Nothing is installed on any machine;
-`apt upgrade` remains a separate, attended step.
+Four sources are published without an operator: `plurx-player`,
+`rog-audio-easyeffects`, `libdisplay-info` and `mutter`. A channel's
+`automatic` entry in the manifest names its sources, in publication order.
+Kernels, the Cinema Jellyfin runtime and every other source still need the
+approved command above. Nothing is installed on any machine; `apt upgrade`
+remains a separate, attended step.
 
 [`auto_publish.py`](../packaging/delivery/auto_publish.py) runs on the
 repository host as two accounts, so that neither can do the other's job:
@@ -339,17 +340,23 @@ fetches the release only if all of these hold:
 
 The `aptly` half copies the bundle, repeats every check in this section on its
 copy, and publishes under the normal lock. It also refuses any binary other
-than the automatic source's, and any version that is not newer.
+than those of one automatic source, and any version that is not newer.
 
 **What these checks do not show.** The forge holds no review records for
-these projects, so a merge is the only evidence of review. `rog_audio` has no
-pull-request check; its packaging run is its only test. A person or token with
+these projects, so a merge is the only evidence of review. `rog_audio` and
+`rog_hdr_dv` have no pull-request check; the packaging run is their only test. A person or token with
 write access to a project could replace a file during that project's build.
-A compromised intake account could offer a false build of these two packages,
+A compromised intake account could offer a false build of these four sources,
 but of nothing else.
 
 A re-run build starts a new upload window, so files kept from its first
 attempt are refused. Publish such a release with the approved command.
+
+libdisplay-info and Mutter are separate releases, published one after the other
+in the same run. A machine that updates between them is offered the new library
+with the old Mutter; the packages' own dependencies decide whether apt allows
+that pair. If the library release has to be retried, Mutter waits for it; if it is
+refused, Mutter is still published.
 
 **Rolling back.** The switch below does not take the publisher's lock. Stop the
 timer, wait until both services print `inactive` or `failed` (a running one prints
@@ -376,7 +383,7 @@ approved command.
 [`auto-publish/install.sh`](../packaging/delivery/auto-publish/install.sh) as
 root from a checkout of `main`. Repeat it after changing the manifest or the
 publisher: the host runs its own copy. Put a Forgejo token limited to reading
-the two repositories in `/etc/rog-apt-intake/forgejo-token`, then enable
+the three repositories in `/etc/rog-apt-intake/forgejo-token`, then enable
 `rog-apt-intake.timer`. `systemctl disable --now rog-apt-intake.timer` stops
 automatic publication. To remove it, also delete the three units, the
 `rog-apt-intake` account, the token and `/usr/local/lib/rog-apt-auto`.

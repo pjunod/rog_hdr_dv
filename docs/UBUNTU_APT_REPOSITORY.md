@@ -252,38 +252,51 @@ separate; see [operations](OPERATIONS.md) and the [kernel ledger](KERNEL_REBASE.
 
 ## Keeping it current — `.github/workflows/ubuntu-packages.yml`
 
-Every night at 07:23 UTC, on any push to `main` that touches the series or
-`packaging/ubuntu/`, and on demand, the workflow runs
+Every night at 07:23 UTC, on pushes to `main` that touch the packaging, the
+delivery tools or either patch series, and on demand, the workflow runs
 [`rebuild.sh`](../packaging/ubuntu/rebuild.sh) on the repository's runner
 (below):
 
 ```
  repository check (SERIES.lock agrees with the series and REVISION)
         │
- ask signed Ubuntu indexes for libdisplay-info and mutter source versions
+ read Ubuntu's signed source indexes and the signed Aptly repository
         │
- require exact equality with reviewed source pins (otherwise fail before mutation)
+ require exact equality with reviewed source pins (otherwise fail before any build)
         │
         ▼
- registry has <ubuntu version>+nativehdr<REVISION> complete? ── yes ──▶ done
+ <ubuntu version>+nativehdr<REVISION> served complete, or already released? ── yes ──▶ done
         │ no
         ▼
  build.sh in a clean ubuntu:<release> container, for that exact
  Ubuntu version (libdisplay-info amd64 + i386, checked identical;
- Mutter against the registry's libdisplay-info)
+ Mutter against that libdisplay-info)
         │
         ▼
- verify retained inventory, intended family, scratch/tools and existing-target hashes
+ verify retained inventories and complete families
         │
         ▼
- delete the source's older versions ──▶ publish.sh (verify indexed hashes)
+ attach each source to its own private Forgejo release, after every build passed
         │
         ▼
-always-run monitor: Ubuntu's signed sources and the signed Aptly repository
-        │
-        ├── stale reviewed pin ⇒ failed job with source/version/rebase action
-        └── managed family not served as reviewed ⇒ failed job naming the source
+ the repository host fetches, checks, signs and publishes the releases
 ```
+
+The last step is [automatic publication](PACKAGE_DELIVERY.md#automatic-publication).
+It starts within five minutes of the run succeeding. A failed run publishes
+nothing. A new Ubuntu version still needs its reviewed pin refreshed through a
+pull request first; only the build and delivery after that merge are automatic.
+
+The run also stops before building when the new version would sort below the
+served one. Debian orders `0.3.0-1ubuntu1+nativehdr18` below
+`0.3.0-1+nativehdr17`, so apt would never offer it as an upgrade, and raising
+`REVISION` does not help. Such an update needs a reviewed version that sorts
+higher, or a deliberate exact-version install.
+
+An interrupted upload can leave a draft release, which stops later runs with
+its tag name. Delete that draft on the forge, then run the workflow again. If
+the run failed after a release was completed, the host refuses that release;
+delete the release and its tag, then run the workflow again.
 
 **Running it by hand.** Nothing needs waiting for the night. To run the
 workflow now, use Forgejo's Actions tab (`Ubuntu packages` → `Run workflow`),
@@ -295,15 +308,8 @@ curl -X POST -H "Authorization: token $TOKEN" -H "Content-Type: application/json
   http://forge.lan:3000/api/v1/repos/pjunod/rog_hdr_dv/actions/workflows/ubuntu-packages.yml/dispatches
 ```
 
-Or run both stages from a checkout with Docker. A current original-builder
-registry does not imply that all separately built browser/video sources are fresh:
-
-```bash
-export FORGEJO_TOKEN=...                      # write:package scope
-export FORGEJO_URL=http://forge.lan:3000      # the default; set it if the name does not resolve
-packaging/ubuntu/rebuild.sh ~/.local/state/rog-hdr-dv/ubuntu-packages
-# Retains an exclusive run-* child here when building; never empties the root.
-```
+Run it on `main` through the workflow, not from a checkout: the repository
+host accepts only releases that the workflow made.
 
 The steps also run alone, for example to try a refreshed patch without
 publishing anything:
@@ -312,7 +318,6 @@ publishing anything:
 packaging/ubuntu/build.sh libdisplay-info ~/work/ldi-amd64                     # newest Ubuntu source
 packaging/ubuntu/build.sh libdisplay-info ~/work/ldi-i386 --arch i386
 packaging/ubuntu/build.sh mutter ~/work/mutter --with ~/work/ldi-amd64          # against that libdisplay-info
-packaging/ubuntu/publish.sh ~/work/ldi-amd64 ~/work/ldi-i386                   # only when it should ship
 ```
 
 **The monitor.** [`monitor.sh`](../packaging/ubuntu/monitor.sh) checks that
@@ -332,10 +337,10 @@ which the workflow takes from Actions secrets of the same names:
 
 With those in the environment, `packaging/ubuntu/monitor.sh 26.10` runs it by hand.
 
-The rebuild above it still publishes Mutter and libdisplay-info to the Forgejo
-registry, which no machine reads any more. After such a rebuild the monitor
-stays red until the packages are also
-[published to the Aptly repository](PACKAGE_DELIVERY.md#publishing).
+[`ubuntu-package-monitor.yml`](../.github/workflows/ubuntu-package-monitor.yml)
+runs it daily at 10:23 UTC, three hours after the rebuild starts, and on
+demand. It does not run on pushes, because a rebuild takes up to two hours to
+arrive.
 
 **The runner.** The job runs on `lab3-rog-hdr-01`, a Forgejo runner on lab3
 registered to this repository only (the other runners belong to plurx's
@@ -349,27 +354,26 @@ sudo systemctl restart forgejo-runner-rog-hdr-01
 sudo journalctl -u forgejo-runner-rog-hdr-01 -f   # what it is doing
 ```
 
-**The token.** The automatic Actions token can only read an owner's
-packages, so the workflow uses a repository secret `PACKAGE_TOKEN`: a
-personal access token of the registry's owner with the `write:package`
-scope. The scripts hand it to curl through a config on a file descriptor, so
-it never appears in a process list.
+**The credentials.** The rebuild reads the signed repository with the three
+settings above. It creates releases with the job's automatic Actions token, through the forge
+address in the Actions variable `ROG_APT_FORGEJO_URL` (the runner's loopback listener).
+The former `PACKAGE_TOKEN` secret is no longer used by any workflow.
 
 ### Private source and recovery output retention
 
 `rebuild.sh WORK` treats WORK as a durable retention root, not a disposable
 build directory. When a build is needed, it atomically reserves a private
 `run-*` child. Manual and concurrent invocations receive distinct children;
-a fully published no-op does not create or change WORK. Existing successful,
+a run with nothing to build does not create or change WORK. Existing successful,
 failed, partial and unknown data are never deleted. This does not change
-version detection, paired-architecture checks, registry pruning or publication.
+version detection, paired-architecture checks or publication.
 
 The host-mode workflow resolves the runner account's home from the operating
 system account database, independently of any job-level `HOME` override. It
 retains outputs in `.local/state/rog-hdr-dv/ubuntu-packages` under that home,
 outside checkout and runner temporary-directory cleanup. Each run contains `libdisplay-info-amd64/`,
 `libdisplay-info-i386/` and/or `mutter-amd64/` as needed, plus Mutter's exact
-downloaded dependencies in `with/`. Successful amd64 output includes the
+libdisplay-info dependencies in `with/` and the attached files in `release-<source>/`. Successful amd64 output includes the
 original `.dsc` and every source archive it lists, binaries, `.changes`,
 `.buildinfo` and the build log. i386 remains a binary-only cross-build.
 Full builder stdout/stderr goes to private `invocation.log`, not public CI
@@ -381,7 +385,7 @@ recover all container-internal records.
 Each successful build has a sibling `<source>-<arch>.manifest.json`: sorted
 relative paths, sizes and SHA256s of every retained output file, with the
 source, Ubuntu version, patched version and architecture. Creation is exclusive
-and immediately reverified before registry mutation. This is a byte inventory,
+and immediately reverified before anything is released. This is a byte inventory,
 not a signature, build attestation or proof that an incomplete build succeeded.
 No manifest is created for a failed build. To verify a retained directory:
 
@@ -398,7 +402,8 @@ producer. This implementation performs no archive copy or automatic cleanup;
 the operator owns capacity planning, backups and deliberate later retention
 decisions. Durable local storage is not an off-host backup or an indefinite
 availability guarantee. Preserve independent rollback packages before upgrades;
-the binary registry still prunes superseded versions.
+the repository serves only the newest version and keeps a limited number of
+older snapshots.
 
 Raw logs/buildinfo may reveal infrastructure paths. Retrieve them privately
 from that runner-owned path through the coordinator, never commit them or add

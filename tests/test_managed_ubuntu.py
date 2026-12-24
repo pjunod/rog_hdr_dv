@@ -182,6 +182,37 @@ class ManagedPolicyTests(unittest.TestCase):
                 managed.freshness(data)
         self.assertIn('Ubuntu packaging base only', str(error.exception))
 
+    @unittest.skipUnless(shutil.which('dpkg'), 'requires dpkg')
+    def test_ubuntu_revision_that_sorts_below_the_served_build_is_refused(self):
+        row = {'Package': 'libdisplay-info3', 'Source': 'libdisplay-info',
+               'Version': '0.3.0-1+nativehdr17', 'Architecture': 'amd64'}
+        for ubuntu in ('0.3.0-1ubuntu1', '0.3.0-1build1'):
+            spec = {'expected_package_version': ubuntu + '+nativehdr18', 'packages': {'amd64': ['libdisplay-info3']}}
+            with patch.object(managed, 'reviewed_version', return_value=ubuntu), \
+                    patch.object(managed, 'newest_ubuntu_source', return_value=ubuntu), \
+                    self.assertRaisesRegex(ValueError, 'sorts below the served'):
+                list(managed.discover({'libdisplay-info': spec}, [row], ['libdisplay-info']))
+
+    def test_discovery_reports_service_and_refuses_unreviewed_sources(self):
+        spec = {'expected_package_version': '1-1+nativehdr2', 'derivative': '+nativehdr',
+                'packages': {'amd64': ['liba', 'liba-dev'], 'i386': ['liba']}}
+        rows = [{'Package': name, 'Source': 'a', 'Version': '1-1+nativehdr2', 'Architecture': arch}
+                for name, arch in (('liba', 'amd64'), ('liba-dev', 'amd64'), ('liba', 'i386'))]
+        with patch.object(managed, 'reviewed_version', return_value='1-1'), \
+                patch.object(managed, 'newest_ubuntu_source', return_value='1-1') as newest:
+            for index, state in ((rows, 'served'), (rows[:2], 'absent'), ([], 'absent'),
+                                 ([dict(row, Version='1-1+nativehdr1') for row in rows], 'absent')):
+                with patch.object(managed.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1)):
+                    self.assertEqual(list(managed.discover({'a': spec}, index, ['a'])), [('a', '1-1', state)])
+            above = [dict(rows[0], Version='1-1a+nativehdr1')]
+            with patch.object(managed.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)):
+                with self.assertRaisesRegex(ValueError, 'sorts below the served'):
+                    list(managed.discover({'a': spec}, above, ['a']))
+            for other in ('1-2', '1-0'):
+                newest.return_value = other
+                with self.assertRaisesRegex(ValueError, 'differs from reviewed'):
+                    list(managed.discover({'a': spec}, rows, ['a']))
+
     @patch.object(managed, 'reviewed_version', return_value='2.52.6-1ubuntu1')
     def test_current_source_requires_complete_current_published_family(self, _reviewed):
         data, rows = fixture()
