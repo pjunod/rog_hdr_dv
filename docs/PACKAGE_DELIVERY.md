@@ -255,7 +255,7 @@ the config package from an incomplete manifest withdraws that package. Commit
 the manifest entry before publishing a new package, and compare the generated
 pin with the served config package before releasing it.
 
-Mutter and libdisplay-info are the only sources CI builds today. Everything else installed on the ROG was built by hand, so it stays `imported` until phase 4.
+CI builds Mutter, libdisplay-info and the sources under [Packages rebuilt in CI](#packages-rebuilt-in-ci). Everything else from this repository is built by hand.
 
 The original `asus-rog` 0.2.0 release owns the battery, firmware refresh and
 tools binaries. The release checksums, Debian source and installed package
@@ -313,6 +313,37 @@ Releases that must switch together still require one combined publication.
 Only this command requires the approved commit and checksum. Retrieving without
 them and then running `publish.py` checks the release's origin and digests,
 but does not check or record that approval.
+
+### Packages rebuilt in CI
+
+[`ubuntu-series.yml`](../.github/workflows/ubuntu-series.yml) rebuilds the
+patched Ubuntu sources listed in
+[`series-builds.json`](../packaging/ubuntu/series-builds.json). To release a new
+version, change the patches, raise the source's `version` in the manifest and in
+`sources.json`, and run `packaging/ubuntu/series.py lock`, all in the same pull
+request. The repository check rejects changed patches without a new version, and
+a version that does not belong to the pinned Ubuntu source. After the merge the workflow builds each listed version
+that is neither served nor released, in a clean container and from the Ubuntu
+source version in `sources.json`. It attaches the packages to a private release,
+which still needs the approved command above. The log lists the file paths and
+dependencies that differ from the served packages; it does not compare what is
+inside the files. A source built against another one, such as the good plugins
+against the base plugins, waits until the other's new version is published.
+
+Start the workflow by hand with a source name to test a rebuild; that releases
+nothing.
+
+These sources still have to be built by hand:
+
+| Source | What CI lacks |
+| --- | --- |
+| `ffmpeg`, `mpv`, `libplacebo-*`, `librog-dv-provider*` | the private provider SDK or its source |
+| `gst-plugins-bad1.0`, `gst-libav1.0` | `libgstdovipicture-1.0-dev`, which the repository does not serve |
+| `gtk4` | the patched `libavcodec-dev`, which the repository does not serve |
+| `mesa`, `network-manager` | a 32-bit build |
+| `webkit2gtk`, `gst-gtk-dovi-map`, `gstreamer-dovi-picture`, `rust-gst-plugin-gtk4`, `showtime`, `firefox`, `rog-dovi-map` | a job for their own packaging recipes |
+| `rog-apt-config`, `dv-hdmi-tools` | a job; `dv-hdmi-tools` is also held back until its television check |
+| kernels | nothing: they are signed and released by hand on purpose |
 
 ### Automatic publication
 

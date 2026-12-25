@@ -5,6 +5,7 @@ from pathlib import Path, PurePosixPath
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from urllib.parse import unquote, urlsplit
 
@@ -308,6 +309,16 @@ class Checker:
                 "scripts/check_repository.py --lock-ubuntu-series")
 
 
+    def ci_series(self):
+        """A patch change in a CI-rebuilt source comes with a new version."""
+        directory = self.root / "packaging" / "ubuntu"
+        if not self.safe_path(directory / "series.py"):
+            return
+        done = subprocess.run([sys.executable, "-c", "import series; series.lock()"],
+                              cwd=directory, capture_output=True, text=True)
+        if done.returncode:
+            self.errors.append((done.stderr.strip() or "series-patches.lock check failed").splitlines()[-1])
+
     def package_delivery(self):
         """The delivery manifest is valid, its binaries unique, and the
         checked-in pin and key agree with it (docs/PACKAGE_DELIVERY.md)."""
@@ -363,6 +374,7 @@ def main():
     components = checker.sources(patches)
     checker.documentation()
     checker.ubuntu_revision(lock="--lock-ubuntu-series" in sys.argv[1:])
+    checker.ci_series()
     delivered = checker.package_delivery()
     if (checker.root / "upstream").is_dir():
         from check_upstream import check

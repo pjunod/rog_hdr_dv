@@ -99,8 +99,11 @@ def version_tag(channel, version):
     return channel["tag_prefix"] + version.replace("_", "_u").replace(":", "_c").replace("~", "_t")
 
 
-def release_state(manifest, project, version, server, token):
-    """"released" or "absent"; an unfinished draft needs a person."""
+def release_state(manifest, project, version, server, token, source=None):
+    """"released" or "absent"; an unfinished draft needs a person.
+
+    A tag names only the version, so SOURCE also checks whose packages it has.
+    """
     channel, api, request, _ = project_release_api(manifest, project, server, token)
     tag = version_tag(channel, version)
     try:
@@ -115,6 +118,11 @@ def release_state(manifest, project, version, server, token):
         return "absent"
     if release["draft"]:
         raise ValueError(f"{tag} is an unfinished draft from an interrupted run; delete it to build that version again")
+    if source is not None:
+        binaries = {name for entry in manifest["packages"] if entry["source"] == source for name in entry["binaries"]}
+        others = {asset["name"].split("_")[0] for asset in release["assets"] if asset["name"].endswith(".deb")} - binaries
+        if others:
+            raise ValueError(f"{tag} holds another source's packages ({', '.join(sorted(others))}); give {source} a different version")
     return "released"
 
 
@@ -248,6 +256,7 @@ def main():
     mode.add_argument("--attach", action="store_true", help="attach a CI release instead of retrieving one")
     mode.add_argument("--publish", action="store_true", help="retrieve and publish an explicitly approved release")
     mode.add_argument("--state", metavar="VERSION", help="print whether a package version is already released")
+    parser.add_argument("--source", help="with --state: the source the release must belong to")
     parser.add_argument("--expected-commit", help="approved full Git commit of the release tag")
     parser.add_argument("--expected-checksums-sha256", help="approved SHA-256 of the release SHA256SUMS attachment")
     parser.add_argument("ref", nargs="?", help="release tag for retrieval or checkout commit for attachment")
@@ -266,7 +275,7 @@ def main():
             raise ValueError("\n".join(errors))
         server, token = os.environ["ROG_APT_FORGEJO_URL"], os.environ["ROG_APT_FORGEJO_TOKEN"]
         if args.state is not None:
-            print(release_state(manifest, args.project, args.state, server, token))
+            print(release_state(manifest, args.project, args.state, server, token, args.source))
         elif args.attach:
             attach(manifest, args.project, args.directory, args.ref, server, token)
         else:

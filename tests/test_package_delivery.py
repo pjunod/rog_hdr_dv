@@ -732,7 +732,7 @@ class AutomaticIntakeTests(unittest.TestCase):
 class ReleaseStateTests(unittest.TestCase):
     """The rebuild asks before building; an unfinished draft must stop it."""
 
-    def state(self, answer, tag_answer=404):
+    def state(self, answer, tag_answer=404, source=None):
         seen = []
 
         def request(url):
@@ -745,7 +745,8 @@ class ReleaseStateTests(unittest.TestCase):
 
         with patch.object(auto_publish.forgejo_release, "project_release_api", return_value=(
                 {"tag_prefix": "x-deb-"}, "api", request, "")):
-            result = auto_publish.forgejo_release.release_state({}, "p", "1:2~rc1-1", "", "")
+            result = auto_publish.forgejo_release.release_state(
+                {"packages": [{"source": "s", "binaries": ["a", "b"]}]}, "p", "1:2~rc1-1", "", "", source)
         self.assertEqual(seen[0], "api/releases/tags/x-deb-1_c2_trc1-1")
         return result
 
@@ -754,6 +755,10 @@ class ReleaseStateTests(unittest.TestCase):
         self.assertEqual(self.state({"draft": False}), "released")
         with self.assertRaisesRegex(ValueError, "unfinished draft"):
             self.state({"draft": True})
+        ours = {"draft": False, "assets": [{"name": "a_2_amd64.deb"}, {"name": "SHA256SUMS"}]}
+        self.assertEqual(self.state(ours, source="s"), "released")
+        with self.assertRaisesRegex(ValueError, "another source's packages"):
+            self.state({"draft": False, "assets": [{"name": "c_2_amd64.deb"}]}, source="s")
         with self.assertRaisesRegex(ValueError, "tag without a release"):
             self.state(404, tag_answer=200)
         with self.assertRaises(HTTPError):

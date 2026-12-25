@@ -163,11 +163,12 @@ def aptly(args):
         if not any(s["name"] == name for s in state["snapshots"]):
             fail(f"ERROR: snapshot {name} not found")
         state["published"][distribution] = name
-        if os.environ.get("FAKE_SWITCH_KILL"):
-            save()
-            os.kill(int(Path(os.environ["FAKE_SWITCH_KILL"]).read_text()), 9)
         state["signing_key"] = args[3].split("=", 1)[1]
         save()
+        if os.environ.get("FAKE_SWITCH_KILL"):
+            # Last: the test goes on as soon as the publisher is dead.
+            os.kill(int(Path(os.environ["FAKE_SWITCH_KILL"]).read_text()), 9)
+            return
         if os.environ.get("FAKE_SWITCH_CLEANUP_FAIL"):
             fail("fake aptly: cleanup after switch failed")
     elif command == ["publish", "show"]:
