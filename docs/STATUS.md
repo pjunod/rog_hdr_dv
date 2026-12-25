@@ -65,7 +65,7 @@ only the new config package from this feed ([receipt](../evidence/apt-side-loade
 The daily Ubuntu check covers PipeWire and WirePlumber too: their pins
 outrank Ubuntu's, so an Ubuntu update no longer replaces them and must be
 rebuilt with the patches. Each source can now name its own release workflow,
-which `rog_audio` needs to release these three from CI.
+which `rog_audio` needs before these three can be published automatically.
 [Package delivery](PACKAGE_DELIVERY.md).
 
 **December 22, 2026 — APT pins reconciled with the published config.**
