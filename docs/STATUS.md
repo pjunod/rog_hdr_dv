@@ -56,22 +56,24 @@ being built there, three 4K runs dropped 0, 6 and 9 frames in 14 s and a fourth 
 not be measured; the cause of those drops is not proven.
 [Cause, checks and limits](PASS_THROUGH_10BIT.md).
 
-**December 25, 2026 — The remaining side-loaded packages enter package delivery.**
-The manifest now also lists the signed `7.3.5-15-nativehdr4` kernel and
-`rog_audio`'s spatial speaker service, PipeWire and WirePlumber. Every
-installed package was matched to its file by checksum; the other PipeWire and
-WirePlumber files come from the same builds. The 1.4 config source pins them. Publishing follows the merge of this entry.
+**December 25, 2026 — No project package is installed from a local file any more.**
+The signed feed now also serves GNOME Shell `+nativehdr1`, the signed
+`7.3.5-15-nativehdr4` kernel, `rog_audio`'s spatial speaker service, PipeWire
+and WirePlumber, and `rog-apt-config` 1.4 with their pins. They are the installed
+builds, so nothing on the ROG changes: a simulated `apt upgrade` there offers
+only the new config package from this feed ([receipt](../evidence/apt-side-loaded-publish-20261225.json)).
 The daily Ubuntu check covers PipeWire and WirePlumber too: their pins
 outrank Ubuntu's, so an Ubuntu update no longer replaces them and must be
-rebuilt with the patches. [Package delivery](PACKAGE_DELIVERY.md).
+rebuilt with the patches. Each source can now name its own release workflow,
+which `rog_audio` needs before these three can be published automatically.
+[Package delivery](PACKAGE_DELIVERY.md).
 
 **December 22, 2026 — APT pins reconciled with the published config.**
 The signed feed serves `rog-apt-config` 1.3, which pins Firefox and the Dolby
 Vision mapper. Its manifest entries were never committed, so a config package
 built from `main` would have stopped APT offering them. The manifest now lists
-both, and the 1.4 source adds the `dv-hdmi-tools` and GNOME Shell pins. 1.4 is
-not built or published. The feed holds neither GNOME Shell `+nativehdr1` nor
-the `7.3.5-15-nativehdr4` kernel, both recorded as installed on the ROG.
+both, and the 1.4 source adds the `dv-hdmi-tools` and GNOME Shell pins. 1.4,
+GNOME Shell and the current kernel followed on December 25 (entry above).
 [Package delivery](PACKAGE_DELIVERY.md).
 
 **December 22, 2026 — GNOME Shell unredirect lock fix installed on lab5.**

@@ -85,12 +85,11 @@ before those clips. That it held the lock is likely, not shown. Check
 `+nativehdr1`, and the changelog seen for it does not mention either commit.
 No `dpkg` hold is set on lab5.
 
-The delivery manifest entry generates two preferences. The `rog-hdr` origin
-pin covers only packages offered by that repository, and these are not
-published there. The version preference written by
-[`setup-apt.sh`](../packaging/ubuntu/setup-apt.sh) keeps an installed
-`+nativehdr` build, but only on a machine where it has been run again with
-this entry, and that has not been checked for `gnome-shell`. A preference
+The signed `rog-hdr` repository has served both packages since December 25, and
+`rog-apt-config` 1.4 pins them above Ubuntu's, so an Ubuntu update no longer
+replaces them once that config is installed. The version preference written by
+[`setup-apt.sh`](../packaging/ubuntu/setup-apt.sh) does
+the same only on a machine where it has been run again with this entry. A preference
 that holds the package also holds back Ubuntu's fixes to it; the source
 monitor reports when Ubuntu moves past `51.0-2ubuntu3`.
 

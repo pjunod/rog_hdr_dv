@@ -45,7 +45,7 @@ _spec.loader.exec_module(forgejo_release)
 # publish.Remote runs `<ssh> <host> <command>`; this runs the command here.
 LOCAL_SHELL = "sh -c 'exec sh -c \"$1\"'"
 MAX_FILE = 1 << 30
-MAX_FILES = 16
+MAX_FILES = 64
 KEEP_READY = 3
 
 
@@ -96,9 +96,10 @@ def newest_release(releases, channel, binaries, newer=dpkg_newer):
         version(item["tag_name"]), version(best["tag_name"])) else best, candidates, None)
 
 
-def check_origin(get, channel, release):
+def check_origin(get, channel, source, release):
     """Return the provenance of a release built by CI from a merged pull request."""
     rules, tag = channel["automatic"], release["tag_name"]
+    workflow = rules["sources"][source]
     commit = get(f"/tags/{quote(tag, safe='')}")["commit"]["sha"]
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError(f"{tag} does not resolve to a Git commit")
@@ -114,7 +115,7 @@ def check_origin(get, channel, release):
         if states.get(check) != "success":
             raise ValueError(f"{tag}: pull request {pull['number']} did not pass {check!r}")
     runs = [run for run in get(f"/actions/runs?head_sha={commit}&limit=50")["workflow_runs"] or []
-            if run["workflow_id"] == rules["workflow"] and run["commit_sha"] == commit
+            if run["workflow_id"] == workflow and run["commit_sha"] == commit
             and run["prettyref"] == "main" and not run["is_fork_pull_request"]]
     uploads = [moment(asset["created_at"]) for asset in release["assets"]]
     for run in runs:
@@ -124,7 +125,7 @@ def check_origin(get, channel, release):
             return {"source_commit": commit, "pull_request": pull["number"], "run": run["id"]}
     if any(run["status"] in ("running", "waiting", "blocked") for run in runs):
         raise Waiting(f"{tag}: its build is still running")
-    raise ValueError(f"{tag}: no successful {rules['workflow']} run on main uploaded these files")
+    raise ValueError(f"{tag}: no successful {workflow} run on main uploaded these files")
 
 
 def asset_identity(release):
@@ -157,7 +158,7 @@ def intake(manifest, state, server, token):
             current.add(target)
             if target.exists():
                 continue
-            origin = check_origin(get, channel, release)
+            origin = check_origin(get, channel, source, release)
             bundle = incoming / source
             forgejo_release.retrieve(manifest, project, release["tag_name"], bundle, server, token,
                                      expected_commit=origin["source_commit"])
