@@ -10,6 +10,8 @@ on:
     paths:
       - "packaging/delivery/manifest.json"
       - "packaging/ubuntu/series*"
+      - "patches/ubuntu-*/**"
+      - "sources.json"
       - ".github/workflows/ubuntu-series.yml"
   workflow_dispatch:
     inputs:
@@ -24,14 +26,15 @@ concurrency:
 
 jobs:
   packages:
-    if: github.server_url != 'https://github.com'
+    # Only main releases.
+    if: github.server_url != 'https://github.com' && (github.ref == 'refs/heads/main' || inputs.source != '')
     runs-on: [self-hosted, lab]
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build
+      - name: Build and release
         env:
           SOURCE: ${{ inputs.source }}
           ROG_APT_REPOSITORY_URL: ${{ secrets.ROG_APT_REPOSITORY_URL }}
@@ -39,15 +42,7 @@ jobs:
           ROG_APT_CA: ${{ secrets.ROG_APT_CA }}
           ROG_APT_FORGEJO_URL: ${{ vars.ROG_APT_FORGEJO_URL }}
           ROG_APT_FORGEJO_TOKEN: ${{ github.token }}
-        run: packaging/ubuntu/series-release.sh build "$RUNNER_TEMP/series" "$SOURCE"
-      # Last, after every build has passed: the repository host accepts files
-      # only from a successful run.
-      - name: Attach the builds to private releases
-        if: github.ref == 'refs/heads/main' && inputs.source == ''
-        env:
-          ROG_APT_FORGEJO_URL: ${{ vars.ROG_APT_FORGEJO_URL }}
-          ROG_APT_FORGEJO_TOKEN: ${{ github.token }}
-        run: packaging/ubuntu/series-release.sh attach "$RUNNER_TEMP/series"
+        run: packaging/ubuntu/series-release.sh "$RUNNER_TEMP/series" "$SOURCE"
       - name: Remove the builds
         if: always()
         run: rm -rf "$RUNNER_TEMP/series"

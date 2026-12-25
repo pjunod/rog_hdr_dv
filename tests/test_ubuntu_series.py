@@ -18,6 +18,33 @@ class SeriesBuilds(unittest.TestCase):
             self.assertTrue((ROOT / build['patches'] / 'series').is_file(), source)
             self.assertTrue(build['ubuntu'] and build['packages'], source)
 
+    def test_a_version_must_match_the_reviewed_source_and_be_unique(self):
+        manifest = series.delivery.load_manifest(series.managed.MANIFEST)
+        entries = {e['source']: e for e in manifest['packages']}
+        with mock.patch.object(series.delivery, 'load_manifest', lambda path: manifest):
+            for source, version in (('gst-plugins-good1.0', '1.28.8-1ubuntu0.1+rogdv5'),
+                                    ('rust-dolby-vision', '3.3.3-1+rogdv1')):
+                with mock.patch.dict(entries[source], version=version), \
+                        self.assertRaisesRegex(ValueError, 'does not match the source reviewed'):
+                    series.builds()
+            with mock.patch.dict(entries['mpv'], version=entries['loupe']['version']), \
+                    self.assertRaisesRegex(ValueError, 'another source has version'):
+                series.builds()
+
+    def test_patches_change_only_with_the_version(self):
+        series.lock()
+        with mock.patch.object(series, 'digest', lambda build: 'changed'), \
+                self.assertRaisesRegex(ValueError, 'raise its version'):
+            series.lock()
+
+    def test_a_source_waits_until_its_new_dependency_is_served(self):
+        build = series.builds()['gst-plugins-good1.0']
+        self.assertEqual(build['needs'], ['gst-plugins-base1.0'])
+        base = series.builds()['gst-plugins-base1.0']['version']
+        row = {'Package': 'x', 'Source': 'gst-plugins-base1.0', 'Version': base}
+        self.assertEqual(series.missing_needs([row], build), [])
+        self.assertEqual(series.missing_needs([{**row, 'Version': 'older'}], build), ['gst-plugins-base1.0'])
+
     def test_served_needs_every_package_of_the_exact_source_version(self):
         build = {'version': '1-1+rogdv2', 'packages': [('a', 'amd64'), ('b', 'all')]}
         rows = [{'Package': 'a', 'Source': 's', 'Version': '1-1+rogdv2', 'Architecture': 'amd64'},

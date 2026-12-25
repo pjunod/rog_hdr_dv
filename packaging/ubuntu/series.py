@@ -7,6 +7,8 @@ source version the patches were reviewed against. `state`, `fetch` and
 `compare` run in a signed-feed.sh container.
 """
 import argparse
+import functools
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -17,12 +19,15 @@ import managed
 import delivery
 
 BUILDS = Path(__file__).resolve().parent / 'series-builds.json'
+LOCK = BUILDS.with_name('series-patches.lock')
 PROJECT_VERSION = re.compile(r'\+rog|\+nativehdr|private')
 
 
 def builds():
     entries = {e['source']: e for e in delivery.load_manifest(managed.MANIFEST)['packages']}
     pins = {e['component']: e for e in json.loads((managed.ROOT / 'sources.json').read_text())['series']}
+    versions = [e['version'] for e in entries.values() if e['project'] == 'rog_hdr_dv']
+    owners = {name: e['source'] for e in entries.values() for name in e['binaries']}
     result = {}
     for source, recipe in json.loads(BUILDS.read_text()).items():
         entry = entries[source]
@@ -30,13 +35,46 @@ def builds():
                     for arch in delivery.binary_architectures(entry, name)}
         if 'i386' in {arch for _, arch in packages}:
             raise ValueError(f'{source}: an i386 package needs its own build')
-        origin = pins[Path(entry['reconcile_with']).name]['source_origin']
-        result[source] = {'version': entry['version'], 'ubuntu': origin['version'],
+        pin = pins[Path(entry['reconcile_with']).name]
+        version, ubuntu = entry['version'], pin['source_origin']['version']
+        candidate = pin.get('candidate_package_version')
+        # The version must belong to the pinned Ubuntu source: raised alone, it
+        # would hide Ubuntu's newer package behind a build of the old one.
+        if version != candidate if candidate else not version.startswith(ubuntu + '+'):
+            raise ValueError(f'{source}: {version} does not match the source reviewed in sources.json ({candidate or ubuntu})')
+        if versions.count(version) != 1:
+            raise ValueError(f'{source}: another source has version {version}; release tags name only the version')
+        result[source] = {'version': version, 'ubuntu': ubuntu,
                           'patches': entry['reconcile_with'], 'packages': sorted(packages),
                           'options': recipe['options'], 'directory': recipe.get('directory', ''),
                           'strip_translations': recipe.get('strip_translations', ''),
-                          'with': recipe.get('with', [])}
+                          'with': recipe.get('with', []),
+                          'needs': sorted({owners[name] for name in recipe.get('with', [])})}
     return result
+
+
+def digest(build):
+    """Of the patches a build applies, in order."""
+    directory = managed.ROOT / build['patches']
+    total = hashlib.sha256()
+    for name in (directory / 'series').read_text().splitlines():
+        if name.strip() and not name.startswith('#'):
+            total.update((directory / name.strip()).read_bytes())
+    return total.hexdigest()
+
+
+def lock(write=False):
+    """Patches may change only together with the version, or CI never ships them."""
+    current = {source: [build['version'], digest(build)] for source, build in builds().items()}
+    recorded = dict((line.split(' ')[0], line.split(' ')[1:]) for line in LOCK.read_text().splitlines()) if LOCK.exists() else {}
+    for source, (version, patches) in current.items():
+        old = recorded.get(source)
+        if old and old[0] == version and old[1] != patches:
+            raise ValueError(f'{source}: its patches changed; raise its version in the delivery manifest')
+    if write:
+        LOCK.write_text(''.join(f'{s} {v} {d}\n' for s, (v, d) in sorted(current.items())))
+    elif current != recorded:
+        raise ValueError('packaging/ubuntu/series-patches.lock is out of date; run packaging/ubuntu/series.py lock')
 
 
 def served(index, source, build):
@@ -44,6 +82,27 @@ def served(index, source, build):
     return set(build['packages']) <= {
         (row['Package'], row['Architecture']) for row in index
         if row['Version'] == build['version'] and managed.source_matches(row, source, build['version'])}
+
+
+def missing_needs(index, build):
+    """Sources whose manifest version must be served before this one can build."""
+    entries = {e['source']: e for e in delivery.load_manifest(managed.MANIFEST)['packages']}
+    return [need for need in build['needs'] if not any(
+        row['Version'] == entries[need]['version'] and managed.source_matches(row, need, row['Version'])
+        for row in index)]
+
+
+def served_version(index, name):
+    """The newest served NAME=VERSION, or None."""
+    newer = functools.cmp_to_key(lambda a, b: 1 if subprocess.run(['dpkg', '--compare-versions', a, 'gt', b]).returncode == 0 else -1)
+    versions = {row['Version'] for row in index if row['Package'] == name}
+    return f'{name}={max(versions, key=newer)}' if versions else None
+
+
+def download(directory, packages):
+    if packages:
+        subprocess.run(['apt-get', '-qq', '-o', 'APT::Sandbox::User=root', 'download', *packages],
+                       cwd=directory, check=True, stdout=sys.stderr)
 
 
 def project_packages(simulation):
@@ -85,12 +144,20 @@ def main():
     fetch = sub.add_parser('fetch')
     fetch.add_argument('source')
     fetch.add_argument('directory')
-    diff = sub.add_parser('compare')
+    diff = sub.add_parser('compare', help='how the packages in directory NEW differ from the served ones')
+    diff.add_argument('registry')
     diff.add_argument('new')
-    diff.add_argument('old')
+    diff.add_argument('old', help='an empty directory')
+    sub.add_parser('lock')
     args = parser.parse_args()
     if args.command == 'compare':
-        print('\n'.join(compare(args.new, args.old)) or 'same files and dependencies as the served packages')
+        index = managed.authenticated_project_index(args.registry)
+        names = {path.name.split('_')[0] for path in Path(args.new).glob('*.deb')}
+        download(args.old, sorted(filter(None, (served_version(index, name) for name in names))))
+        print('\n'.join(compare(args.new, args.old)) or 'same paths and dependencies as the served packages')
+        return
+    if args.command == 'lock':
+        lock(write=True)
         return
     data = builds()
     if args.command == 'field':
@@ -99,11 +166,12 @@ def main():
     elif args.command == 'state':
         index = managed.authenticated_project_index(args.registry)
         for source, build in data.items():
-            print(source, build['version'], 'served' if served(index, source, build) else 'absent')
+            waiting = missing_needs(index, build)
+            print(source, build['version'], 'served' if served(index, source, build) else
+                  'waits:' + ','.join(waiting) if waiting else 'absent')
     elif args.command == 'fetch':
-        wanted = project_packages(managed.run('apt-get', '-s', 'install', '--no-install-recommends', *data[args.source]['with']))
-        subprocess.run(['apt-get', '-qq', '-o', 'APT::Sandbox::User=root', 'download', *wanted],
-                       cwd=args.directory, check=True, stdout=sys.stderr)
+        download(args.directory, project_packages(managed.run(
+            'apt-get', '-s', 'install', '--no-install-recommends', *data[args.source]['with'])))
 
 
 if __name__ == '__main__':
