@@ -13,7 +13,7 @@ repo=$(cd "$here/../.." && pwd)
 source=$1 with=${3:+$(cd "$3" && pwd)}
 field() { python3 "$here/series.py" field "$source" "$1"; }
 version=$(field version) ubuntu=$(field ubuntu) patches=$(field patches)
-packages=$(field packages) options=$(field options) directory=$(field directory)
+packages=$(field packages) options=$(field options) directory=$(field directory) strip=$(field strip_translations)
 mkdir "$2"
 out=$(cd "$2" && pwd)
 container=rog-hdr-series-$$-$RANDOM
@@ -22,7 +22,7 @@ trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
 trap 'exit 1' HUP INT TERM
 docker run --rm --init -i --name "$container" \
   -e SOURCE="$source" -e UBUNTU_VERSION="$ubuntu" -e DEB_VERSION="$version" -e PACKAGES="$packages" \
-  -e OPTIONS="$options" -e DIRECTORY="$directory" -e PATCHES="$patches" \
+  -e OPTIONS="$options" -e DIRECTORY="$directory" -e PATCHES="$patches" -e STRIP="$strip" \
   -e EPOCH="$(git -C "$repo" log -1 --format=%ct)" -e OWNER="$(id -u):$(id -g)" \
   -v "$repo/$patches:/patches:ro" -v "$out:/out" ${with:+-v "$with:/with:ro"} \
   ubuntu:26.10 bash -s <<'CONTAINER'
@@ -34,6 +34,8 @@ printf 'Acquire::Retries "5";\n' > /etc/apt/apt.conf.d/80-retries
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
   build-essential ca-certificates devscripts fakeroot git libdistro-info-perl pkgbinarymangler >/dev/null
+# As in Ubuntu's own builds: language packs carry these translations.
+if [ -n "$STRIP" ]; then sed -i 's/^enable: .*/enable: true/' /etc/pkgbinarymangler/striptranslations.conf; fi
 mkdir /work
 cd /work
 apt-get source -qq "$SOURCE=$UBUNTU_VERSION"

@@ -1,7 +1,8 @@
 {
   "glycin": {"options": "nocheck"},
   "gnome-shell": {"options": ""},
-  "gnome-shell-ubuntu-extensions": {"options": "nocheck", "directory": "subprojects/tiling-assistant"},
+  "gnome-shell-ubuntu-extensions": {"options": "nocheck", "directory": "subprojects/tiling-assistant",
+                                    "strip_translations": "yes"},
   "gst-plugins-base1.0": {"options": "nocheck"},
   "gst-plugins-good1.0": {"options": "nocheck", "with": ["libgstreamer-plugins-base1.0-dev"]},
   "gtk4": {"options": "nocheck", "with": ["libgstgtk-dovi-core-dev"]},

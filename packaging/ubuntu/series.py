@@ -34,6 +34,7 @@ def builds():
         result[source] = {'version': entry['version'], 'ubuntu': origin['version'],
                           'patches': entry['reconcile_with'], 'packages': sorted(packages),
                           'options': recipe['options'], 'directory': recipe.get('directory', ''),
+                          'strip_translations': recipe.get('strip_translations', ''),
                           'with': recipe.get('with', [])}
     return result
 
