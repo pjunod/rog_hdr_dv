@@ -314,6 +314,31 @@ Only this command requires the approved commit and checksum. Retrieving without
 them and then running `publish.py` checks the release's origin and digests,
 but does not check or record that approval.
 
+### Packages rebuilt in CI
+
+[`ubuntu-series.yml`](../.github/workflows/ubuntu-series.yml) rebuilds the
+patched Ubuntu sources listed in
+[`series-builds.json`](../packaging/ubuntu/series-builds.json). To release a new
+version, change the patches and raise the source's `version` in the manifest in
+the same pull request. After the merge the workflow builds each listed version
+that is neither served nor released, in a clean container and from the Ubuntu
+source version in `sources.json`. It attaches the packages to a private release,
+which still needs the approved command above. The log lists every shipped file
+and dependency that differs from the served packages.
+
+Start the workflow by hand with a source name to test a rebuild; that releases
+nothing.
+
+These sources still have to be built by hand:
+
+| Source | What CI lacks |
+| --- | --- |
+| `ffmpeg`, `mpv`, `libplacebo-*`, `librog-dv-provider*` | the private provider SDK or its source |
+| `gst-plugins-bad1.0`, `gst-libav1.0` | `libgstdovipicture-1.0-dev`, which the repository does not serve |
+| `mesa`, `network-manager` | a 32-bit build |
+| `webkit2gtk`, `gst-gtk-dovi-map`, `gstreamer-dovi-picture`, `rust-gst-plugin-gtk4`, `showtime`, `firefox`, `rog-dovi-map` | a job for their own packaging recipes |
+| kernels | nothing: they are signed and released by hand on purpose |
+
 ### Automatic publication
 
 Four sources are published without an operator: `plurx-player`,

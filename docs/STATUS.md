@@ -56,6 +56,12 @@ being built there, three 4K runs dropped 0, 6 and 9 frames in 14 s and a fourth 
 not be measured; the cause of those drops is not proven.
 [Cause, checks and limits](PASS_THROUGH_10BIT.md).
 
+**December 25, 2026 — CI can rebuild eight more patched Ubuntu sources.**
+GTK 4, the GStreamer base and good plugins, GNOME Shell and its extensions,
+Loupe, Glycin and libdovi no longer need a hand-made build for a new release.
+Publishing one still needs an approval. About 20 sources are still built by
+hand. [Which, and why](PACKAGE_DELIVERY.md#packages-rebuilt-in-ci).
+
 **December 25, 2026 — No project package is installed from a local file any more.**
 The signed feed now also serves GNOME Shell `+nativehdr1`, the signed
 `7.3.5-15-nativehdr4` kernel, `rog_audio`'s spatial speaker service, PipeWire
