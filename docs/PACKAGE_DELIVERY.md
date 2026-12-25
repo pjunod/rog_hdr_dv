@@ -318,7 +318,8 @@ but does not check or record that approval.
 
 Four sources are published without an operator: `plurx-player`,
 `rog-audio-easyeffects`, `libdisplay-info` and `mutter`. A channel's
-`automatic` entry in the manifest names its sources, in publication order.
+`automatic` entry in the manifest names its sources, in publication order, and
+the workflow that builds each one.
 Kernels, the Cinema Jellyfin runtime and every other source still need the
 approved command above. Nothing is installed on any machine; `apt upgrade`
 remains a separate, attended step.
@@ -336,7 +337,7 @@ fetches the release only if all of these hold:
 
 - its commit is the merge commit of a pull request merged into `main`, and is still on `main`;
 - the pull request passed the check named by `pull_request_check`, when the channel has one;
-- the channel's packaging workflow succeeded for that commit on `main`, and
+- the source's workflow succeeded for that commit on `main`, and
   every attached file was uploaded while that run was active, and did not
   change during the download.
 

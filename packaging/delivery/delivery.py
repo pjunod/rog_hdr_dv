@@ -59,16 +59,16 @@ def _string_list(value, pattern=NAME):
 
 
 def _automatic_errors(manifest, project, rules):
-    """Automatic publication covers named non-kernel sources of the project."""
-    texts = {key: value for key, value in rules.items() if key != "sources"} if isinstance(rules, dict) else {}
-    if (not isinstance(rules, dict) or not {"sources", "workflow"} <= rules.keys()
-            or rules.keys() - {"sources", "workflow", "pull_request_check"}
-            or not all(isinstance(value, str) and value for value in texts.values())
-            or not _string_list(rules["sources"]) or len(set(rules["sources"])) != len(rules["sources"])):
+    """Automatic publication covers named non-kernel sources, each built by its named workflow."""
+    sources = rules.get("sources") if isinstance(rules, dict) else None
+    if (not isinstance(sources, dict) or not sources or rules.keys() - {"sources", "pull_request_check"}
+            or not all(NAME.fullmatch(source) for source in sources)
+            or not all(isinstance(text, str) and text
+                       for text in [*sources.values(), rules.get("pull_request_check", "none")])):
         return [f"invalid automatic publication rules for project {project!r}"]
     packages = manifest.get("packages")
     errors = []
-    for source in rules["sources"]:
+    for source in sources:
         owned = [entry for entry in packages if isinstance(entry, dict) and entry.get("source") == source
                  and entry.get("project") == project] if isinstance(packages, list) else []
         if len(owned) != 1 or owned[0].get("kernel"):

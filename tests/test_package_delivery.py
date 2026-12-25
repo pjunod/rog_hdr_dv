@@ -577,7 +577,7 @@ class AutomaticIntakeTests(unittest.TestCase):
                 "assets": [{"name": name, "created_at": created} for name in names]}
 
     def check(self):
-        return auto_publish.check_origin(self.answers.__getitem__, self.channel, self.release)
+        return auto_publish.check_origin(self.answers.__getitem__, self.channel, "plurx-player", self.release)
 
     def test_merged_and_tested_build_is_accepted(self):
         self.assertEqual(self.check(), {"source_commit": self.COMMIT, "pull_request": 7, "run": 9})
@@ -700,17 +700,29 @@ class AutomaticIntakeTests(unittest.TestCase):
         self.assertIn(f"rog_hdr_dv--{prefix}0.3", kept)
         self.assertEqual(len(kept), auto_publish.KEEP_READY + 1)
 
+    def test_a_release_is_trusted_only_from_its_own_source_workflow(self):
+        channel = copy.deepcopy(self.channel)
+        channel["automatic"]["sources"]["plurx-extra"] = "other.yml"
+        get = self.answers.__getitem__
+        self.assertEqual(auto_publish.check_origin(get, channel, "plurx-player", self.release)["run"], 9)
+        with self.assertRaisesRegex(ValueError, "no successful other.yml run"):
+            auto_publish.check_origin(get, channel, "plurx-extra", self.release)
+
+    def test_a_whole_audio_family_fits_in_one_bundle(self):
+        largest = max(len(entry["binaries"]) for entry in self.manifest["packages"] if not entry.get("kernel"))
+        self.assertGreater(auto_publish.MAX_FILES, largest + 4)  # receipts and source beside the packages
+
     def test_rules_must_name_one_owned_non_kernel_source(self):
         kernel = next(e for e in self.manifest["packages"] if e.get("kernel"))
         for project, source in (("plurx", "rog-audio-easyeffects"), (kernel["project"], kernel["source"])):
             manifest = copy.deepcopy(self.manifest)
             manifest["release_channels"][project] = {
                 "repository": "example/project", "tag_prefix": "example-deb-",
-                "automatic": {"sources": [source], "workflow": "build.yml"}}
+                "automatic": {"sources": {source: "build.yml"}}}
             with self.subTest(source):
                 self.assertTrue(any("not one non-kernel source" in e for e in delivery.validate(manifest)))
         self.assertEqual(set(auto_publish.automatic_channels(self.manifest)), {"plurx", "rog_audio", "rog_hdr_dv"})
-        for sources in ([], ["plurx-player", "plurx-player"], "plurx-player", [1]):
+        for sources in ({}, ["plurx-player"], "plurx-player", {"plurx-player": ""}, {"plurx-player": 1}):
             manifest = copy.deepcopy(self.manifest)
             manifest["release_channels"]["plurx"]["automatic"]["sources"] = sources
             with self.subTest(sources):
