@@ -339,6 +339,7 @@ These sources still have to be built by hand:
 | --- | --- |
 | `ffmpeg`, `mpv`, `libplacebo-*`, `librog-dv-provider*` | the private provider SDK or its source |
 | `gst-plugins-bad1.0`, `gst-libav1.0` | `libgstdovipicture-1.0-dev`, which the repository does not serve |
+| `gtk4` | the patched `libavcodec-dev`, which the repository does not serve |
 | `mesa`, `network-manager` | a 32-bit build |
 | `webkit2gtk`, `gst-gtk-dovi-map`, `gstreamer-dovi-picture`, `rust-gst-plugin-gtk4`, `showtime`, `firefox`, `rog-dovi-map` | a job for their own packaging recipes |
 | `rog-apt-config`, `dv-hdmi-tools` | a job; `dv-hdmi-tools` is also held back until its television check |
