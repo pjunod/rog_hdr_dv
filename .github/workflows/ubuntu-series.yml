@@ -1,0 +1,53 @@
+# Rebuild the Ubuntu sources in packaging/ubuntu/series-builds.json when the
+# delivery manifest gives one a version that is neither served nor released,
+# and attach it to a private release. A run started by hand for one source only
+# tests its build.
+name: Ubuntu series packages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packaging/delivery/manifest.json"
+      - "packaging/ubuntu/series*"
+      - ".github/workflows/ubuntu-series.yml"
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Rebuild this source as a test; leave empty to release missing versions
+        required: false
+        default: ""
+
+concurrency:
+  group: ubuntu-series-${{ inputs.source || 'release' }}
+  cancel-in-progress: false
+
+jobs:
+  packages:
+    if: github.server_url != 'https://github.com'
+    runs-on: [self-hosted, lab]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        env:
+          SOURCE: ${{ inputs.source }}
+          ROG_APT_REPOSITORY_URL: ${{ secrets.ROG_APT_REPOSITORY_URL }}
+          ROG_APT_READER_PASSWORD: ${{ secrets.ROG_APT_READER_PASSWORD }}
+          ROG_APT_CA: ${{ secrets.ROG_APT_CA }}
+          ROG_APT_FORGEJO_URL: ${{ vars.ROG_APT_FORGEJO_URL }}
+          ROG_APT_FORGEJO_TOKEN: ${{ github.token }}
+        run: packaging/ubuntu/series-release.sh build "$RUNNER_TEMP/series" "$SOURCE"
+      # Last, after every build has passed: the repository host accepts files
+      # only from a successful run.
+      - name: Attach the builds to private releases
+        if: github.ref == 'refs/heads/main' && inputs.source == ''
+        env:
+          ROG_APT_FORGEJO_URL: ${{ vars.ROG_APT_FORGEJO_URL }}
+          ROG_APT_FORGEJO_TOKEN: ${{ github.token }}
+        run: packaging/ubuntu/series-release.sh attach "$RUNNER_TEMP/series"
+      - name: Remove the builds
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/series"
