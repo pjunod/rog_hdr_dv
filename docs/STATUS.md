@@ -58,9 +58,9 @@ not be measured; the cause of those drops is not proven.
 
 **December 25, 2026 — The remaining side-loaded packages enter package delivery.**
 The manifest now also lists the signed `7.3.5-15-nativehdr4` kernel and
-`rog_audio`'s spatial speaker service, PipeWire and WirePlumber. The files to
-publish were matched to the installed packages by checksum. The 1.4 config
-source pins them. Publishing follows the merge of this entry.
+`rog_audio`'s spatial speaker service, PipeWire and WirePlumber. Every
+installed package was matched to its file by checksum; the other PipeWire and
+WirePlumber files come from the same builds. The 1.4 config source pins them. Publishing follows the merge of this entry.
 The daily Ubuntu check covers PipeWire and WirePlumber too: their pins
 outrank Ubuntu's, so an Ubuntu update no longer replaces them and must be
 rebuilt with the patches. [Package delivery](PACKAGE_DELIVERY.md).

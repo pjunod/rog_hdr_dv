@@ -183,6 +183,15 @@ class ManagedPolicyTests(unittest.TestCase):
                 managed.freshness(data)
         self.assertIn('Ubuntu packaging base only', str(error.exception))
 
+    @unittest.skipUnless(shutil.which('dpkg'), 'requires Debian comparator')
+    def test_an_ubuntu_update_of_a_patched_audio_source_is_reported(self):
+        for source, newer in (('pipewire', '1.6.8-1ubuntu4.26.10.2'), ('wireplumber', '0.5.17-1ubuntu1.1')):
+            data = {source: managed.families()[source]}
+            with self.subTest(source), patch.object(
+                    managed, 'run', return_value=f'Package: {source}\nVersion: {newer}\n\n'):
+                with self.assertRaisesRegex(ValueError, 'Ubuntu fixes are waiting'):
+                    managed.freshness(data)
+
     @unittest.skipUnless(shutil.which('dpkg'), 'requires dpkg')
     def test_ubuntu_revision_that_sorts_below_the_served_build_is_refused(self):
         row = {'Package': 'libdisplay-info3', 'Source': 'libdisplay-info',
