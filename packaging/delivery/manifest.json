@@ -162,7 +162,7 @@
         "all"
       ],
       "shadows_ubuntu": false,
-      "version": "1.3",
+      "version": "1.4",
       "series": "packaging/delivery/rog-apt-config",
       "note": "The ROG installs this repository's APT source, signing key, and generated package pins."
     },
