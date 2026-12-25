@@ -324,7 +324,7 @@ packaging/ubuntu/build.sh mutter ~/work/mutter --with ~/work/ldi-amd64          
 Ubuntu has no newer source than the reviewed one, and that the signed Aptly
 repository that machines use serves the managed families complete, at their
 reviewed versions. For `policy_only` families (FFmpeg, Mesa, mpv,
-NetworkManager, GNOME Shell and its extensions) it checks only Ubuntu's
+NetworkManager, GNOME Shell and its extensions, PipeWire, WirePlumber) it checks only Ubuntu's
 source, not what is served. Packages without a `forgejo` block in the
 manifest are not checked. It installs nothing. It needs three settings,
 which the workflow takes from Actions secrets of the same names:

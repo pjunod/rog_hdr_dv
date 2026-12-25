@@ -158,7 +158,8 @@ class ManagedPolicyTests(unittest.TestCase):
 
     def test_separate_playback_releases_get_scoped_fallback_without_origin(self):
         data = {s: f for s, f in managed.families().items() if f.get('policy_only')}
-        self.assertEqual(set(data), {'mpv', 'ffmpeg', 'mesa', 'gnome-shell-ubuntu-extensions', 'network-manager', 'gnome-shell'})
+        self.assertEqual(set(data), {'mpv', 'ffmpeg', 'mesa', 'gnome-shell-ubuntu-extensions', 'network-manager', 'gnome-shell',
+                                     'pipewire', 'wireplumber'})
         policy = managed.preferences(data, 'forge.lan')
         self.assertNotIn('Pin: origin', policy)
         self.assertIn('Pin: version /.*[+]rogwsi.*/', policy)
@@ -182,6 +183,15 @@ class ManagedPolicyTests(unittest.TestCase):
                 managed.freshness(data)
         self.assertIn('Ubuntu packaging base only', str(error.exception))
 
+    @unittest.skipUnless(shutil.which('dpkg'), 'requires Debian comparator')
+    def test_an_ubuntu_update_of_a_patched_audio_source_is_reported(self):
+        for source, newer in (('pipewire', '1.6.8-1ubuntu4.26.10.2'), ('wireplumber', '0.5.17-1ubuntu1.1')):
+            data = {source: managed.families()[source]}
+            with self.subTest(source), patch.object(
+                    managed, 'run', return_value=f'Package: {source}\nVersion: {newer}\n\n'):
+                with self.assertRaisesRegex(ValueError, 'Ubuntu fixes are waiting'):
+                    managed.freshness(data)
+
     @unittest.skipUnless(shutil.which('dpkg'), 'requires dpkg')
     def test_ubuntu_revision_that_sorts_below_the_served_build_is_refused(self):
         row = {'Package': 'libdisplay-info3', 'Source': 'libdisplay-info',
@@ -192,6 +202,13 @@ class ManagedPolicyTests(unittest.TestCase):
                     patch.object(managed, 'newest_ubuntu_source', return_value=ubuntu), \
                     self.assertRaisesRegex(ValueError, 'sorts below the served'):
                 list(managed.discover({'libdisplay-info': spec}, [row], ['libdisplay-info']))
+
+    def test_sources_built_by_another_project_name_their_reviewed_version(self):
+        data = managed.families()
+        for source in ('pipewire', 'wireplumber'):
+            entry = next(e for e in json.loads(managed.MANIFEST.read_text())['packages'] if e['source'] == source)
+            reviewed = managed.reviewed_version(source, data[source])
+            self.assertTrue(entry['version'].startswith(reviewed + '+rogaudio'))
 
     def test_discovery_reports_service_and_refuses_unreviewed_sources(self):
         spec = {'expected_package_version': '1-1+nativehdr2', 'derivative': '+nativehdr',

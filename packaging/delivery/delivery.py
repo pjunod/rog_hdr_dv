@@ -35,7 +35,7 @@ ENTRY_FIELDS = {"source", "project", "class", "binaries", "architectures",
 REQUIRED_ENTRY_FIELDS = {"source", "project", "class", "binaries",
                          "architectures", "shadows_ubuntu", "version"}
 
-FORGEJO_FIELDS = {"component", "automatic", "derivative", "pin", "provenance", "project", "policy_only",
+FORGEJO_FIELDS = {"component", "reviewed", "automatic", "derivative", "pin", "provenance", "project", "policy_only",
                   "monitor_scope", "optional", "omit", "expected_package_version"}
 
 
@@ -239,7 +239,7 @@ def validate(manifest, root=None):
         for field in ("automatic", "policy_only", "project"):
             if field in spec and type(spec[field]) is not bool:
                 errors.append(f"{source}: Forgejo {field} must be a boolean")
-        for field in ("component", "pin", "provenance", "monitor_scope", "expected_package_version"):
+        for field in ("component", "reviewed", "pin", "provenance", "monitor_scope", "expected_package_version"):
             if field in spec and (not isinstance(spec[field], str) or not spec[field]):
                 errors.append(f"{source}: Forgejo {field} must be a nonempty string")
         if entry in unconfirmed:

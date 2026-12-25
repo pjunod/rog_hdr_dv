@@ -498,7 +498,7 @@
       "shadows_ubuntu": true,
       "version": "51.0-2ubuntu3+nativehdr1",
       "reconcile_with": "patches/ubuntu-gnome-shell-unredirect",
-      "note": "lab5 has both packages installed. Built outside CI and not published to any repository. Drop when Ubuntu ships GNOME Shell 51.1 or both upstream commits.",
+      "note": "Built outside CI; the receipt is evidence/gnome-shell-unredirect-20261222.json. Drop when Ubuntu ships GNOME Shell 51.1 or both upstream commits.",
       "forgejo": {
         "policy_only": true,
         "component": "ubuntu-gnome-shell-unredirect",
@@ -681,16 +681,22 @@
       "class": "imported",
       "binaries": [
         "linux-headers-7.3.0-nativehdr3",
-        "linux-image-7.3.0-nativehdr3"
+        "linux-headers-7.3.5-15-nativehdr4",
+        "linux-image-7.3.0-nativehdr3",
+        "linux-image-7.3.5-15-nativehdr4"
       ],
       "architectures": [
         "amd64"
       ],
       "shadows_ubuntu": false,
-      "version": "7.3.0-10.10+nativehdr3",
+      "version": "7.3.0-15.15+nativehdr4",
       "kernel": true,
       "reconcile_with": "patches/linux",
-      "note": "Signed by the owner and published from the signed artifacts. No meta package."
+      "note": "Signed by the owner and published from the signed artifacts. No meta package.",
+      "binary_versions": {
+        "linux-headers-7.3.0-nativehdr3": "7.3.0-10.10+nativehdr3",
+        "linux-image-7.3.0-nativehdr3": "7.3.0-10.10+nativehdr3"
+      }
     },
     {
       "source": "linux-native-hdr-test",
@@ -750,6 +756,149 @@
       "shadows_ubuntu": false,
       "version": "8.2.8+rog3",
       "note": "Built and released by the rog_audio repository."
+    },
+    {
+      "source": "rog-audio-spatial",
+      "project": "rog_audio",
+      "class": "imported",
+      "binaries": [
+        "rog-audio-spatial"
+      ],
+      "architectures": [
+        "amd64"
+      ],
+      "shadows_ubuntu": false,
+      "version": "0.1.0~rog22",
+      "note": "Built from probes/linux-atmos in the rog_audio repository."
+    },
+    {
+      "source": "pipewire",
+      "project": "rog_audio",
+      "class": "imported",
+      "binaries": [
+        "gstreamer1.0-pipewire",
+        "libpipewire-0.3-0t64",
+        "libpipewire-0.3-common",
+        "libpipewire-0.3-modules",
+        "libpipewire-0.3-modules-extra",
+        "libpipewire-0.3-modules-x11",
+        "libspa-0.2-bluetooth",
+        "libspa-0.2-jack",
+        "libspa-0.2-libcamera",
+        "libspa-0.2-modules",
+        "libspa-0.2-modules-extra",
+        "pipewire",
+        "pipewire-alsa",
+        "pipewire-audio",
+        "pipewire-audio-client-libraries",
+        "pipewire-bin",
+        "pipewire-jack",
+        "pipewire-libcamera",
+        "pipewire-pulse",
+        "pipewire-system-services",
+        "pipewire-v4l2"
+      ],
+      "architectures": [
+        "amd64",
+        "all"
+      ],
+      "binary_architectures": {
+        "gstreamer1.0-pipewire": [
+          "amd64"
+        ],
+        "libpipewire-0.3-0t64": [
+          "amd64"
+        ],
+        "libpipewire-0.3-common": [
+          "all"
+        ],
+        "libpipewire-0.3-modules": [
+          "amd64"
+        ],
+        "libpipewire-0.3-modules-extra": [
+          "amd64"
+        ],
+        "libpipewire-0.3-modules-x11": [
+          "amd64"
+        ],
+        "libspa-0.2-bluetooth": [
+          "amd64"
+        ],
+        "libspa-0.2-jack": [
+          "amd64"
+        ],
+        "libspa-0.2-libcamera": [
+          "amd64"
+        ],
+        "libspa-0.2-modules": [
+          "amd64"
+        ],
+        "libspa-0.2-modules-extra": [
+          "amd64"
+        ],
+        "pipewire": [
+          "amd64"
+        ],
+        "pipewire-alsa": [
+          "amd64"
+        ],
+        "pipewire-audio": [
+          "all"
+        ],
+        "pipewire-audio-client-libraries": [
+          "all"
+        ],
+        "pipewire-bin": [
+          "amd64"
+        ],
+        "pipewire-jack": [
+          "amd64"
+        ],
+        "pipewire-libcamera": [
+          "all"
+        ],
+        "pipewire-pulse": [
+          "amd64"
+        ],
+        "pipewire-system-services": [
+          "all"
+        ],
+        "pipewire-v4l2": [
+          "amd64"
+        ]
+      },
+      "shadows_ubuntu": true,
+      "version": "1.6.8-1ubuntu4.26.10.1+rogaudio1",
+      "coherent_release": true,
+      "note": "Ubuntu's build with rog_audio's patches/pipewire.",
+      "forgejo": {
+        "policy_only": true,
+        "reviewed": "1.6.8-1ubuntu4.26.10.1",
+        "derivative": "+rogaudio"
+      }
+    },
+    {
+      "source": "wireplumber",
+      "project": "rog_audio",
+      "class": "imported",
+      "binaries": [
+        "gir1.2-wp-0.5",
+        "libwireplumber-0.5-0",
+        "libwireplumber-0.5-dev",
+        "wireplumber"
+      ],
+      "architectures": [
+        "amd64"
+      ],
+      "shadows_ubuntu": true,
+      "version": "0.5.17-1ubuntu1+rogaudio1",
+      "coherent_release": true,
+      "note": "Ubuntu's build with rog_audio's patches/wireplumber.",
+      "forgejo": {
+        "policy_only": true,
+        "reviewed": "0.5.17-1ubuntu1",
+        "derivative": "+rogaudio"
+      }
     },
     {
       "source": "firefox",

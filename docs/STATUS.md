@@ -56,6 +56,15 @@ being built there, three 4K runs dropped 0, 6 and 9 frames in 14 s and a fourth 
 not be measured; the cause of those drops is not proven.
 [Cause, checks and limits](PASS_THROUGH_10BIT.md).
 
+**December 25, 2026 — The remaining side-loaded packages enter package delivery.**
+The manifest now also lists the signed `7.3.5-15-nativehdr4` kernel and
+`rog_audio`'s spatial speaker service, PipeWire and WirePlumber. Every
+installed package was matched to its file by checksum; the other PipeWire and
+WirePlumber files come from the same builds. The 1.4 config source pins them. Publishing follows the merge of this entry.
+The daily Ubuntu check covers PipeWire and WirePlumber too: their pins
+outrank Ubuntu's, so an Ubuntu update no longer replaces them and must be
+rebuilt with the patches. [Package delivery](PACKAGE_DELIVERY.md).
+
 **December 22, 2026 — APT pins reconciled with the published config.**
 The signed feed serves `rog-apt-config` 1.3, which pins Firefox and the Dolby
 Vision mapper. Its manifest entries were never committed, so a config package

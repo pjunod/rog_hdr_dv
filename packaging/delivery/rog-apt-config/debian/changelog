@@ -2,8 +2,11 @@ rog-apt-config (1.4) UNRELEASED; urgency=medium
 
   * Add the generated priority-500 pin for dv-hdmi-tools.
   * Pin the patched GNOME Shell packages above Ubuntu's.
+  * Pin the patched PipeWire and WirePlumber packages above Ubuntu's.
+  * Add normal-priority pins for the spatial speaker service and the
+    7.3.5-15-nativehdr4 kernel.
 
- -- HDR Engineering <hdr-engineering@users.noreply.github.com>  Tue, 22 Dec 2026 23:59:00 -0500
+ -- HDR Engineering <hdr-engineering@users.noreply.github.com>  Fri, 25 Dec 2026 15:00:00 -0500
 
 rog-apt-config (1.3) UNRELEASED; urgency=medium
 

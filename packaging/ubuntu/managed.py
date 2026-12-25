@@ -303,6 +303,8 @@ def preflight(installed, index, data):
 
 
 def reviewed_version(source, spec):
+    if 'reviewed' in spec:
+        return spec['reviewed']  # the patches live in the project that builds it
     if 'pin' in spec:
         return json.loads((ROOT / spec['pin']).read_text())['source_version']
     if 'component' in spec:
