@@ -245,7 +245,9 @@ binaries from their release definitions:
 | `asus-rog` | 0 | 1: `asus-rog` |
 
 `dv-hdmi-tools` (`built`) and the Jellyfin runtime were added later.
-So were the patched GNOME Shell, Firefox and the Dolby Vision mapper (`rog-dovi-map`). The
+So were the patched GNOME Shell, Firefox and the Dolby Vision mapper (`rog-dovi-map`),
+the `7.3.5-15-nativehdr4` kernel, and `rog_audio`'s spatial speaker service,
+PipeWire and WirePlumber. The
 published `rog-apt-config` 1.3 already pinned the last two.
 
 A name missing from the manifest gets priority -1 from this origin, so building
