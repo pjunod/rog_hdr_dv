@@ -751,3 +751,24 @@ No verdict. The stock pass started at 00:01 and was stopped after 14 of 73 cells
 - **Check before a pass.** `window-1b.sh` plays one 15 s fullscreen Showtime clip after the existing preflight, in both passes. The pass stops with exit code 3 unless at least 99% of its presented times, and at least 100 of them, each match their own kernel page flip within 0.5 ms. It is kept in `logs/`, outside `runs/`. Calibration on the players' own feedback: every presentation in 14 archived recordings lies within 0.48 ms of a page flip, 10 on stock and 4 on vrrrepeat13.
 - **Reading the cells.** Receipts name the source (`time_source`) and whether the measured surface is a subsurface. GTK commits the subsurface before the main window, so its commit times are not the times Mutter applies the picture. Check any attribution label for a Showtime cell against the raw log.
 - **[evidence limit]** The library has not yet run on the panel; the check above is its first use there. The matrix also needs both playback fixes above installed for both passes, because gate V fails a player that runs out of memory or freezes.
+
+### December 26 — lifecycle steps, checks fixed before any run (AC-4)
+
+**[decision]** `tools/cadence/window-transitions.sh` runs section 8's pause, resume, seek, fullscreen, quit, `SIGKILL` and rate-change cases, fullscreen, with the Plurx launcher's mpv arguments. It takes about 9 minutes and needs nobody present. It is separate from the matrix and changes none of its cells, gates or thresholds.
+
+| Run | Steps |
+|---|---|
+| `steps-fs-R` at 24000/1001, 25 and 60 | pause at 10 s, resume at 14 s, seek at 24 s and 34 s, leave fullscreen at 44 s, return at 50 s, quit at 60 s |
+| `kill-fs-24000-1001` | `SIGKILL` at 12 s; the capture goes on for about 15 s |
+| `change-fs-24000-1001` | a 60 s fixture that changes from 24000/1001 to 60000/1001 at 30.03 s |
+
+- **Resume and seek:** the next 100 intervals pass the matrix's R and F gates. The one hold that is the seek itself is reported and not judged.
+- **Fullscreen, quit and `SIGKILL`:** `VRR_ENABLED` reaches the expected value within 2 s and stays there. It is sampled every 0.5 s.
+- **Rate change:** from 1 s after the change, all intervals pass R and F at the new rate. The change is placed from the fixture's timestamps, not found in the measured intervals.
+- **Every run:** the display-state comparison passes, with no page-flip error in the journal.
+
+`tools/cadence/transitions.py` performs the steps and judges them; its docstring is the exact rule. Section 1's stricter 1 ms threshold is reported as `strict` and does not decide.
+
+- **Fixture still to make on the laptop:** `make_fixtures.py fixtures/hdr10-rate-change --kind hdr10 --variant rate-change --seconds 60`. A small SDR encode with the same options had 720 frames before the change, which began at 30.030 s.
+- **Checked so far:** unit tests; a real mpv without a display accepted every step and died on the kill; the judge read an archived stock recording from December 23 and failed its cadence, as the matrix gates do.
+- **[evidence limit]** Nothing here has run on the panel. Each resume and seek is judged on 100 intervals, so one interval is one percentage point. GTK Video, Showtime and WebKit are not driven, and suspend during playback is not covered.
