@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-04",
+  "updated": "2026-12-26",
   "original_inventory_entries": 85,
   "addenda_entries": 5,
   "items": [
@@ -1857,10 +1857,14 @@
       "artifacts": [
         "upstream/december-2026/README.md",
         "patches/mpv-fel-system-dv/0013-fall-back-to-pcm-when-an-encoded-stream-cannot-link.patch",
-        "patches/mpv-fel-system-dv/0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch"
+        "patches/mpv-fel-system-dv/0014-reopen-PipeWire-output-after-loss-of-an-encoded-link.patch",
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/mpv-fel-system-dv/0017-wait-for-an-encoded-link-as-long-as-the-session-manager-needs.patch"
       ],
-      "evidence": [],
-      "notes": "Port to master; test with and without an IEC 61937 sink. HDMI bitstream qualification still open (E-AA7E9A5CE9 AC-5)."
+      "evidence": [
+        "evidence/mpv-encoded-link-deadline-20261218.json"
+      ],
+      "notes": "Port to master; test with and without an IEC 61937 sink. HDMI bitstream qualification still open (E-AA7E9A5CE9 AC-5). Late December: 0017 raises the encoded-link wait from 50 ms to three seconds; fold it in."
     },
     {
       "id": "MPV-10",
@@ -1887,10 +1891,17 @@
       "disposition": "excluded",
       "artifacts": [
         "upstream/december-2026/README.md",
-        "patches/mpv-fel-system-dv/0011-report-enhancement-layer-composition-as-a-level.patch"
+        "patches/mpv-fel-system-dv/0011-report-enhancement-layer-composition-as-a-level.patch",
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/mpv-fel-system-dv/0021-report-how-each-Dolby-layer-reaches-the-renderer.patch"
       ],
-      "evidence": [],
-      "notes": "Extends this project's private provider property (patches 0010-0012); not in upstream mpv, as MPV-3."
+      "evidence": [
+        "evidence/mpv-import-state-runtime-20261219.json",
+        "evidence/mpv-import-state-compile-20261218.json",
+        "evidence/mpv-composition-report-vaapi-20261221.json",
+        "evidence/mpv-composition-report-nvdec-20261222.json"
+      ],
+      "notes": "Extends this project's private provider property (patches 0010-0012); not in upstream mpv, as MPV-3. Late December: 0021 adds a second private property, native-dovi-import-state, and a zero-residual level on the first."
     },
     {
       "id": "WK-3",
@@ -2021,11 +2032,146 @@
       ],
       "evidence": [],
       "notes": "Check upstream for existing Dolby support, then port parser and tests onto master without vendored checksum churn. Lands before FX-1."
+    },
+    {
+      "id": "MPV-13",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/mpv-fel-system-dv/0018-finish-active-Dolby-carrier-periods-on-seek.patch",
+        "patches/mpv-fel-system-dv/0019-keep-Dolby-pulls-on-the-realtime-thread.patch",
+        "patches/mpv-fel-system-dv/0020-align-Dolby-seeks-to-pull-boundaries.patch",
+        "patches/mpv-fel-system-dv/0024-fill-Dolby-carrier-gaps-with-IEC-61937-pause-bursts.patch"
+      ],
+      "evidence": [
+        "evidence/mpv-dolby-seek-20261218.json",
+        "evidence/mpv-dolby-realtime-20261218.json",
+        "evidence/mpv-dolby-alignment-20261218.json",
+        "evidence/mpv-pause-burst-linux-20261219.json",
+        "evidence/mpv-pause-burst-hisense-20261221.json"
+      ],
+      "notes": "Changes shared audio-buffer and seek code, so agree the design first. 0024 has no commit message. Its TrueHD captures sometimes lost whole graph cycles, with and without the patch, so repeat them on a realtime graph. Builds on MPV-9."
+    },
+    {
+      "id": "MPV-14",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/mpv-fel-system-dv/0022-give-each-TrueHD-MAT-burst-the-time-of-its-first-access-unit.patch"
+      ],
+      "evidence": [
+        "evidence/mpv-truehd-mat-pts-20261219.json",
+        "evidence/mpv-rogdv512-truehd-timing-20261221.json"
+      ],
+      "notes": "mpv master still labels a burst with the packet that returned it (read December 26). Shares code with MPV-10; port without its EOF drain or send it after."
+    },
+    {
+      "id": "MPV-15",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/mpv-fel-system-dv/0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch"
+      ],
+      "evidence": [
+        "evidence/mpv-truehd-mat-pts-20261219.json"
+      ],
+      "notes": "mpv master still opens every TrueHD stream at 192 kHz (read December 26). Small. A sink without 176.4 kHz needs the PCM fallback in MPV-9."
+    },
+    {
+      "id": "MPV-16",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/mpv-fel-system-dv/0025-accept-an-inherited-DRM-lease.patch"
+      ],
+      "evidence": [
+        "evidence/dv-hdmi-lease-s2-20261220.json"
+      ],
+      "notes": "New option, absent from mpv master (read December 26). Agree the interface first. Generic: no Dolby content."
+    },
+    {
+      "id": "MPV-17",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/mpv-fel-system-dv/0026-send-a-vendor-InfoFrame-and-optionally-no-HDR-metadata.patch"
+      ],
+      "evidence": [
+        "evidence/dv-hdmi-lease-s2-20261220.json"
+      ],
+      "notes": "Uses NVIDIA's NV_HDMI_VSIF_METADATA connector property; there is no generic KMS property. Signals Dolby Vision over HDMI, so check the licence and trademark position before proposing it."
+    },
+    {
+      "id": "MPV-18",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/mpv-fel-system-dv/0027-wait-for-a-late-enhancement-frame.patch",
+        "patches/mpv-fel-system-dv/0028-pair-enhancement-layers-by-picture.patch"
+      ],
+      "evidence": [
+        "evidence/mpv-fel-pairing-real-media-20261221.json",
+        "evidence/mpv-fel-picture-identity-20261222.json",
+        "evidence/mpv-fel-rog-check-20261222.json"
+      ],
+      "notes": "mpv master has the same filter, pairs by timestamp and releases a base frame alone when its queue fills (read December 26). Split the new properties from the fix. 0027 may go alone."
+    },
+    {
+      "id": "LP-4",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/libplacebo-fel-system-dv/0006-vulkan-swapchain-prefer-10-bit-formats-for-pass-thro.patch"
+      ],
+      "evidence": [
+        "evidence/pass-through-10bit-20261222.json"
+      ],
+      "notes": "Small and generic. libplacebo master still scores 16-bit formats above 10-bit ones for pass-through (read December 26). Callers that describe linear light must then request 16 color bits; state that behaviour change in the MR."
+    },
+    {
+      "id": "LP-5",
+      "disposition": "excluded",
+      "artifacts": [
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/libplacebo-fel-system-dv/0004-compose-admitted-native-fel-masters-with-ccm001.patch",
+        "patches/libplacebo-fel-system-dv/0005-expose-dolby-vision-enhancement-composition-reports.patch"
+      ],
+      "evidence": [
+        "evidence/mpv-composition-report-vaapi-20261221.json",
+        "evidence/mpv-composition-report-nvdec-20261222.json"
+      ],
+      "notes": "Adds an exact CCM 001 path for this project's admitted masters beside upstream's own enhancement-layer composition. It is imported from Cinema under Apache-2.0, so its licence would need settling first. The 0005 report exists for MPV-12's private properties."
+    },
+    {
+      "id": "GST-17",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/ubuntu-gst-plugins-bad-rpu/0024-h265parse-compare-the-profile-without-upstream-codec-data.patch"
+      ],
+      "evidence": [
+        "evidence/gstreamer-mapper-leak-h265parse-query-20261224.json"
+      ],
+      "notes": "GStreamer main still compares the full candidate caps (read December 26). Includes a unit test that fails without the change. A good first GStreamer submission; port to main and drop the Debian changelog hunk."
+    },
+    {
+      "id": "GSH-1",
+      "disposition": "third-party",
+      "artifacts": [
+        "upstream/december-2026/LATE_DECEMBER.md",
+        "patches/ubuntu-gnome-shell-unredirect/0001-boxpointer-Use-mapped-state-to-disable-unredirection.patch",
+        "patches/ubuntu-gnome-shell-unredirect/0002-boxpointer-Re-enable-unredirect-on-destroy.patch"
+      ],
+      "evidence": [
+        "evidence/gnome-shell-unredirect-20261222.json"
+      ],
+      "notes": "Florian Müllner's upstream commits from GNOME Shell !4470, both present on main (read December 26). Nothing to submit; drop the patches once Ubuntu ships them."
     }
   ],
   "refresh_entries": 35,
   "prepared_patch_units": 43,
   "qualification_note": "43 patch units retain their October 28 source qualification. The November 9 inventory audit adds 35 entries; it does not qualify new upstream ports or refresh prior native tests.",
   "audit_source_commit": "ac82059c3ce8262689e8179436fcf2aeda2b62aa",
-  "december_entries": 23
+  "december_entries": 23,
+  "late_december_entries": 10
 }
