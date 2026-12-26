@@ -21,6 +21,8 @@ import socket
 import struct
 import threading
 
+from dv_hdmi_lease import ConfigError
+
 
 DEFAULTS = {"color-mode": 0, "rgb-range": 0, "underscanning": False}
 STATE_NAMES = {"color-mode": "color-mode", "rgb-range": "rgb-range", "underscanning": "is-underscanning"}
@@ -98,7 +100,7 @@ class FileDisplayConfig:
     def apply(self, serial, logical_monitors, properties):
         state = self.read()
         if state["fail_apply"]:
-            raise RuntimeError("apply refused (test)")
+            raise ConfigError("apply refused (test)")  # as MutterDisplayConfig does
         if serial != state["serial"]:
             raise RuntimeError("stale serial")
         lease = [spec[0] for spec in properties.get("monitors-for-lease", [])]

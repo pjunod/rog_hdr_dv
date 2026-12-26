@@ -1,4 +1,5 @@
 debian/build/dv-hdmi-lease usr/bin/
+debian/build/dv-hdmi-output usr/bin/
 debian/build/dv-hdmi-reset usr/bin/
 debian/build/dv-sink-json usr/bin/
 debian/build/dv-vsif usr/bin/

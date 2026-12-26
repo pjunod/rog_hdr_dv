@@ -27,8 +27,10 @@ desktop. It does not put the previous configuration back when the lease ends.
    monitors that are gone) while its own configuration is still in place;
    a newer configuration from the compositor or the user is kept. Then it
    removes the saved file. With --reset-command, a short second lease runs
-   that command first, such as dv-hdmi-reset to clear a vendor InfoFrame the
-   driver would otherwise keep sending under the desktop.
+   that command first, such as dv-hdmi-reset to clear the InfoFrame, format
+   and depth the driver would otherwise keep applying under the desktop. When
+   it cannot run (the display is gone, or a newer configuration is in place),
+   it is kept and runs as soon as a run or restore finds the display.
 
 If the helper itself is killed, the saved file remains and the next `run` or
 `restore` applies it (and runs the reset command). A restore that fails keeps
@@ -580,18 +582,27 @@ def restore(display, directory, log, connect=None):
     another one (Settings, a hotplug, an unplug), that newer configuration
     stands and the saved one is dropped. Before restoring, a saved reset
     command runs on a short second lease of the connector (see
-    dv_hdmi_reset.c). A configuration Mutter refuses three times is dropped."""
+    dv_hdmi_reset.c). A configuration Mutter refuses three times is dropped.
+
+    A reset that could not run stays saved without a layout, because the
+    driver would apply the player's output settings to the desktop for as long
+    as it is loaded: see pending_reset()."""
     record = load_state(directory)
     if record is None:
         return True
+    if record.get("layout") is None:
+        return pending_reset(display, directory, log, connect, record)
+    owed = bool(record.get("reset_command")) and connect is not None
+    newer = False
     try:
         serial, present, _layout, _props, geometry = describe(display.get_current_state())
         tv = present.get(record["connector"])
         if tv is None or not tv["for_lease"]:
+            newer = True
             log("dv-hdmi-lease: the monitor configuration changed since the lease began; keeping the new one")
         else:
-            if record.get("reset_command") and connect is not None:
-                reset(connect, record["connector"], record["reset_command"], log)
+            if owed:
+                owed = not reset(connect, record["connector"], record["reset_command"], log)
                 serial = display.get_current_state()[0]
             saved = record["layout"]
             names = {e[0] for lm in saved for e in lm[5]}
@@ -619,9 +630,49 @@ def restore(display, directory, log, connect=None):
             save_state(directory, record)
             log(f"dv-hdmi-lease: restore failed, configuration kept for the next start: {exc}")
         return False
-    drop_state(directory)
-    log("dv-hdmi-lease: monitor configuration restored")
+    if not owed:
+        drop_state(directory)
+        log("dv-hdmi-lease: monitor configuration restored")
+        return True
+    record = {"version": 2, "connector": record["connector"], "layout": None,
+              "reset_command": record["reset_command"],
+              "resets_failed": record.get("resets_failed", 0) + (0 if newer else 1)}
+    if record["resets_failed"] >= RESTORE_ATTEMPTS:
+        drop_state(directory)
+        log(f"dv-hdmi-lease: the reset of {record['connector']} failed {record['resets_failed']} times; giving up. "
+            "If the display shows wrong colours or nothing, restart the computer")
+        return True
+    save_state(directory, record)
+    if newer:
+        # Nothing has tried the reset yet: do it now if the display is here.
+        return pending_reset(display, directory, log, connect, record)
+    log(f"dv-hdmi-lease: the reset of {record['connector']} is still to do; the next start tries again")
     return True
+
+
+def pending_reset(display, directory, log, connect, record):
+    """Run a reset an earlier restore could not, under today's configuration.
+
+    The connector is lent for a moment and the current configuration put back,
+    through the same saved file as a run, so an interruption is recovered like
+    one. An unplugged display, or one that cannot be lent, keeps the reset for
+    a later start. True unless putting the configuration back failed."""
+    connector = record["connector"]
+    if connect is None:
+        return True
+    try:
+        serial, present, layout, props, geometry = describe(display.get_current_state())
+        if connector not in present:
+            log(f"dv-hdmi-lease: {connector} is not connected; its reset waits for the next start with it")
+            return True
+        leased = lease_layout(layout, connector, geometry)
+        save_state(directory, dict(record, layout=layout, properties=props, sizes=geometry["sizes"]))
+        display.apply(serial, leased, dict(props, **{"monitors-for-lease": [tuple(present[connector]["spec"])]}))
+    except Exception as exc:  # noqa: BLE001 (nothing was applied: keep only the reset)
+        save_state(directory, record)
+        log(f"dv-hdmi-lease: the reset of {connector} waits: {exc}")
+        return True
+    return restore(display, directory, log, connect)
 
 
 def reset(connect, connector, command, log, timeout=10.0):
@@ -699,9 +750,15 @@ def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=s
         log(f"dv-hdmi-lease: {exc}")
         return EX_UNAVAILABLE
 
+    # A reset still owed from an earlier run (its display was away) is this
+    # run's to do as well, and stays owed if this run changes nothing.
+    pending = load_state(directory)
+    reset_command = shlex.split(args.reset_command) if args.reset_command else None
+    if pending is not None and pending["connector"] == args.connector:
+        reset_command = reset_command or pending["reset_command"]
     save_state(directory, {"version": 2, "connector": args.connector, "pid": os.getpid(),
                            "layout": layout, "properties": props, "sizes": geometry["sizes"],
-                           "reset_command": shlex.split(args.reset_command) if args.reset_command else None})
+                           "reset_command": reset_command})
     status = EX_UNAVAILABLE
     stop = {"signal": None, "armed": True}
 
@@ -747,7 +804,8 @@ def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=s
                 end_lease(conn, lease)  # before the configuration changes
             conn.close()
         if not applied:
-            drop_state(directory)  # Mutter refused the lease configuration; nothing changed
+            # Mutter refused the lease configuration; nothing changed.
+            drop_state(directory) if pending is None else save_state(directory, pending)
         elif not restore(display, directory, log, connect):
             status = EX_TEMPFAIL
         # Only now: until here a further signal must not interrupt the restore.
@@ -789,7 +847,9 @@ def wait(child, conn, lease, log):
 def status(display, connect=Connection.connect):
     report = {"saved_configuration": False, "lease_devices": []}
     try:
-        report["saved_configuration"] = load_state(state_dir()) is not None
+        record = load_state(state_dir()) or {}
+        report["saved_configuration"] = record.get("layout") is not None
+        report["reset_pending"] = bool(record.get("reset_command"))
     except ConfigError:
         pass
     try:
@@ -822,7 +882,7 @@ def main(argv=None, display=None, connect=Connection.connect):
     p_run.add_argument("--timeout", type=float, default=5.0, help="seconds to wait for the lease")
     p_run.add_argument("--reset-command", metavar="CMD",
                        help="command run with a second lease after the player ({lease_fd} is replaced), "
-                            "such as 'dv-hdmi-reset {lease_fd}' to clear a vendor InfoFrame")
+                            "such as 'dv-hdmi-reset {lease_fd}' to clear the player's output settings")
     p_run.add_argument("command", nargs=argparse.REMAINDER)
     sub.add_parser("restore", help="apply a configuration an earlier run left saved")
     sub.add_parser("status", help="print lease devices, connectors and saved state as JSON")

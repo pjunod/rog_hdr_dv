@@ -1,5 +1,8 @@
 # Status — what is working and what remains
 
+**December 26, 2026 — Dolby Vision over HDMI gets YCbCr 4:2:2.**
+The owner's Hisense television advertises low-latency Dolby Vision only over YCbCr 4:2:2, by its saved EDID. A new tool, `dv-hdmi-output`, selects that format on the leased connector before the player starts, `dv-hdmi-reset` puts it back, and `dv-hdmi-lease` now keeps a reset it could not run, such as after a pulled cable ([details](DV_HDMI.md#signalling-s1)). It needs a driver with NVIDIA's output-format properties, which 620.73.04 has. Offline tests only: nothing has run on the ROG or the television.
+
 **December 24, 2026 — two playback faults found by the first player matrix attempt are fixed and released.**
 Both are in the signed APT repository and installed on the ROG since December 24. `gst-gtk-dovi-map +rogdv12` stops the GTK
 Dolby mapper from keeping every picture it does not map, about 7 MB per 1080p
