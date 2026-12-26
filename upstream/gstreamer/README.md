@@ -6,13 +6,14 @@ into `main`). Base: `3e29c9a77650d5d1b860d5538aa9d41883f9f258`
 
 | NN | Inventory | Change | Helper status | Remaining |
 |---|---|---|---|---|
-| [01](01-h265parse-profile-query/DESCRIPTION.md) | GST-17 | h265parse: stop querying downstream for repeated, unchanged parameter sets | hold | Your review, and a description in your own words |
+| [01](01-h265parse-profile-query/DESCRIPTION.md) | GST-17 | h265parse: stop querying downstream for repeated, unchanged parameter sets when it takes the stream's own profile | hold | Your review, and a description in your own words |
 
 ## Before sending unit 01
 
 1. Read the [patch](01-h265parse-profile-query/0001-h265parse-Compare-the-profile-without-upstream-s-cod.patch)
    and its test until you can explain both.
-2. Rewrite the description and check the commit message. GStreamer's
+2. Rewrite the description, the commit message and the new code comments in your
+   own words. An assistant wrote all three. GStreamer's
    [contribution guide](https://gstreamer.freedesktop.org/documentation/contribute/index.html)
    asks for your own thoughts, not LLM output verbatim.
 3. Change `hold` to `ready` in `units.tsv`, then run
@@ -35,5 +36,6 @@ above; rebuild and retest there first.
 ## Evidence
 
 [Receipt](../../evidence/upstream-small-ports-20261226.json). Only
-gst-plugins-bad's parser and its dependencies were enabled, on macOS. GStreamer
+gst-plugins-bad's parser and its dependencies were enabled, on macOS. In that
+build 12 other gst-plugins-bad tests fail with and without the patch. GStreamer
 CI, `gst-indent` and a Linux build of `main` were not run.

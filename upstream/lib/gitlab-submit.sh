@@ -7,7 +7,8 @@
 #   BRANCH_PREFIX prefix of the branches pushed to the fork
 #   LINK_POLICY   "none", or "tbd" to resolve "Link: TBD-MR" automatically
 #   SIGNOFF       "yes" (default), or "no" for a project that refuses
-#                 Signed-off-by lines
+#                 Signed-off-by lines. Set it in every kit, so that an
+#                 inherited environment value cannot drop a sign-off.
 #
 # units.tsv columns (tab separated, '#' comments):
 #   NN  slug  deps(comma separated NN, or -)  status(ready|draft|blocked|hold)  title

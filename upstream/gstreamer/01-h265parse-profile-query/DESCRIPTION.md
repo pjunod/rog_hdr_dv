@@ -31,7 +31,11 @@ and h265parser suites pass.
 The WebKitGTK playback result comes from a patched Ubuntu 1.28.6 package on a
 headless compositor, not from this `main` build.
 
-## Likely review question
+## Likely review questions
+
+If downstream takes only a compatible profile, such as `main-10` for a `main`
+stream, the profiles still differ and each parameter set still queries. That
+was already so and the patch does not change it. Found by reading, not tested.
 
 `h264parse` has the same comparison in its own `ensure_caps_profile()`. It was
 read, not reproduced or changed. Expect to be asked whether to fix both.

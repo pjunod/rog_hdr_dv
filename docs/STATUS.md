@@ -1,7 +1,9 @@
 # Status — what is working and what remains
 
 **December 26, 2026 — three small fixes are ported to current upstream code.**
-Each passes its project's tests on macOS. The GStreamer `h265parse` fix is
+On macOS the mpv and libplacebo suites pass, and so do GStreamer's parser tests.
+Twelve other GStreamer tests fail with and without the change in the reduced
+build used. The GStreamer `h265parse` fix is
 [ready for the owner's review](../upstream/gstreamer/README.md). The mpv TrueHD
 fix is held because another open pull request already has it. The libplacebo
 10-bit fix needs a design answer first: alone, it would give mpv too few bits

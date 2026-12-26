@@ -1,8 +1,8 @@
 # vulkan/swapchain: prefer 10-bit formats for pass-through surfaces
 
-**Held: merged alone, this would degrade some mpv output.** On Wayland, mpv
-always asks libplacebo for a pass-through surface and describes the colours to
-the compositor itself. It accepts `--target-trc=linear` and `scrgb` there, and
+**Held: merged alone, this would degrade some mpv output.** On Wayland,
+when mpv has colour information to send, it asks libplacebo for a pass-through
+surface and describes the colours to the compositor itself. It accepts `--target-trc=linear` and `scrgb` there, and
 it never sets `color_bits` for Vulkan. With this patch those two would get a
 10-bit surface: linear light would band, and scRGB would lose everything below
 0 and above 1. This was found by reading mpv `a3348ef215`, not by running it on
@@ -16,8 +16,9 @@ picked. This swaps the two scores, matching the HDR transfers.
 ## Why it matters
 
 On a hybrid laptop (NVIDIA rendering, Intel compositing) at 3840x2160, mpv
-dropped 8 to 15 frames in 7.5 s with RGBA16F and none with 10 bits. Those runs
-used a patched downstream library, not this port.
+dropped 8 to 15 frames in 7.5 s with RGBA16F and none with 10 bits. The 10-bit
+runs hid RGBA16F with a preload filter. Later runs with this change in a
+downstream library also dropped none. This port was not run there.
 
 ## What to settle first
 
@@ -34,7 +35,8 @@ Ask the maintainers, or change mpv first:
 
 On `aaafef9d3f`, macOS with MoltenVK. The full suite passes, 17 of 17, with and
 without the change. With the format list an NVIDIA driver offered mpv on the
-laptop, only one case changes:
+laptop, only one case changes. macOS scoring prefers A2R10G10B10; on Linux the
+10-bit choice is A2B10G10R10:
 
 | Request | Before | After |
 |---|---|---|
