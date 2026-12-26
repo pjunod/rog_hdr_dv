@@ -5,7 +5,10 @@ dv-hdmi-tools (0.2.0) stonking; urgency=medium
     way) before it starts the player.
   * dv-hdmi-reset also returns the format and depth to the driver's choice.
   * dv-hdmi-lease keeps a reset that could not run, for example because the
-    cable was pulled, and runs it when the display is next there.
+    cable was pulled, and runs it when the display is back.
+  * dv-hdmi-lease finishes restoring the desktop before a signal stops it, and
+    restores a configuration that Mutter applied without answering.
+  * dv-hdmi-lease takes the kernel's connector names as well as GNOME's.
 
  -- HDR Engineering <hdr-engineering@users.noreply.github.com>  Sat, 26 Dec 2026 20:00:00 +0000
 

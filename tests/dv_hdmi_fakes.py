@@ -20,6 +20,7 @@ import os
 import socket
 import struct
 import threading
+import time
 
 from dv_hdmi_lease import ConfigError
 
@@ -90,7 +91,7 @@ class FileDisplayConfig:
                                                             "is-preferred": m == info["modes"][0]})
                      for m in info["modes"]]
             props = {STATE_NAMES[k]: v for k, v in info["settings"].items()}
-            props["is-for-lease"] = conn in state["for_lease"]
+            props["is-for-lease"] = conn in state["for_lease"] and not state.get("hide_lease")
             monitors.append(((conn, "VND", conn + "-product", "serial-" + conn), modes, props))
         logical = [(x, y, scale, transform, primary,
                     [(c, "VND", c + "-product", "serial-" + c) for c, _ in entries], {})
@@ -143,7 +144,11 @@ class FileDisplayConfig:
         state["for_lease"] = lease
         state["serial"] += 1
         state["applied"].append({"layout": state["layout"], "for_lease": lease})
+        answer_lost = state.pop("answer_lost", False)
         self.write(state)
+        time.sleep(state.get("slow_apply", 0))  # applied, not yet answered
+        if answer_lost:
+            raise ConfigError("Timeout was reached (test)")
 
 
 def _string(text):

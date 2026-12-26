@@ -32,19 +32,19 @@ class OutputTests(unittest.TestCase):
         return subprocess.run([self.tool, *args], capture_output=True, text=True,
                               env=dict(os.environ, DV_HDMI_DRI_DIR=self.dir, **env), timeout=10)
 
-    def play(self, fmt="YCbCr422", bpc="12", **env):
+    def play(self, fmt="YCbCr422", bpc="10", **env):
         return self.run_tool("3", fmt, bpc, "sh", "-c", 'echo "played $*"; exit 7', "sh", "a b", "c", **env)
 
     def test_sets_format_and_depth_together_then_becomes_the_command(self):
         r = self.play(FAKE_DRM="11=0:0:0")
-        self.assertEqual(r.stderr, "FAKE commit flags=1024 11.78=2 11.79=4\n")
+        self.assertEqual(r.stderr, "FAKE commit flags=1024 11.78=2 11.79=3\n")
         self.assertEqual(r.stdout, "played a b c\n")
         self.assertEqual(r.returncode, 7)
 
     def test_a_driver_without_the_properties_or_the_value_does_not_play(self):
-        for spec, fmt, bpc, named in (("11=0", "YCbCr422", "12", "NV_CONNECTOR_COLOR_FORMAT=YCbCr422"),
-                                      ("11", "YCbCr422", "12", "NV_CONNECTOR_COLOR_FORMAT=YCbCr422"),
-                                      ("11=0:0:0", "YCbCr420", "12", "NV_CONNECTOR_COLOR_FORMAT=YCbCr420"),
+        for spec, fmt, bpc, named in (("11=0", "YCbCr422", "10", "NV_CONNECTOR_COLOR_FORMAT=YCbCr422"),
+                                      ("11", "YCbCr422", "10", "NV_CONNECTOR_COLOR_FORMAT=YCbCr422"),
+                                      ("11=0:0:0", "YCbCr420", "10", "NV_CONNECTOR_COLOR_FORMAT=YCbCr420"),
                                       ("11=0:0:0", "YCbCr422", "16", "NV_CONNECTOR_OUTPUT_BPC=16")):
             with self.subTest(spec=spec, fmt=fmt, bpc=bpc):
                 r = self.play(fmt, bpc, FAKE_DRM=spec)
@@ -69,7 +69,7 @@ class OutputTests(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (69, ""))
 
     def test_a_command_that_cannot_start_is_unavailable(self):
-        r = self.run_tool("3", "YCbCr422", "12", "/nonexistent/player", FAKE_DRM="11=0:0:0")
+        r = self.run_tool("3", "YCbCr422", "10", "/nonexistent/player", FAKE_DRM="11=0:0:0")
         self.assertEqual(r.returncode, 69)
         self.assertIn("cannot start", r.stderr)
 
@@ -77,12 +77,12 @@ class OutputTests(unittest.TestCase):
         for name, spec, expected in (("HDMI-A-2", "11=0,12=0:0:0", 0), ("HDMI-A-1", "11=0,12=0:0:0", 69),
                                      ("HDMI-A-3", "11=0,12=0:0:0", 69)):
             with self.subTest(name=name):
-                r = self.run_tool("--check", name, "YCbCr422", "12", FAKE_DRM=spec)
+                r = self.run_tool("--check", name, "YCbCr422", "10", FAKE_DRM=spec)
                 self.assertEqual(r.returncode, expected, r.stderr)
                 self.assertNotIn("FAKE commit", r.stderr)
 
     def test_usage(self):
-        for args in ((), ("3", "YCbCr422", "12"), ("x", "YCbCr422", "12", "true"), ("-1", "YCbCr422", "12", "true"),
+        for args in ((), ("3", "YCbCr422", "10"), ("x", "YCbCr422", "10", "true"), ("-1", "YCbCr422", "10", "true"),
                      ("--check", "HDMI-A-1", "YCbCr422")):
             self.assertEqual(self.run_tool(*args).returncode, 64, args)
 
