@@ -1,0 +1,88 @@
+{
+ "kind": "upstream port receipt",
+ "date": "2026-12-26",
+ "environment": "macOS 27.3 arm64, Apple clang, Homebrew dependencies; base and ported trees built with the same options",
+ "MPV-15": {
+  "base": "a3348ef2157da77f184044b85b183c9e17c3cedc",
+  "patch_sha256": "c8c81a827916173d4bf7ccd2e75246d593691cbf8e95cf21aa57ef20ef02d8db",
+  "options": "-Dtests=true -Dlibmpv=true",
+  "suite": {
+   "base": "42 passed, 0 failed",
+   "port": "42 passed, 0 failed"
+  },
+  "null_output_rate_hz_by_content_rate": {
+   "base": {
+    "44100": 192000,
+    "48000": 192000,
+    "88200": 192000,
+    "96000": 192000,
+    "176400": 192000,
+    "192000": 192000
+   },
+   "port": {
+    "44100": 176400,
+    "48000": 192000,
+    "88200": 176400,
+    "96000": 192000,
+    "176400": 176400,
+    "192000": 192000
+   }
+  },
+  "content": "3 s FFmpeg-encoded 5.1 TrueHD sines",
+  "overlap": "mpv PR 18892 (open, head commits 67379b992 and 5fa9cd67e) selects 176.4 kHz on the same condition; read only, not built or run"
+ },
+ "GST-17": {
+  "base": "3e29c9a77650d5d1b860d5538aa9d41883f9f258",
+  "patch_sha256": "d560dcab3270928e4625e9ad9b0ba3c67c65513c788336c374a548167b2aeedc",
+  "options": "auto_features=disabled; bad and base enabled; videoparsers, check and tests enabled",
+  "new_test": {
+   "base_with_new_test": "fails: 16 caps queries after the first two of ten pictures",
+   "port": "passes: 0"
+  },
+  "h265parse_checks": {
+   "base_with_new_test": "32 checks, 1 failure",
+   "port": "32 checks, 0 failures"
+  },
+  "parser_suites_port": "h264parse, h265parse, h266parse, h265parser: 4 of 4 pass",
+  "gst_plugins_bad_suite": {
+   "base": "46 passed, 12 failed, 5 skipped",
+   "port": "46 passed, 12 failed, 5 skipped",
+   "failures": "the same 12 on both trees; the logs of nine show an element or provider that this reduced build left out; the cause of ristsink, ristsrc and avfdeviceidentity was not identified"
+  },
+  "read_only": "h264parse has the same comparison; not reproduced"
+ },
+ "LP-4": {
+  "base": "aaafef9d3f42daadb89511a04a83f6355443abae",
+  "patch_sha256": "b83bacf08738f394bfcc58fd69f11b2dd2b6804d09ca94dc57cbef3d845db41e",
+  "options": "-Dtests=true -Dvulkan=enabled -Dopengl=disabled -Ddemos=false",
+  "driver": "MoltenVK",
+  "suite": {
+   "base": "17 passed, 0 failed",
+   "port": "17 passed, 0 failed"
+  },
+  "picked_with_lab5_nvidia_format_list": {
+   "tool": "tools/pass_through_format/pick.c",
+   "note": "macOS scoring, which favours A2R10G10B10; Linux favours A2B10G10R10",
+   "base": {
+    "pass-through": "R16G16B16A16_SFLOAT",
+    "pass-through, 8 alpha bits": "R16G16B16A16_SFLOAT",
+    "HDR10": "A2R10G10B10_UNORM_PACK32",
+    "HLG": "A2R10G10B10_UNORM_PACK32",
+    "SDR sRGB": "A2R10G10B10_UNORM_PACK32",
+    "scRGB": "R16G16B16A16_SFLOAT",
+    "linear": "R16G16B16A16_SFLOAT"
+   },
+   "port": {
+    "pass-through": "A2R10G10B10_UNORM_PACK32",
+    "all_other_cases": "unchanged"
+   }
+  },
+  "blocker_read_only": "mpv master video/out/vulkan/context.c requests pass-through for every Wayland colour description and never sets color_bits, and video/out/wayland_common.c accepts linear and scRGB, so the patch alone would give those 10 bits"
+ },
+ "limits": [
+  "no Linux build of any port",
+  "no HDMI receiver, NVIDIA or Wayland run with a port",
+  "GStreamer's own CI and gst-indent not run",
+  "no upstream contact"
+ ]
+}

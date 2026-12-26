@@ -9,5 +9,6 @@ GL_TARGET=main
 GL_BASE=2c32595f20d987869e9122e9be901aaf2191f844
 BRANCH_PREFIX=hdr-
 LINK_POLICY=tbd
+SIGNOFF=yes
 SERIES_ISSUE_FILE=$HOME/.config/upstream/gnome-gtk-series-issue
 . "$PROJECT_DIR/../lib/gitlab-submit.sh"

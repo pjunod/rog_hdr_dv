@@ -2069,13 +2069,17 @@
       "id": "MPV-15",
       "disposition": "held",
       "artifacts": [
+        "upstream/mpv/README.md",
+        "upstream/mpv/06-truehd-176k4/DESCRIPTION.md",
+        "upstream/mpv/06-truehd-176k4/0001-06-truehd-176k4.patch",
         "upstream/december-2026/LATE_DECEMBER.md",
         "patches/mpv-fel-system-dv/0023-carry-44.1-kHz-family-TrueHD-at-176.4-kHz.patch"
       ],
       "evidence": [
-        "evidence/mpv-truehd-mat-pts-20261219.json"
+        "evidence/mpv-truehd-mat-pts-20261219.json",
+        "evidence/upstream-small-ports-20261226.json"
       ],
-      "notes": "mpv master still opens every TrueHD stream at 192 kHz (read December 26). Small. A sink without 176.4 kHz needs the PCM fallback in MPV-9."
+      "notes": "Ported to current master as kit unit 06 and tested there: 42 of 42 pass, and the output rate is right for six content rates. Open mpv PR 18892 already contains the same fix, so do not send a competing PR; comment there, or send this if it closes."
     },
     {
       "id": "MPV-16",
@@ -2118,15 +2122,19 @@
     },
     {
       "id": "LP-4",
-      "disposition": "held",
+      "disposition": "discussion-draft",
       "artifacts": [
+        "upstream/libplacebo/README.md",
+        "upstream/libplacebo/01-pass-through-10bit/DESCRIPTION.md",
+        "upstream/libplacebo/01-pass-through-10bit/0001-vulkan-swapchain-prefer-10-bit-formats-for-pass-thro.patch",
         "upstream/december-2026/LATE_DECEMBER.md",
         "patches/libplacebo-fel-system-dv/0006-vulkan-swapchain-prefer-10-bit-formats-for-pass-thro.patch"
       ],
       "evidence": [
-        "evidence/pass-through-10bit-20261222.json"
+        "evidence/pass-through-10bit-20261222.json",
+        "evidence/upstream-small-ports-20261226.json"
       ],
-      "notes": "Small and generic. libplacebo master still scores 16-bit formats above 10-bit ones for pass-through (read December 26). Callers that describe linear light must then request 16 color bits; state that behaviour change in the MR."
+      "notes": "Ported to current master and tested there: 17 of 17 pass, and only the pass-through choice changes. Sent alone it would give mpv 10 bits for linear and scRGB output on Wayland, because mpv never requests 16. Settle that with the maintainers or in mpv first."
     },
     {
       "id": "LP-5",
@@ -2144,15 +2152,19 @@
     },
     {
       "id": "GST-17",
-      "disposition": "held",
+      "disposition": "ready-for-human-review",
       "artifacts": [
+        "upstream/gstreamer/README.md",
+        "upstream/gstreamer/01-h265parse-profile-query/DESCRIPTION.md",
+        "upstream/gstreamer/01-h265parse-profile-query/0001-h265parse-Compare-the-profile-without-upstream-s-cod.patch",
         "upstream/december-2026/LATE_DECEMBER.md",
         "patches/ubuntu-gst-plugins-bad-rpu/0024-h265parse-compare-the-profile-without-upstream-codec-data.patch"
       ],
       "evidence": [
-        "evidence/gstreamer-mapper-leak-h265parse-query-20261224.json"
+        "evidence/gstreamer-mapper-leak-h265parse-query-20261224.json",
+        "evidence/upstream-small-ports-20261226.json"
       ],
-      "notes": "GStreamer main still compares the full candidate caps (read December 26). Includes a unit test that fails without the change. A good first GStreamer submission; port to main and drop the Debian changelog hunk."
+      "notes": "Ported to current main and tested there: the new test fails without the change (16 repeated queries) and passes with it. GStreamer wants descriptions in your own words and refuses sign-offs. h264parse has the same comparison, not changed here."
     },
     {
       "id": "GSH-1",
@@ -2170,8 +2182,9 @@
   ],
   "refresh_entries": 35,
   "prepared_patch_units": 43,
-  "qualification_note": "43 patch units retain their October 28 source qualification. The November 9 inventory audit adds 35 entries; it does not qualify new upstream ports or refresh prior native tests.",
+  "qualification_note": "43 patch units retain their October 28 source qualification. The November 9 inventory audit adds 35 entries; it does not qualify new upstream ports or refresh prior native tests. Three late December ports (MPV-15, GST-17, LP-4) were qualified separately on December 26.",
   "audit_source_commit": "ac82059c3ce8262689e8179436fcf2aeda2b62aa",
   "december_entries": 23,
-  "late_december_entries": 10
+  "late_december_entries": 10,
+  "late_december_ports": 3
 }

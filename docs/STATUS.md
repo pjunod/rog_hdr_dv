@@ -1,9 +1,18 @@
 # Status — what is working and what remains
 
+**December 26, 2026 — three small fixes are ported to current upstream code.**
+On macOS the mpv and libplacebo suites pass, and so do GStreamer's parser tests.
+Twelve other GStreamer tests fail with and without the change in the reduced
+build used. The GStreamer `h265parse` fix is
+[ready for the owner's review](../upstream/gstreamer/README.md). The mpv TrueHD
+fix is held because another open pull request already has it. The libplacebo
+10-bit fix needs a design answer first: alone, it would give mpv too few bits
+for linear and scRGB output on Wayland. Nothing was submitted.
+
 **December 26, 2026 — the upstream inventory covers the December patches.**
 Ten entries join the [submission ledger](UPSTREAM_SUBMISSIONS.md), now 160 across
 30 destinations: five held, three discussion drafts, one third-party and one
-excluded. None is ready for review and nothing was submitted. rog_audio and
+excluded. None was ready for review at that point, and nothing was submitted. rog_audio and
 Cinema were not re-audited. [What each needs](../upstream/december-2026/LATE_DECEMBER.md).
 
 **December 26, 2026 — Dolby Vision over HDMI gets YCbCr 4:2:2.**
