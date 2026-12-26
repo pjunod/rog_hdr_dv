@@ -6,6 +6,8 @@
 #   GL_TARGET     target branch, for example main
 #   BRANCH_PREFIX prefix of the branches pushed to the fork
 #   LINK_POLICY   "none", or "tbd" to resolve "Link: TBD-MR" automatically
+#   SIGNOFF       "yes" (default), or "no" for a project that refuses
+#                 Signed-off-by lines
 #
 # units.tsv columns (tab separated, '#' comments):
 #   NN  slug  deps(comma separated NN, or -)  status(ready|draft|blocked|hold)  title
@@ -26,6 +28,7 @@
 # token with the "api" and "write_repository" scopes.
 
 set -eu
+SIGNOFF=${SIGNOFF:-yes}
 
 die() { printf 'submit: %s\n' "$*" >&2; exit 1; }
 note() { printf 'submit: %s\n' "$*" >&2; }
@@ -50,6 +53,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ -n "$WHICH" ] || die "usage: $(basename "$0") <NN|all> [--dry-run] [--draft] [--link URL|mr] [--issue URL]"
+case $SIGNOFF in yes|no) ;; *) die 'SIGNOFF must be "yes" or "no"' ;; esac
 command -v git >/dev/null || die 'git is required'
 command -v python3 >/dev/null || die 'python3 is required'
 command -v curl >/dev/null || die 'curl is required'
@@ -165,11 +169,11 @@ already_upstream() { # the unit's patches reverse-apply, last first, on pristine
     rm -rf "$tmp"; return $rc
 }
 
-apply_unit() { # apply_unit NN (sign off only during a real human submission)
+apply_unit() { # apply_unit NN (sign off only during a real human submission, unless SIGNOFF=no)
     local tmp unit
     unit=$1
     tmp=$(mktemp -d "$SESSION_TMP/am.XXXXXX"); unit_patches "$unit" "$tmp"
-    if [ "$DRY_RUN" -eq 1 ]; then
+    if [ "$DRY_RUN" -eq 1 ] || [ "$SIGNOFF" = no ]; then
         set -- -q
     else
         set -- -q --signoff
@@ -273,7 +277,11 @@ submit_unit() {
         note "dry run: would push $branch to the fork of $GL_UPSTREAM and open an MR into $GL_TARGET"
         printf -- '--- MR title: %s\n--- MR description (%s lines)\n' "$mr_title" "$(printf '%s\n' "$body" | wc -l)"
         printf '%s\n' "$body" | head -20
-        printf -- '--- unsigned preview (sign-off is added only by a real submission)\n'
+        if [ "$SIGNOFF" = no ]; then
+            printf -- '--- unsigned preview (this project takes no sign-off)\n'
+        else
+            printf -- '--- unsigned preview (sign-off is added only by a real submission)\n'
+        fi
         g log --format='%h %(trailers:key=Signed-off-by,valueonly,separator=%x2C )' "$own_from..HEAD"
         LINK=$LINK_SAVED
         return 0

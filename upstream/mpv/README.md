@@ -1,9 +1,10 @@
 # mpv — upstream submission kit
 
-**Prepared:** 2026-10-28 · **Submitted:** nothing.
+**Prepared:** 2026-10-28; unit 06 on 2026-12-26 · **Submitted:** nothing.
 
 Repository: `mpv-player/mpv` · target: `master` · base:
-`ad5877edabdb05c0c62aad444722938d37666e2d`.
+`ad5877edabdb05c0c62aad444722938d37666e2d`; unit 06 uses
+`a3348ef2157da77f184044b85b183c9e17c3cedc`.
 
 | Unit | Inventory | State | Remaining |
 |---|---|---|---|
@@ -11,6 +12,7 @@ Repository: `mpv-player/mpv` · target: `master` · base:
 | [02](02-enhancement-layer-fallback/DESCRIPTION.md) | MPV-2 | ready-for-human-review (draft) |  |
 | [04](04-initial-pass-through/DESCRIPTION.md) | MPV-4 | ready-for-human-review (draft) |  |
 | [05](05-film-timeline/DESCRIPTION.md) | MPV-5 | design-hold | Maintainer agreement on the embedding interface; propose the design before a merge request |
+| [06](06-truehd-176k4/DESCRIPTION.md) | MPV-15 | overlap-hold | Open mpv PR 18892 has the same fix; send only if it closes or drops that commit |
 
 ```bash
 ./submit.sh 01 --dry-run  # Fetch the current target and apply unsigned patches.

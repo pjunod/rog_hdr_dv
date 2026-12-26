@@ -1,0 +1,2 @@
+# NN	slug	deps	status	title
+01	pass-through-10bit	-	hold	vulkan/swapchain: prefer 10-bit formats for pass-through surfaces

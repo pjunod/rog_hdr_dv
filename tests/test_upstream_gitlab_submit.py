@@ -55,6 +55,7 @@ GL_TARGET=main
 GL_BASE=${FIXTURE_QUALIFIED_BASE:-}
 BRANCH_PREFIX=test-
 LINK_POLICY=${TEST_LINK_POLICY:-none}
+SIGNOFF=${TEST_SIGNOFF:-yes}
 SERIES_ISSUE_FILE=$HOME/.config/upstream/series-issue
 . "$PROJECT_DIR/../lib/gitlab-submit.sh"
 ''')
@@ -169,6 +170,13 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(body)); print(code,end='')
         self.assertTrue(any(a.startswith('--force-with-lease=') for a in pushes[0]))
         message = self.run_git('-C', str(self.cache()), 'log', '-1', '--format=%B')
         self.assertEqual(message.count('Signed-off-by: Paul Junod <donujp@gmail.com>'), 1)
+
+    def test_project_that_refuses_signoffs_gets_none(self):
+        r = self.invoke('01', TEST_SIGNOFF='no')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len([x for x in self.records() if 'git' in x and 'push' in x['git']]), 1)
+        message = self.run_git('-C', str(self.cache()), 'log', '-1', '--format=%B')
+        self.assertNotIn('Signed-off-by:', message)
 
     def test_existing_mr_update_failure_is_not_reported_as_success(self):
         r = self.invoke('01', FIXTURE_EXISTING='1', FIXTURE_PUT_STATUS='500')

@@ -14,8 +14,11 @@ audio, subtitle and frame-rate matching work, and the
 The ledger includes grouped changes, design questions, resolved items and
 work that stays local; those counts do not describe ready pull requests.
 
-The existing kits retain 43 prepared patch units from October; newly
-inventoried work is held or a discussion draft until independently prepared.
+The existing kits retain 43 prepared patch units from October. Three more were
+ported on December 26: [GStreamer 01](gstreamer/README.md) is ready for your
+review, while [mpv 06](mpv/README.md) and [libplacebo 01](libplacebo/README.md)
+are on hold. Other newly inventoried work is held or a discussion draft until
+independently prepared.
 
 Each kit's README gives the exact source base, unit order, overlap with
 existing work, commands and evidence limits. A prepared patch still needs
@@ -57,7 +60,9 @@ anything; it does not rerun the project's build or tests.
 | [ksni](ksni/README.md) | `./upstream/ksni/submit.sh 01 --dry-run` | Menu IDs; failing-before regression |
 | [hiqlite](hiqlite/README.md) | `./upstream/hiqlite/submit.sh 01 --dry-run` | Draft PRs after explicit local human review; private-reporting and design items stay held |
 | [hiqlite-wal](hiqlite-wal/README.md) | `./upstream/hiqlite-wal/submit.sh 01 --dry-run` | Purge boundary; incarnation proposal needs design discussion |
-| [mpv](mpv/README.md) | `./upstream/mpv/submit.sh 01 --dry-run` | 01, 02 and 04 have scoped build/test evidence; runtime limits and draft status remain explicit |
+| [mpv](mpv/README.md) | `./upstream/mpv/submit.sh 01 --dry-run` | 01, 02 and 04 have scoped build/test evidence; runtime limits and draft status remain explicit; 06 is held because open PR 18892 has the same fix |
+| [GStreamer](gstreamer/README.md) | `./upstream/gstreamer/submit.sh 01 --dry-run` | h265parse repeated query; rewrite the description in your own words first |
+| [libplacebo](libplacebo/README.md) | `./upstream/libplacebo/submit.sh 01 --dry-run` | 10-bit pass-through; held until mpv's linear and scRGB output is settled |
 | [FFmpeg](ffmpeg/README.md) | `./upstream/ffmpeg/submit.sh 02 --dry-run` | Static Vulkan configure fix; caption proposal still needs runtime evidence; RASL item superseded |
 | [jellyfin-ffmpeg](jellyfin-ffmpeg/README.md) | `./upstream/jellyfin-ffmpeg/submit.sh 01 --dry-run` | 01, 02 and 04 prepared; subtitle-filter design held |
 | [Linux](linux/README.md) | `./upstream/linux/submit.sh 02 --dry-run` | Exports only our two follow-ups; human `--prepare --thread ID` adds DCO; SMTP/b4 review follows |
@@ -82,6 +87,7 @@ during preparation. Other live routes need the contributor's own setup:
 |---|---|
 | GNOME GitLab | Account and `~/.config/upstream/gitlab.gnome.org.token` |
 | freedesktop GitLab | Verified account allowed to fork, and `~/.config/upstream/gitlab.freedesktop.org.token` |
+| VideoLAN GitLab | Approved account allowed to fork, and `~/.config/upstream/code.videolan.org.token` |
 | FFmpeg Forgejo | Account and `~/.config/upstream/code.ffmpeg.org.token` with access to fork, push and open PRs |
 | Kernel email | Verified latest original-thread Message-ID, DCO review, and an SMTP or b4 submission route |
 
@@ -95,8 +101,9 @@ contributor action; no account or transport was tested by sending content.
 ## Keep authorship and review decisions with the contributor
 
 Exported patches retain their real authors and omit Paul's sign-off.
-Only Paul can certify his contribution. Live commands that require a
-sign-off add it when he deliberately runs them after review; tests of
+Only Paul can certify his contribution. Live commands add the sign-off when
+he deliberately runs them after review, except for GStreamer, which refuses
+such lines; tests of
 those command paths use local fixtures and fake services.
 
 Descriptions disclose AI assistance without claiming human review has
