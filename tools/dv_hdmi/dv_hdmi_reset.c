@@ -1,13 +1,15 @@
-/* dv-hdmi-reset FD: clear the vendor InfoFrame on a leased connector.
+/* dv-hdmi-reset FD: clear the Dolby Vision output settings of a leased connector.
  *
- * nvidia-drm keeps a connector's NV_HDMI_VSIF_METADATA blob in every later
- * connector state and resends it with whatever the compositor shows next.
- * A player that ends without clearing it (killed, or after its lease was
- * revoked) would leave a television in Dolby Vision mode under the desktop.
- * dv-hdmi-lease runs this tool on a short second lease after the player.
+ * nvidia-drm copies a connector's vendor InfoFrame, output colour format and
+ * output depth into every later connector state, and applies them to whatever
+ * the compositor shows next. A player that ends without clearing them (killed,
+ * or after its lease was revoked) would leave a television in Dolby Vision
+ * mode, or in YCbCr 4:2:2, under the desktop. dv-hdmi-lease runs this tool on
+ * a short second lease after the player.
  *
- * FD is an inherited DRM lease descriptor. The tool sets the property to 0
- * on every leased connector that has it, in one atomic commit, and changes
+ * FD is an inherited DRM lease descriptor. The tool sets the properties below
+ * to 0 (no InfoFrame; the driver's own choice of format and depth) on every
+ * leased connector where they are set, in one atomic commit, and changes
  * nothing else. Exit status: 0 cleared or nothing to clear, 1 failure,
  * 64 usage.
  */
@@ -20,26 +22,37 @@
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 
-#define PROPERTY "NV_HDMI_VSIF_METADATA"
+static const char *const properties[] = {
+    "NV_HDMI_VSIF_METADATA",
+    "NV_CONNECTOR_COLOR_FORMAT", /* 0 is Auto, as for the depth */
+    "NV_CONNECTOR_OUTPUT_BPC",
+};
+#define PROPERTIES (sizeof(properties) / sizeof(properties[0]))
 
-static int find_property(int fd, uint32_t connector, uint32_t *prop, uint64_t *value)
+/* Adds a clear for every listed property that is set. Returns their number,
+ * or -1 when the connector cannot be read or the request cannot grow. */
+static int clear_connector(int fd, uint32_t connector, drmModeAtomicReq *req)
 {
     drmModeObjectProperties *props =
         drmModeObjectGetProperties(fd, connector, DRM_MODE_OBJECT_CONNECTOR);
     if (!props)
         return -1;
-    int found = 0;
-    for (uint32_t i = 0; i < props->count_props && !found; i++) {
+    int added = 0;
+    for (uint32_t i = 0; i < props->count_props && added >= 0; i++) {
         drmModePropertyRes *info = drmModeGetProperty(fd, props->props[i]);
-        if (info && !strcmp(info->name, PROPERTY)) {
-            *prop = info->prop_id;
-            *value = props->prop_values[i];
-            found = 1;
+        for (size_t k = 0; info && props->prop_values[i] && k < PROPERTIES; k++) {
+            if (strcmp(info->name, properties[k]))
+                continue;
+            if (drmModeAtomicAddProperty(req, connector, info->prop_id, 0) < 0)
+                added = -1;
+            else
+                added++;
+            break;
         }
         drmModeFreeProperty(info);
     }
     drmModeFreeObjectProperties(props);
-    return found;
+    return added;
 }
 
 int main(int argc, char **argv)
@@ -66,17 +79,12 @@ int main(int argc, char **argv)
     drmModeAtomicReq *req = drmModeAtomicAlloc();
     int pending = 0, status = 0;
     for (int i = 0; req && i < res->count_connectors; i++) {
-        uint32_t prop = 0;
-        uint64_t value = 0;
-        int found = find_property((int)fd, res->connectors[i], &prop, &value);
-        if (found < 0) {
+        int added = clear_connector((int)fd, res->connectors[i], req);
+        if (added < 0) {
             fprintf(stderr, "dv-hdmi-reset: cannot read connector %u\n", res->connectors[i]);
             status = 1;
-        } else if (found && value) {
-            if (drmModeAtomicAddProperty(req, res->connectors[i], prop, 0) < 0)
-                status = 1;
-            else
-                pending++;
+        } else if (added > 0) {
+            pending++;
         }
     }
     if (!req)
@@ -87,7 +95,7 @@ int main(int argc, char **argv)
         status = 1;
     }
     if (!status)
-        printf("dv-hdmi-reset: %s cleared on %d connector(s)\n", PROPERTY, pending);
+        printf("dv-hdmi-reset: output settings cleared on %d connector(s)\n", pending);
     drmModeAtomicFree(req);
     drmModeFreeResources(res);
     return status;

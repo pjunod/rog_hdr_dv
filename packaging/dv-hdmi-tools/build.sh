@@ -17,7 +17,7 @@ mkdir "$out"
 src=$out/dv-hdmi-tools
 mkdir -p "$src/tools" "$src/tests"
 cp -R "$repo/tools/dv_hdmi" "$src/tools/"
-cp "$repo"/tests/dv_hdmi_fakes.py "$repo"/tests/test_dv_hdmi_*.py "$src/tests/"
+cp "$repo"/tests/dv_hdmi_fake*.py "$repo"/tests/test_dv_hdmi_*.py "$src/tests/"
 cp -R "$here/debian" "$src/"
 # dpkg-buildpackage writes the packages beside the source tree, in NEW-OUTPUT-DIR.
 cd "$src"

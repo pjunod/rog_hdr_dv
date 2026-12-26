@@ -18,6 +18,8 @@ override_dh_auto_build:
 	  -o $(B)/dv-sink-json $$(pkg-config --libs libdisplay-info) -lm
 	$(COMPILE) $$(pkg-config --cflags libdrm) $(T)/dv_hdmi_reset.c \
 	  -o $(B)/dv-hdmi-reset $$(pkg-config --libs libdrm)
+	$(COMPILE) $$(pkg-config --cflags libdrm) $(T)/dv_hdmi_output.c \
+	  -o $(B)/dv-hdmi-output $$(pkg-config --libs libdrm)
 	install -m755 $(T)/dv_hdmi_lease.py $(B)/dv-hdmi-lease
 	install -m755 $(T)/dv_vsif.py $(B)/dv-vsif
 
