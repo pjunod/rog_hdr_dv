@@ -16,7 +16,7 @@ For libplacebo that file came from its GitHub mirror.
 
 | Unit | Source | Disposition | What remains |
 |---|---|---|---|
-| MPV-13: ao_pipewire: keep an active Dolby carrier link through seeks, stalls and gaps, filling gaps with IEC 61937 pause bursts | `patches/mpv-fel-system-dv` `0018`, `0019`, `0020`, `0024` | Discussion draft | Changes shared audio-buffer and seek code, so agree the design first. 0024 has no commit message. Builds on MPV-9. |
+| MPV-13: ao_pipewire: keep an active Dolby carrier link through seeks, stalls and gaps, filling gaps with IEC 61937 pause bursts | `patches/mpv-fel-system-dv` `0018`, `0019`, `0020`, `0024` | Discussion draft | Changes shared audio-buffer and seek code, so agree the design first. 0024 has no commit message. Its TrueHD captures sometimes lost whole graph cycles, with and without the patch, so repeat them on a realtime graph. Builds on MPV-9. |
 | MPV-14: ad_spdif: give each TrueHD MAT burst the time of its first access unit | `patches/mpv-fel-system-dv` `0022` | Held | mpv master still labels a burst with the packet that returned it (read December 26). Shares code with MPV-10; port without its EOF drain or send it after. |
 | MPV-15: ad_spdif: carry 44.1 kHz-family TrueHD at 176.4 kHz | `patches/mpv-fel-system-dv` `0023` | Held | mpv master still opens every TrueHD stream at 192 kHz (read December 26). Small. A sink without 176.4 kHz needs the PCM fallback in MPV-9. |
 | MPV-16: drm: accept an inherited DRM lease with --drm-lease-fd | `patches/mpv-fel-system-dv` `0025` | Discussion draft | New option, absent from mpv master (read December 26). Agree the interface first. Generic: no Dolby content. |
@@ -25,8 +25,8 @@ For libplacebo that file came from its GitHub mirror.
 
 - **MPV-9** gains `0017`. An encoded link had only the 50 ms allowed for PCM,
   which a loaded machine misses. mpv master still uses that limit.
-- **MPV-12** gains `0021`, more reporting on the same private property. It
-  stays out of upstream scope.
+- **MPV-12** gains `0021`: a second private property, `native-dovi-import-state`,
+  and a zero-residual level on the first. Both stay out of upstream scope.
 
 MPV-15 is the smallest. MPV-14 and MPV-10 touch the same code, so choose their
 order before porting either.
@@ -36,7 +36,7 @@ order before porting either.
 | Unit | Source | Disposition | What remains |
 |---|---|---|---|
 | LP-4: vulkan/swapchain: prefer 10-bit formats for pass-through surfaces | `patches/libplacebo-fel-system-dv` `0006` | Held | Small and generic. libplacebo master still scores 16-bit formats above 10-bit ones for pass-through (read December 26). Callers that describe linear light must then request 16 color bits; state that behaviour change in the MR. |
-| LP-5: Compose admitted FEL masters with CCM 001 and report enhancement composition | `patches/libplacebo-fel-system-dv` `0004`, `0005` | Not for upstream | Extends this project's own FEL reconstruction, which upstream libplacebo does not have. The report exists for MPV-12's private properties. |
+| LP-5: Compose admitted FEL masters with CCM 001 and report enhancement composition | `patches/libplacebo-fel-system-dv` `0004`, `0005` | Not for upstream | Adds an exact CCM 001 path for this project's admitted masters beside upstream's own enhancement-layer composition. It is imported from Cinema under Apache-2.0, so its licence would need settling first. The 0005 report exists for MPV-12's private properties. |
 
 ## GStreamer
 

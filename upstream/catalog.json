@@ -1896,9 +1896,12 @@
         "patches/mpv-fel-system-dv/0021-report-how-each-Dolby-layer-reaches-the-renderer.patch"
       ],
       "evidence": [
-        "evidence/mpv-import-state-runtime-20261219.json"
+        "evidence/mpv-import-state-runtime-20261219.json",
+        "evidence/mpv-import-state-compile-20261218.json",
+        "evidence/mpv-composition-report-vaapi-20261221.json",
+        "evidence/mpv-composition-report-nvdec-20261222.json"
       ],
-      "notes": "Extends this project's private provider property (patches 0010-0012); not in upstream mpv, as MPV-3. Late December: 0021 adds per-layer import reports to the same private property."
+      "notes": "Extends this project's private provider property (patches 0010-0012); not in upstream mpv, as MPV-3. Late December: 0021 adds a second private property, native-dovi-import-state, and a zero-residual level on the first."
     },
     {
       "id": "WK-3",
@@ -2047,7 +2050,7 @@
         "evidence/mpv-pause-burst-linux-20261219.json",
         "evidence/mpv-pause-burst-hisense-20261221.json"
       ],
-      "notes": "Changes shared audio-buffer and seek code, so agree the design first. 0024 has no commit message. Builds on MPV-9."
+      "notes": "Changes shared audio-buffer and seek code, so agree the design first. 0024 has no commit message. Its TrueHD captures sometimes lost whole graph cycles, with and without the patch, so repeat them on a realtime graph. Builds on MPV-9."
     },
     {
       "id": "MPV-14",
@@ -2120,7 +2123,9 @@
         "upstream/december-2026/LATE_DECEMBER.md",
         "patches/libplacebo-fel-system-dv/0006-vulkan-swapchain-prefer-10-bit-formats-for-pass-thro.patch"
       ],
-      "evidence": [],
+      "evidence": [
+        "evidence/pass-through-10bit-20261222.json"
+      ],
       "notes": "Small and generic. libplacebo master still scores 16-bit formats above 10-bit ones for pass-through (read December 26). Callers that describe linear light must then request 16 color bits; state that behaviour change in the MR."
     },
     {
@@ -2131,8 +2136,11 @@
         "patches/libplacebo-fel-system-dv/0004-compose-admitted-native-fel-masters-with-ccm001.patch",
         "patches/libplacebo-fel-system-dv/0005-expose-dolby-vision-enhancement-composition-reports.patch"
       ],
-      "evidence": [],
-      "notes": "Extends this project's own FEL reconstruction, which upstream libplacebo does not have. The report exists for MPV-12's private properties."
+      "evidence": [
+        "evidence/mpv-composition-report-vaapi-20261221.json",
+        "evidence/mpv-composition-report-nvdec-20261222.json"
+      ],
+      "notes": "Adds an exact CCM 001 path for this project's admitted masters beside upstream's own enhancement-layer composition. It is imported from Cinema under Apache-2.0, so its licence would need settling first. The 0005 report exists for MPV-12's private properties."
     },
     {
       "id": "GST-17",
