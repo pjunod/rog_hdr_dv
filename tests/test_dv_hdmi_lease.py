@@ -673,7 +673,20 @@ class LeaseRunTests(unittest.TestCase):
         finally:
             os.chmod(directory, 0o700)
         self.assertEqual(self.display.read()["layout"], ORIGINAL)
-        self.pending()
+        self.assertEqual(len(self.resets()), 1)  # the reset ran all the same
+
+    def test_a_watch_that_cannot_record_its_reset_stops(self):
+        self.plug_in(self.unplugged_with_a_reset_owed())
+        directory = os.path.join(self.dir, "state", "dv-hdmi")
+        os.chmod(directory, 0o500)
+        try:
+            watch = self.helper("watch")
+            watch.communicate(timeout=20)
+        finally:
+            os.chmod(directory, 0o700)
+        self.assertEqual(watch.returncode, 0)
+        self.assertEqual(len(self.resets()), 1)
+        self.assertEqual(self.display.read()["layout"], ORIGINAL)
 
     def test_a_reset_record_of_the_wrong_shape_is_ignored(self):
         path = Path(self.dir, "state", "dv-hdmi", "resets.json")

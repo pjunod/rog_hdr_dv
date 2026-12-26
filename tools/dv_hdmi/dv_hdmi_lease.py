@@ -633,6 +633,9 @@ class Resets:
             owed.pop(connector, None)
         else:
             owed[connector] = entry
+        self.save(owed)
+
+    def save(self, owed):
         os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
         write_json(self.path, {"boot": self.boot, "resets": owed})
 
@@ -652,7 +655,10 @@ class Resets:
 
         def started():
             entry["failed"] += 1
-            self.put(connector, entry)
+            try:
+                self.put(connector, entry)
+            except OSError as exc:  # a full disk: the reset itself needs none
+                log(f"dv-hdmi-lease: cannot record the reset of {connector}: {exc}")
 
         if reset(connect, connector, entry["command"], log, started):
             self.put(connector, None)
@@ -809,6 +815,10 @@ def watch(display, directory, log, connect, signals):
             if ready and lock.acquire(wait=False, holder="watch"):  # else a live run owns the displays
                 restore(display, directory, log, connect, give_up=False)
                 interval = min(interval * 2, 12 * WATCH_INTERVAL)  # a refusal may last
+                try:
+                    Resets().save(Resets().load())
+                except OSError:
+                    return  # without a record this would lend the display for ever
         finally:
             lock.close()
 
