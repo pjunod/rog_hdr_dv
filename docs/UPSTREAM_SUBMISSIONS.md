@@ -1,12 +1,17 @@
 # Upstream submissions — material, evidence and remaining decisions
 
-**Updated:** 2026-12-04 · **Scope:** 150 inventory entries: the original 85,
+**Updated:** 2026-12-26 · **Scope:** 160 inventory entries: the original 85,
 four mobile/converter observations, 35 additions from the November audit,
 three later November additions (WK-2 on November 12, GTK-6 on November 15,
-NM-1 on November 16) and 23 from the [December refresh](../upstream/december-2026/README.md).
+NM-1 on November 16), 23 from the [December refresh](../upstream/december-2026/README.md)
+and 10 from the [late December pass](../upstream/december-2026/LATE_DECEMBER.md).
 The original inventory covered 20 upstream projects. Later passes bring the
-coverage to 29, plus local converter observations. Firefox and mp4parse-rust
-are new in December. No refresh submits anything.
+coverage to 30, plus local converter observations. Firefox, mp4parse-rust and
+GNOME Shell are new in December. No refresh submits anything.
+
+The late December pass audits rog_hdr_dv only, through `41dace6`. rog_audio and
+Cinema were not re-audited. It adds five held entries, three discussion drafts,
+one third-party entry and one exclusion, and extends MPV-9 and MPV-12.
 
 The December refresh audits rog_hdr_dv through `d7cfd11`, rog_audio through
 `6f4ce3e` and Cinema's Linux media-runtime patches. It adds the newer Dolby
@@ -67,6 +72,14 @@ Venue: gitlab.gnome.org/GNOME/mutter · MR. No written AI rule; GNOME-wide polic
 | MUT-O | Write shared-memory screen captures in the negotiated pixel format | rog_hdr_dv | Held | [November material](../upstream/november-2026/DISPLAY.md) · Monitor, area and virtual paths had hard-coded ARGB readback despite negotiated ten-bit/float layouts. Digital controls cover XR30/XB30/half-float/BGRx and same-stream format changes; XR30/XB30 agree exactly and half-float differs at most0.574 ten-bit code. MemFd evidence, not DMA-BUF or optical qualification. Upstream extraction/current base and focused native regression still required. |
 | MUT-P | Even VRR frame repeats for film rates, with a cadence lock for untargeted content | rog_hdr_dv | Discussion draft | [December material](../upstream/december-2026/README.md) · Revision 13 passed its pre-registered attended gates G1-G6 against same-boot stock (24 fps within 1 ms 13.9% to 80.9%; 25/30/60 fps 84-90%). Still a test build that touches frame-clock and KMS-thread design: design issue first; check open upstream VRR/commit-timing MRs. |
 | MUT-Q | Reuse one DRM framebuffer per gbm_bo instead of ADDFB2/CLOSEFB per commit | rog_hdr_dv | Held | [December material](../upstream/december-2026/README.md) · Measured win as vrrrepeat5 (2026-12-03): ADDFB2 from one per commit to one per capture, median atomic-ioctl sleep 1.1 ms to 0.04 ms, 24 fps within 1 ms 16.7% to 50.3%. Patch revised again in revisions 9-11. Held for a standalone port to current Mutter. |
+
+## GNOME Shell
+
+Venue: gitlab.gnome.org/GNOME/gnome-shell · MR. Same account and disclosure position as Mutter.
+
+| Unit | Change | From | Status | Notes |
+|---|---|---|---|---|
+| GSH-1 | boxpointer: release the unredirect lock of hidden and destroyed popups | rog_hdr_dv | Third-party work | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · Florian Müllner's upstream commits from GNOME Shell !4470, both present on main (read December 26). Nothing to submit; drop the patches once Ubuntu ships them. |
 
 ## libdisplay-info
 
@@ -159,10 +172,16 @@ Venue: github.com/mpv-player/mpv · PR. Allowed; name model + tool in PR text on
 | MPV-6 | Preserve raw RPU ownership when inheriting matched enhancement-layer metadata | rog_hdr_dv | Held | [November material](../upstream/november-2026/MEDIA.md) · f_enhancement_pair refs raw RPU from matched EL onto BL, removes stale BL RPU and handles allocation failure. Distinct from October MPV-2 split fallback. Split this hunk from private provider/Wayland/build glue and add focused current-upstream pairing/lifetime regression. Staged 4K FEL and flip/failure controls are downstream evidence. |
 | MPV-7 | Separate physical targets from PQ transport and retain mapped cached-capture state | rog_hdr_dv | Discussion draft | [November material](../upstream/november-2026/MEDIA.md) · Physical min/max/xy and reference-white transport are separate; paused/cache window captures preserve displayed grade and invalidate state on source/target change. Tagged PNG tests changed only authored edited frames; ordinary HDR10/native-source controls byte-equal. Generic target/capture lifecycle proposal requires agreement and extraction from optional private provider integration. No optical claim. |
 | MPV-8 | Preserve planar 10-bit software upload precision and required enhancement-layer cleanup | cinema | Held | [November material](../upstream/november-2026/OTHER_PROJECTS.md) · Owned high-aligned UNORM16 staging preserves low-aligned planar 10-bit software filtering for Dolby and limited BT.2020/PQ, including ordinary HDR10. Hardware/P010/integer paths retain their behavior; required enhancement mapping failures clean partially owned resources. Source controls cover code values, strides, eligibility and lifetimes. No new execution, generalized native-build or GPU-performance claim. Extract the generic upload/cleanup change from private consumer glue and qualify against current mpv before submission. |
-| MPV-9 | ao_pipewire: wait for an encoded link, fall back to PCM, reopen after link loss | rog_hdr_dv | Held | [December material](../upstream/december-2026/README.md) · Port to master; test with and without an IEC 61937 sink. HDMI bitstream qualification still open (E-AA7E9A5CE9 AC-5). |
+| MPV-9 | ao_pipewire: wait for an encoded link, fall back to PCM, reopen after link loss | rog_hdr_dv | Held | [December material](../upstream/december-2026/README.md) · Port to master; test with and without an IEC 61937 sink. HDMI bitstream qualification still open (E-AA7E9A5CE9 AC-5). Late December: 0017 raises the encoded-link wait from 50 ms to three seconds; fold it in. |
 | MPV-10 | ad_spdif: drain the final TrueHD MAT burst before EOF | rog_hdr_dv | Held | [December material](../upstream/december-2026/README.md) · Depends on the libavformat MAT trailer (FF-MAT, FFmpeg PR 24424, unmerged). |
 | MPV-11 | Keep the PCM decoder when passthrough is still unavailable after an audio-spdif change | rog_hdr_dv | Held | [December material](../upstream/december-2026/README.md) · Small and independent of MPV-9; needs a master port and focused test. |
-| MPV-12 | native-dovi-target-state: per-frame EL composed and NLQ-active levels, success record after reset | rog_hdr_dv | Not for upstream | [December material](../upstream/december-2026/README.md) · Extends this project's private provider property (patches 0010-0012); not in upstream mpv, as MPV-3. |
+| MPV-12 | native-dovi-target-state: per-frame EL composed and NLQ-active levels, success record after reset | rog_hdr_dv | Not for upstream | [December material](../upstream/december-2026/README.md) · Extends this project's private provider property (patches 0010-0012); not in upstream mpv, as MPV-3. Late December: 0021 adds per-layer import reports to the same private property. |
+| MPV-13 | ao_pipewire: keep an active Dolby carrier link through seeks, stalls and gaps, filling gaps with IEC 61937 pause bursts | rog_hdr_dv | Discussion draft | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · Changes shared audio-buffer and seek code, so agree the design first. 0024 has no commit message. Builds on MPV-9. |
+| MPV-14 | ad_spdif: give each TrueHD MAT burst the time of its first access unit | rog_hdr_dv | Held | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · mpv master still labels a burst with the packet that returned it (read December 26). Shares code with MPV-10; port without its EOF drain or send it after. |
+| MPV-15 | ad_spdif: carry 44.1 kHz-family TrueHD at 176.4 kHz | rog_hdr_dv | Held | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · mpv master still opens every TrueHD stream at 192 kHz (read December 26). Small. A sink without 176.4 kHz needs the PCM fallback in MPV-9. |
+| MPV-16 | drm: accept an inherited DRM lease with --drm-lease-fd | rog_hdr_dv | Discussion draft | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · New option, absent from mpv master (read December 26). Agree the interface first. Generic: no Dolby content. |
+| MPV-17 | drm: send a caller-supplied vendor InfoFrame and optionally no HDR metadata | rog_hdr_dv | Discussion draft | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · Uses NVIDIA's NV_HDMI_VSIF_METADATA connector property; there is no generic KMS property. Signals Dolby Vision over HDMI, so check the licence and trademark position before proposing it. |
+| MPV-18 | f_enhancement_pair: wait for a late enhancement frame and pair layers by picture, not timestamp | rog_hdr_dv | Held | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · mpv master has the same filter, pairs by timestamp and releases a base frame alone when its queue fills (read December 26). Split the new properties from the fix. 0027 may go alone. |
 
 ## FFmpeg
 
@@ -267,6 +286,8 @@ Venue: code.videolan.org/videolan/libplacebo · MR. VideoLAN account (needs appr
 | LP-1 | Frame-owned display-mapping hook before ordinary scaling and conversion | rog_hdr_dv | Discussion draft | Public renderer callback receives authoritative frame metadata and reconstructed native master; propagates mapper failure before generic conversion. Discuss generic hook/lifetime design and exclude private ABI namespace/build glue. LP-DM private equation work remains excluded; no private provider implementation is proposed. New Plurx patch0006 normalizes only local reconstruction color metadata before the existing private display mapper. It is context for the public hook/contract discussion, not a new baseline upstream defect. [November review](../upstream/november-2026/README.md). December: libplacebo-fel-system-dv 0003 counts an exactly-zero residual (minimal EL) as reconstructed; include that definition in the discussion. |
 | LP-2 | Honor flipped enhancement planes and contributing-frame failure/target ownership | rog_hdr_dv | Held | Source honors vertical flip, rejects failed contributing-frame acquisition and avoids double release of borrowed mixer target. Native flip: three composed/mapped frames; failing non-reference acquisition correctly fails rendering. Extract upstream-generic fixes from the new hook fatal-state behavior; add current-upstream regression. New Plurx patch0006 checks renderer error/disabled-hook state after the local reconstruction pass. Retain as contributing-frame failure context; do not duplicate it as another independent upstream unit. [November review](../upstream/november-2026/README.md). |
 | LP-3 | Discuss reusable exact binary32-to-UNORM16 ties-to-even quantization | cinema | Discussion draft | [November material](../upstream/november-2026/OTHER_PROJECTS.md) · Public integer GLSL helper rounds the exact binary32 input times65535 with ties-to-even rather than rounding a prior float product. Its actual consumer is the custom Vulkan mapped UNORM16 cache, not a generic stock libplacebo correction. Test source compiles the extracted shader as a CPU control against an independent rational oracle; expected exhaustive totals are assertions, not newly run results. Discuss the reusable quantizer API/placement and add native GPU validation; private mapping equations remain excluded. |
+| LP-4 | vulkan/swapchain: prefer 10-bit formats for pass-through surfaces | rog_hdr_dv | Held | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · Small and generic. libplacebo master still scores 16-bit formats above 10-bit ones for pass-through (read December 26). Callers that describe linear light must then request 16 color bits; state that behaviour change in the MR. |
+| LP-5 | Compose admitted FEL masters with CCM 001 and report enhancement composition | rog_hdr_dv | Not for upstream | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · Extends this project's own FEL reconstruction, which upstream libplacebo does not have. The report exists for MPV-12's private properties. |
 
 ## WineHQ
 
@@ -386,6 +407,7 @@ Venue: https://gitlab.freedesktop.org/gstreamer/gstreamer · MR; keep per-librar
 | GST-14 | playsink convert bin: keep caps features when filtering by the converters | rog_hdr_dv | Held | [December material](../upstream/december-2026/README.md) · From November 12; missed by the November refresh. Motivated by the private GTK Dolby mapper and the patch lost its rationale on rebase: write the generic case and a stock reproduction first. |
 | GST-15 | deinterlace: forward producer candidates to downstream caps queries | rog_hdr_dv | Discussion draft | [December material](../upstream/december-2026/README.md) · From November 12; missed. Motivated by the private GTK Dolby mapper; no generic case in the patch. Discuss query semantics with maintainers before any port. |
 | GST-16 | va: use vaCopy only when the driver reports VA_EXEC_MODE_DEFAULT | rog_hdr_dv | Held | [December material](../upstream/december-2026/README.md) · From November 12; missed. iHD on Meteor Lake reports no modes and crashes in vaCopy. Small crash fix; port to main. |
+| GST-17 | h265parse: compare the profile without upstream's codec_data | rog_hdr_dv | Held | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · GStreamer main still compares the full candidate caps (read December 26). Includes a unit test that fails without the change. A good first GStreamer submission; port to main and drop the Debian changelog hunk. |
 
 
 ## Firefox (Mozilla)

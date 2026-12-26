@@ -1,14 +1,15 @@
 # Upstream preparation — choose the project, then the unit
 
 **Status:** October kits retained; November and December additions inventoried
-with explicit preparation holds · **Updated:** 2026-12-04.
+with explicit preparation holds · **Updated:** 2026-12-26.
 
 Start with the [submission ledger](../docs/UPSTREAM_SUBMISSIONS.md), which
-covers 150 entries across 29 upstream destinations, plus local converter
+covers 160 entries across 30 upstream destinations, plus local converter
 observations. The [November review](november-2026/README.md) adds 35 entries
 from the newer Linux display and Runner work. The
 [December refresh](december-2026/README.md) adds 23 from the Dolby Vision,
-audio, subtitle and frame-rate matching work. The
+audio, subtitle and frame-rate matching work, and the
+[late December pass](december-2026/LATE_DECEMBER.md) adds 10 more. The
 [catalog](catalog.json) connects each entry to its preparation material.
 The ledger includes grouped changes, design questions, resolved items and
 work that stays local; those counts do not describe ready pull requests.

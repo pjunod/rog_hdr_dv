@@ -1,5 +1,11 @@
 # Status — what is working and what remains
 
+**December 26, 2026 — the upstream inventory covers the December patches.**
+Ten entries join the [submission ledger](UPSTREAM_SUBMISSIONS.md), now 160 across
+30 destinations: five held, three discussion drafts, one third-party and one
+excluded. None is ready for review and nothing was submitted. rog_audio and
+Cinema were not re-audited. [What each needs](../upstream/december-2026/LATE_DECEMBER.md).
+
 **December 26, 2026 — Dolby Vision over HDMI gets YCbCr 4:2:2.**
 The owner's Hisense television advertises low-latency Dolby Vision only over YCbCr 4:2:2, by its saved EDID. A new tool, `dv-hdmi-output`, selects that format on the leased connector before the player starts, `dv-hdmi-reset` puts it back, and `dv-hdmi-lease` now keeps a reset it could not run, such as after a pulled cable ([details](DV_HDMI.md#signalling-s1)). It needs a driver with NVIDIA's output-format properties, which 620.73.04 has. Offline tests only: nothing has run on the ROG or the television.
 
