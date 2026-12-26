@@ -541,9 +541,20 @@ class Lock:
     def __init__(self, directory, name="lock"):
         self.fd = os.open(os.path.join(directory, name), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
 
-    def acquire(self, wait):
+    def acquire(self, wait, holder="run"):
+        """Take the lock; with wait, give a watch's reset time to finish."""
+        deadline = time.monotonic() + 10
+        while not self.take(holder):
+            if not wait or os.pread(self.fd, 8, 0) != b"watch" or time.monotonic() > deadline:
+                return False
+            time.sleep(0.1)
+        return True
+
+    def take(self, holder):
         try:
-            fcntl.flock(self.fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.ftruncate(self.fd, 0)
+            os.pwrite(self.fd, holder.encode(), 0)
             return True
         except OSError as exc:
             if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
@@ -608,9 +619,12 @@ class Resets:
         try:
             with open(self.path) as source:
                 saved = json.load(source)
-        except (FileNotFoundError, ValueError):
-            return {}
-        return saved["resets"] if saved.get("boot") == self.boot else {}
+            if saved["boot"] != self.boot:
+                return {}
+            return {str(connector): {"command": [str(a) for a in entry["command"]], "failed": int(entry["failed"])}
+                    for connector, entry in saved["resets"].items()}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            return {}  # absent, unreadable or not ours
 
     def put(self, connector, entry):
         """Record the connector's entry, or remove it when None."""
@@ -627,15 +641,20 @@ class Resets:
         self.put(connector, {"command": command, "failed": failed})
 
     def attempt(self, connector, connect, log):
-        """Run the connector's reset, if one is owed, on a lease of it. The
-        attempt is counted before it runs, so one that hangs until this
-        process is killed counts too."""
+        """Run the connector's reset, if one is owed, on a lease of it.
+
+        Only a command that ran counts towards giving up: a refused lease (a
+        VT switch) says nothing about it. It is counted before it runs, so
+        one that hangs until this process is killed counts too."""
         entry = self.load().get(connector)
         if entry is None:
             return
-        entry["failed"] += 1
-        self.put(connector, entry)
-        if reset(connect, connector, entry["command"], log):
+
+        def started():
+            entry["failed"] += 1
+            self.put(connector, entry)
+
+        if reset(connect, connector, entry["command"], log, started):
             self.put(connector, None)
         elif entry["failed"] >= RESTORE_ATTEMPTS:
             self.put(connector, None)
@@ -645,26 +664,27 @@ class Resets:
             log(f"dv-hdmi-lease: the reset of {connector} is still to do")
 
 
-def restore(display, directory, log, connect):
+def restore(display, directory, log, connect, give_up=True):
     """Put back a saved configuration, then run the resets still owed.
 
     False when a configuration could not be put back; it stays saved. Each
-    connector's reset is tried at most once per call."""
+    connector's reset is tried at most once per call. Unless give_up, a
+    refused configuration does not count towards dropping it."""
     began = time.monotonic()
     record = load_state(directory)
-    if record is not None and not put_back(display, directory, log, connect, record):
+    if record is not None and not put_back(display, directory, log, connect, record, give_up):
         return False
     for connector in Resets().load():
         if record is not None and connector == record["connector"] and record.get("tried"):
             continue
         if time.monotonic() - began > RESET_TIMEOUT:
             break  # leave the rest to the next call
-        if not lend_for_reset(display, directory, log, connect, connector):
+        if not lend_for_reset(display, directory, log, connect, connector, give_up):
             return False
     return True
 
 
-def put_back(display, directory, log, connect, record):
+def put_back(display, directory, log, connect, record, give_up=True):
     """Apply a saved configuration; True when nothing is left to restore.
 
     Only while the configuration this helper applied is still in place (the
@@ -681,7 +701,10 @@ def put_back(display, directory, log, connect, record):
             drop_state(directory)
             return True
         record["tried"] = True
-        Resets().attempt(record["connector"], connect, log)
+        try:
+            Resets().attempt(record["connector"], connect, log)
+        except Exception as exc:  # noqa: BLE001 (nothing about a reset may hold up the desktop)
+            log(f"dv-hdmi-lease: the reset of {record['connector']} failed: {exc}")
         serial = display.get_current_state()[0]
         saved = record["layout"]
         names = {e[0] for lm in saved for e in lm[5]}
@@ -700,7 +723,7 @@ def put_back(display, directory, log, connect, record):
         else:
             log("dv-hdmi-lease: no saved monitor is connected; leaving the configuration to the compositor")
     except Exception as exc:  # noqa: BLE001 (any failure keeps the saved file)
-        record["failures"] = record.get("failures", 0) + 1
+        record["failures"] = record.get("failures", 0) + (1 if give_up else 0)
         record.pop("tried", None)
         if record["failures"] >= RESTORE_ATTEMPTS:
             drop_state(directory)
@@ -715,7 +738,7 @@ def put_back(display, directory, log, connect, record):
     return True
 
 
-def lend_for_reset(display, directory, log, connect, connector):
+def lend_for_reset(display, directory, log, connect, connector, give_up=True):
     """Run an owed reset under today's configuration.
 
     The connector is lent for a moment and the current configuration put back,
@@ -731,7 +754,7 @@ def lend_for_reset(display, directory, log, connect, connector):
     except Exception as exc:  # noqa: BLE001 (nothing was lent)
         log(f"dv-hdmi-lease: the reset of {connector} waits: {exc}")
         return True
-    return put_back(display, directory, log, connect, record)
+    return put_back(display, directory, log, connect, record, give_up)
 
 
 def lend(display, directory, connector, state):
@@ -739,6 +762,9 @@ def lend(display, directory, connector, state):
     saved record. When this raises, nothing was lent and nothing is saved,
     unless that could not be established: then the file stays."""
     serial, present, layout, props, geometry = state
+    if present[connector]["for_lease"]:
+        # Without a saved file: today's desktop lacks it, so there is nothing right to put back.
+        raise ConfigError(f"{connector} is already lent; enable it in Settings first")
     leased = lease_layout(layout, connector, geometry)
     record = {"version": 3, "connector": connector, "pid": os.getpid(),
               "layout": layout, "properties": props, "sizes": geometry["sizes"]}
@@ -762,12 +788,12 @@ def watch(display, directory, log, connect, signals):
     waiter = Lock(directory, "watch.lock")
     if not waiter.acquire(wait=False):
         return
-    before = set()
+    before, interval = set(), WATCH_INTERVAL
     while True:
-        signals.armed = signals.received is None
-        if not signals.armed:
+        signals.armed = True
+        if signals.received is not None:
             return
-        time.sleep(WATCH_INTERVAL)
+        time.sleep(interval)
         signals.armed = False  # from here a display may be lent
         owed = Resets().load()
         if not owed:
@@ -780,8 +806,9 @@ def watch(display, directory, log, connect, signals):
         ready, before = present & before & set(owed), present
         lock = Lock(directory)
         try:
-            if ready and lock.acquire(wait=False):  # else a live run owns the displays
-                restore(display, directory, log, connect)
+            if ready and lock.acquire(wait=False, holder="watch"):  # else a live run owns the displays
+                restore(display, directory, log, connect, give_up=False)
+                interval = min(interval * 2, 12 * WATCH_INTERVAL)  # a refusal may last
         finally:
             lock.close()
 
@@ -796,8 +823,9 @@ def start_watch(program):
             pass  # the next run or restore does it
 
 
-def reset(connect, connector, command, log, timeout=RESET_TIMEOUT):
-    """Run command with a fresh lease of the connector; True on success."""
+def reset(connect, connector, command, log, started, timeout=RESET_TIMEOUT):
+    """Run command with a fresh lease of the connector; True on success.
+    started() is called once the lease is there, before the command."""
     try:
         conn = connect()
     except WaylandError as exc:
@@ -808,6 +836,7 @@ def reset(connect, connector, command, log, timeout=RESET_TIMEOUT):
         lease, fd = request_lease(conn, connector, timeout)
         argv = [a.replace("{lease_fd}", str(fd)) for a in command]
         try:
+            started()
             done = subprocess.run(argv, pass_fds=(fd,), timeout=timeout,
                                   env=dict(os.environ, DV_HDMI_LEASE_FD=str(fd)))
         finally:
@@ -878,9 +907,14 @@ def child_setup(mask):
 
 
 def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=sys.stderr)):
+    try:
+        reset_command = shlex.split(args.reset_command) if args.reset_command else None
+    except ValueError as exc:
+        log(f"dv-hdmi-lease: --reset-command: {exc}")
+        return EX_USAGE
     directory = state_dir()
     lock = Lock(directory)
-    if not lock.acquire(wait=False):
+    if not lock.acquire(wait=True):
         log("dv-hdmi-lease: another run holds the output")
         return EX_UNAVAILABLE
     with Signals() as signals:
@@ -898,21 +932,22 @@ def run(args, display, connect=Connection.connect, log=lambda m: print(m, file=s
         except Exception as exc:  # noqa: BLE001 (nothing was lent)
             log(f"dv-hdmi-lease: {exc}")
             return EX_UNAVAILABLE
-        status = play(args, connector, signals, connect, log)
-        if not restore(display, directory, log, connect):
-            status = EX_TEMPFAIL
-        return status
+        try:
+            status = play(args, connector, reset_command, signals, connect, log)
+        finally:
+            restored = restore(display, directory, log, connect)
+        return status if restored else EX_TEMPFAIL
 
 
-def play(args, connector, signals, connect, log):
+def play(args, connector, reset_command, signals, connect, log):
     """The command's status, run on a lease of the lent connector. The lease
     has ended and the command has stopped when this returns."""
     status = EX_UNAVAILABLE
     conn = lease = child = None
     try:
         try:
-            signals.armed = signals.received is None
-            if not signals.armed:
+            signals.armed = True
+            if signals.received is not None:  # it came before the arming
                 raise Stop()
             conn = connect()
             lease, fd = request_lease(conn, connector, args.timeout)
@@ -921,8 +956,8 @@ def play(args, connector, signals, connect, log):
             # No signal may land between fork and recording the child.
             mask = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
             try:
-                if args.reset_command:
-                    Resets().owe(connector, shlex.split(args.reset_command))
+                if reset_command:
+                    Resets().owe(connector, reset_command)
                 child = subprocess.Popen(command, pass_fds=(fd,), env=env, preexec_fn=child_setup(mask))
             finally:
                 os.close(fd)
@@ -933,7 +968,7 @@ def play(args, connector, signals, connect, log):
     except Stop:
         log(f"dv-hdmi-lease: stopped by signal {signals.received}")
         status = 128 + signals.received
-    except (LeaseUnavailable, WaylandError, OSError) as exc:
+    except (LeaseUnavailable, WaylandError, OSError, subprocess.SubprocessError) as exc:
         log(f"dv-hdmi-lease: {exc}")
     if child is not None and child.returncode is None:
         stop_child(child, signal.SIGTERM)
@@ -1051,7 +1086,7 @@ def main(argv=None, display=None, connect=Connection.connect, program=(sys.execu
         if args.action == "restore":
             directory = state_dir()
             lock = Lock(directory)
-            if not lock.acquire(wait=False):
+            if not lock.acquire(wait=True):
                 return 0  # a live run owns the saved configuration
             with Signals():
                 done = restore(display, directory, lambda m: print(m, file=sys.stderr), connect)

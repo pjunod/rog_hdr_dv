@@ -616,7 +616,8 @@ class LeaseRunTests(unittest.TestCase):
         Path(self.saved()).write_text(json.dumps(record))
         self.helper("restore").communicate(timeout=20)
         self.assertFalse(os.path.exists(self.saved()))
-        self.assertEqual(self.owed()["HDMI-A-1"]["failed"], 2)
+        # The refused leases do not count: only the play's own failed command does.
+        self.assertEqual(self.owed()["HDMI-A-1"]["failed"], 0)
 
     def test_a_compositor_that_denies_the_lease_state_is_tried_once(self):
         self.plug_in(self.unplugged_with_a_reset_owed())
@@ -643,6 +644,70 @@ class LeaseRunTests(unittest.TestCase):
         self.until(lambda: not self.owed() and not self.display.read()["for_lease"])
         self.until(lambda: not os.path.exists(self.saved()))
         self.assertEqual(len(self.resets()), 1)
+        self.assert_restored()
+
+    def test_the_watch_outlasts_a_compositor_that_refuses_everything(self):
+        # As during a VT switch: neither the lease nor the configuration.
+        self.env["DV_TEST_WATCH"] = "1"
+        proc, pid = self.play_with_reset()
+        self.compositor.refuse = True
+        self.set_state(fail_apply=True)
+        os.kill(pid, signal.SIGKILL)
+        proc.communicate(timeout=20)
+        time.sleep(3)  # well past three of its attempts
+        self.assertTrue(os.path.exists(self.saved()))
+        self.assertEqual(self.owed()["HDMI-A-1"]["failed"], 0)
+        self.compositor.refuse = False
+        self.set_state(fail_apply=False)
+        self.until(lambda: not self.owed() and not os.path.exists(self.saved()))
+        self.assertEqual(len(self.resets()), 1)
+        self.assert_restored()
+
+    def test_an_unwritable_reset_record_does_not_hold_up_the_desktop(self):
+        proc, pid = self.play_with_reset()
+        directory = os.path.join(self.dir, "state", "dv-hdmi")
+        os.chmod(directory, 0o500)
+        try:
+            os.kill(pid, signal.SIGKILL)
+            proc.communicate(timeout=20)
+        finally:
+            os.chmod(directory, 0o700)
+        self.assertEqual(self.display.read()["layout"], ORIGINAL)
+        self.pending()
+
+    def test_a_reset_record_of_the_wrong_shape_is_ignored(self):
+        path = Path(self.dir, "state", "dv-hdmi", "resets.json")
+        path.parent.mkdir(parents=True)
+        for text in ("null", "{}", '{"boot": "", "resets": {"HDMI-A-1": 3}}', "{"):
+            with self.subTest(text=text):
+                path.write_text(text)
+                self.assertEqual(self.restore(), "")
+
+    def test_an_unparsable_reset_command_lends_nothing(self):
+        proc = self.helper("run", "--connector", "HDMI-A-1", "--reset-command", "x 'y", "--", "true")
+        proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, lease.EX_USAGE)
+        self.assertEqual(self.display.read()["applied"], [])
+
+    def test_a_television_already_lent_without_a_record_is_left_alone(self):
+        self.set_state(for_lease=["HDMI-A-1"], layout=[ORIGINAL[0]])
+        proc = self.start("exit0")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, lease.EX_UNAVAILABLE)
+        self.assertIn("already lent", err)
+        self.assertEqual(self.display.read()["applied"], [])
+
+    def test_a_run_waits_for_the_watch_to_finish_its_reset(self):
+        television = self.unplugged_with_a_reset_owed()
+        self.fail_resets(".hang")
+        watch = self.helper("watch")
+        os.unlink(self.marker)
+        self.plug_in(television)
+        self.until(self.resets)
+        proc = self.start("exit5")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 5, err)
+        watch.communicate(timeout=20)
         self.assert_restored()
 
     def test_a_stopped_watch_keeps_the_reset(self):
