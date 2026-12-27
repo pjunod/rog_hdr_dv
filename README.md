@@ -303,7 +303,8 @@ has the remote and branch rules.
   upstream main, with exact bases in `sources.json`; not yet submitted.
 - `patches/ubuntu-libdisplay-info/` · `patches/ubuntu-mutter/` — the Ubuntu
   packaging path: delivered prefixes (now the rollback) plus the candidate.
-- `patches/linux/` — native luminance, AUX backlight and parser-test patches.
+- `patches/linux/` — native luminance, AUX backlight, VRR and panel
+  self-refresh patches, with parser tests.
 - `patches/wine/` — Windows API compatibility for the processor route.
 - `sources.json` · `SHA256SUMS` — source identities and patch integrity.
 - `packaging/ubuntu/` — build, publish and nightly rebuild of the Ubuntu

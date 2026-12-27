@@ -1,5 +1,13 @@
 # Status — what is working and what remains
 
+**December 27, 2026 — candidate kernel fix for uneven windowed film playback, not installed.**
+Windowed 24 fps video on the 240 Hz panel alternates between 8 and 12 refreshes
+instead of holding 10. The recordings place the delay in the kernel, very
+probably in leaving Panel Self Refresh, and not in Mutter. Kernel patch 0006
+starts self-refresh after at least 60 ms without an update instead of 25 ms. It
+has no hardware test yet; that needs a coordinated window.
+[Candidate and limits](KERNEL_REBASE.md#december-27-2026-candidate-longer-self-refresh-idle-time).
+
 **December 24, 2026 — two playback faults found by the first player matrix attempt are fixed and released.**
 Both are in the signed APT repository and installed on the ROG since December 24. `gst-gtk-dovi-map +rogdv12` stops the GTK
 Dolby mapper from keeping every picture it does not map, about 7 MB per 1080p

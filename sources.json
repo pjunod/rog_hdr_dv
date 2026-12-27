@@ -408,15 +408,16 @@
     {
       "component": "linux",
       "base_commit": "a53f950dcd007b6c685c09ce1a08f9f4fa50066b",
-      "candidate_commit": "02384612116af6e17c2142c3a830f6da4e1afb99",
-      "candidate_identity_scope": "full local Git import of the authenticated Ubuntu source-package payload, then five display patches; import commit IDs are not official Ubuntu Git revisions",
-      "patch_count": 5,
+      "candidate_commit": "9aefc31c9a8c2253010c962ab51b089fe8b605db",
+      "candidate_identity_scope": "full local Git import of the authenticated Ubuntu source-package payload, then six display patches; import commit IDs are not official Ubuntu Git revisions",
+      "patch_count": 6,
       "patch_order": [
         "0001-drm-edid-read-the-luminance-range-from-DisplayID-2.0.patch",
         "0002-drm-i915-display-accept-a-luminance-range-from-any-s.patch",
         "0003-drm-edid-validate-native-DisplayID-physical-luminanc.patch",
         "0004-drm-tests-cover-native-DisplayID-luminance-through-E.patch",
-        "0005-drm-i915-psr-keep-Wa_14015401596-s-set-context-laten.patch"
+        "0005-drm-i915-psr-keep-Wa_14015401596-s-set-context-laten.patch",
+        "0006-drm-i915-psr-Scale-the-minimum-idle-frames-with-the-.patch"
       ],
       "upstream": "https://git.launchpad.net/~ubuntu-kernel/ubuntu/+source/linux/+git/stonking",
       "source_origin": {
@@ -445,7 +446,7 @@
       "previous_candidate_commit": "bcb66b157687e8f6d60e6e08b66adf2412eda762",
       "previous_candidate_identity_scope": "local source-subset preparation repository",
       "base_tree": "0b9c06711cffad2d0cd19f97d9bfcd2ba9b6cdfd",
-      "candidate_tree": "9de28037d40c7882f2fc57a9766f01e7259a7065",
+      "candidate_tree": "5966fc36218fc49512f8de76c1ec3fd193a39f65",
       "included_upstream_fixes": [
         {
           "cve": "CVE-2026-98432",
@@ -456,7 +457,7 @@
       ],
       "base_package": "linux-source-7.3.0",
       "base_version": "7.3.0-15.15",
-      "candidate_status": "All five HDR and VRR patches replay cleanly on authenticated Ubuntu 7.3.0-15.15 (Linux 7.3.5). Replay changes only the DRM display code and its parser tests.",
+      "candidate_status": "All six HDR, VRR and PSR patches replay cleanly on authenticated Ubuntu 7.3.0-15.15 (Linux 7.3.5). Replay changes only the DRM display code and its parser tests. Patch 0006 lengthens the PSR idle time at high refresh rates; it is not installed and not tested on hardware. The laptop runs the first five patches as nativehdr4.",
       "previous_base_tree": "656fd3abd8a685548a736e87278390f63ff8c7e3",
       "previous_candidate_tree": "b76fb4d9e81f5b44a840810ffbb341929b765c8d",
       "previous_base_version": "7.3.0-10.10",
@@ -482,7 +483,11 @@
         "import": "Extract the pinned .deb and inner tar into fresh owned directories; git add -f -- . captures the complete archive payload. Require base_tree before applying the ordered series. Local import commit IDs differ with committer metadata; exact trees must match.",
         "qualification": "Makefile is released Linux 7.3, not an rc. Ubuntu perf level-4, AppArmor user-namespace restrictions and automatic Secure Boot lockdown are retained. Both IPv4 CVE fixes exist in the unmodified base. Five reviewed display patches apply without conflicts; full source application is separate from build and boot qualification."
       },
-      "candidate_package_version": "7.3.0-15.15+nativehdr4",
+      "candidate_package_version": "7.3.0-15.15+nativehdr5",
+      "installed_package_version": "7.3.0-15.15+nativehdr4",
+      "installed_candidate_commit": "02384612116af6e17c2142c3a830f6da4e1afb99",
+      "installed_candidate_tree": "9de28037d40c7882f2fc57a9766f01e7259a7065",
+      "installed_patch_count": 5,
       "previous_rebase": {
         "date": "2026-10-29",
         "previous_displayid_series_count": 4,

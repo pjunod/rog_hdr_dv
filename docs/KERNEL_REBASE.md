@@ -4,6 +4,30 @@ Companion to [status](STATUS.md) (the running stack),
 [development](DEVELOPMENT.md) (source and review rules), and
 [operations](OPERATIONS.md) (deliberate installation and recovery).
 
+## December 27, 2026 candidate: longer self-refresh idle time
+
+Patch 0006 is a source candidate, `7.3.0-15.15+nativehdr5`, on the same Ubuntu
+source as nativehdr4. **It is not installed and not tested on hardware.** The
+laptop still runs nativehdr4, patches 0001–0005.
+
+i915 lets the panel enter Panel Self Refresh (PSR) after 6 frames without an
+update. At 240 Hz that is 25 ms, shorter than the gap between two film frames.
+The patch asks for at least 60 ms: 15 frames at 240 Hz, which is also the most
+the register can hold. Nothing changes at 100 Hz or below. Above 250 Hz the time
+gets shorter again, so the fix is incomplete there. Self-refresh starts up to
+37.5 ms later in each idle period, a small power cost that is not measured.
+
+The reason is uneven windowed 24 fps video, described with its evidence limits
+in [frame-rate matching](FRAME_RATE_MATCHING.md). The independent review found
+no stale value, type or side-effect problem. It led to a corrected comment, more
+exact commit wording, and keeping the 6-frame floor where the value is read.
+Two points stay open until a test on the laptop: that PSR is the cause, and that
+a second delay of about 1.6 ms before some commits disappears with it. If that
+delay stays, the simulation leaves 24 fps alternating between 9 and 11 refreshes
+instead of 8 and 12.
+
+The changed `SHA256SUMS` line is the added patch; patches 0001–0005 are unchanged.
+
 ## December 17, 2026 refresh
 
 The signed Ubuntu APT index supplies `linux-source-7.3.0` at `7.3.0-15.15`.
@@ -106,11 +130,12 @@ checks confirmed `perf_event_paranoid=4`,
 | 0003 | Reject invalid physical luminance, revisions and malformed ranges |
 | 0004 | Exercise native luminance parsing through the normal EDID iterator |
 | 0005 | Preserve i915 set-context latency when VRR disables PSR |
+| 0006 | Keep the panel out of self-refresh for at least 60 ms after an update (candidate, not installed) |
 
 The first four come from the recorded main series. Patch 0005 comes from
 `claude/i915-vrr-fastset`, repository commit `a83638c`. Authors and author
 dates are preserved; no human signoff or upstream acceptance was added.
-All five apply without conflicts to the selected Ubuntu source.
+All five apply without conflicts to the selected Ubuntu source; 0006 is newer and described above.
 
 Independent review corrected patch 0005 to validate PSR setup timing before
 recording VRR as the reason PSR is disabled. Otherwise, a timing-ineligible
