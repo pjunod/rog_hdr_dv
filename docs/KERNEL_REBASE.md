@@ -26,6 +26,22 @@ a second delay of about 1.6 ms before some commits disappears with it. If that
 delay stays, the simulation leaves 24 fps alternating between 9 and 11 refreshes
 instead of 8 and 12.
 
+The unsigned image and headers built on December 27 with the nativehdr4 recipe
+and GCC 15.3.0. The only configuration change is the local version. The two
+patched objects compile with `W=1` without warnings. All five NVIDIA
+`620.73.04` modules build against the packaged headers.
+
+| Item | Value |
+|---|---|
+| Release | `7.3.5-15-nativehdr5` |
+| GNU build ID | `1fc379b6549df407bd12a106bc243c54e95b81cd` |
+| Image SHA-256 (unsigned) | `c74d6ca74b6fb52a0f48a09049936c68a435f3f367135e734dd75345cd673d0d` |
+| Headers SHA-256 | `813e39dccb94a9898cfa594084fde65c3d01295a7e471824deb601000210f0e6` |
+
+The packages are private. They are not signed, so Secure Boot will not start this
+image yet. The parser's KUnit suite was not rerun: patches 0001–0005 and the
+source are the ones it passed on for nativehdr4.
+
 The changed `SHA256SUMS` line is the added patch; patches 0001–0005 are unchanged.
 
 ## December 17, 2026 refresh

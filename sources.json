@@ -457,7 +457,7 @@
       ],
       "base_package": "linux-source-7.3.0",
       "base_version": "7.3.0-15.15",
-      "candidate_status": "All six HDR, VRR and PSR patches replay cleanly on authenticated Ubuntu 7.3.0-15.15 (Linux 7.3.5). Replay changes only the DRM display code and its parser tests. Patch 0006 lengthens the PSR idle time at high refresh rates; it is not installed and not tested on hardware. The laptop runs the first five patches as nativehdr4.",
+      "candidate_status": "All six HDR, VRR and PSR patches replay cleanly on authenticated Ubuntu 7.3.0-15.15 (Linux 7.3.5). Replay changes only the DRM display code and its parser tests. Patch 0006 lengthens the PSR idle time at high refresh rates; it is built but unsigned, not installed and not tested on hardware. The laptop runs the first five patches as nativehdr4.",
       "previous_base_tree": "656fd3abd8a685548a736e87278390f63ff8c7e3",
       "previous_candidate_tree": "b76fb4d9e81f5b44a840810ffbb341929b765c8d",
       "previous_base_version": "7.3.0-10.10",
