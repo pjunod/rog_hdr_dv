@@ -49,7 +49,8 @@
    "port": "46 passed, 12 failed, 5 skipped",
    "failures": "the same 12 on both trees; the logs of nine show an element or provider that this reduced build left out; the cause of ristsink, ristsrc and avfdeviceidentity was not identified"
   },
-  "read_only": "h264parse has the same comparison; not reproduced"
+  "read_only": "h264parse has the same comparison; not reproduced",
+  "correction": "The 16 counts each query twice, on the way out and on the return: there were 8. This patch also stopped h265parse from noticing a downstream profile change. Superseded by evidence/gstreamer-h265parse-review-20261228.json"
  },
  "LP-4": {
   "base": "aaafef9d3f42daadb89511a04a83f6355443abae",

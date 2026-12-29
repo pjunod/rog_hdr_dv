@@ -1,0 +1,49 @@
+{
+ "kind": "upstream patch review receipt",
+ "date": "2026-12-28",
+ "unit": "GST-17",
+ "environment": "macOS 27.3 arm64, Apple clang; one build tree, rebuilt for each variant",
+ "base": "68789e4df6fa1461f6f90a4fce1f603ad0b3fdc2",
+ "patch_sha256": "8b42f05dab5baadf7285dbd81bfd26edbd8a4693e4fffd2211c54d8ea6df7efe",
+ "options": "auto_features=disabled; bad, base, tests and check enabled; videoparsers enabled",
+ "reviewer": "Claude Fable, independent of the author model; reviewed the first port, then the revision; its last wording and test-coverage points were applied afterwards and rerun by the author model",
+ "cause": {
+  "verdict": "confirmed",
+  "harness_on_unpatched_3e29c9a": {
+   "upstream codec_data identical to the rebuilt one": "0 queries per access unit",
+   "same plus an SEI array": "1 query per access unit"
+  }
+ },
+ "new_tests": {
+  "hev1": {
+   "unpatched": "fails: 8 caps queries in 8 pictures",
+   "first_port_d560dcab": "fails: no query after downstream changes to main-10 only",
+   "this_patch": "passes"
+  },
+  "byte-stream": {
+   "unpatched": "fails: no query after downstream changes to main-10 only",
+   "first_port_d560dcab": "fails: the same",
+   "this_patch": "passes"
+  }
+ },
+ "cost": "with byte-stream output or an identical codec_data, one query per reconfigure where unpatched code made none",
+ "h265parse_checks": {
+  "unpatched": "33 checks, 2 failures",
+  "first_port_d560dcab": "33 checks, 2 failures",
+  "this_patch": "33 checks, 0 failures"
+ },
+ "parser_suites_this_patch": "h264parse, h265parse, h266parse, h265parser: pass",
+ "gst_plugins_bad_suite": {
+  "unpatched_without_new_test": "46 passed, 12 failed, 5 skipped",
+  "this_patch": "46 passed, 12 failed, 5 skipped",
+  "failures": "the same 12 on both trees"
+ },
+ "released_package": "Ubuntu +rogdv13 patch 0024 has the same comparison change as the first port, without the reconfigure check; by source, not run",
+ "limits": [
+  "no Linux build of main",
+  "GStreamer CI and gst-indent not run",
+  "h264parse not reproduced",
+  "WebKitGTK not run with this revision",
+  "no upstream contact"
+ ]
+}
