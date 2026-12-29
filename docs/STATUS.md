@@ -1,5 +1,13 @@
 # Status — what is working and what remains
 
+**December 28, 2026 — the GStreamer `h265parse` fix is revised after a second review.**
+The cause was confirmed. The first version had a side effect: the parser stopped
+noticing when downstream changed which profiles it accepts. The
+[upstream kit](../upstream/gstreamer/README.md) now handles that and is again
+ready for the owner's review. The package installed on the ROG since December 24
+still has the side effect; no player has shown it. Nothing was submitted.
+[Receipt](../evidence/gstreamer-h265parse-review-20261228.json).
+
 **December 26, 2026 — three small fixes are ported to current upstream code.**
 On macOS the mpv and libplacebo suites pass, and so do GStreamer's parser tests.
 Twelve other GStreamer tests fail with and without the change in the reduced

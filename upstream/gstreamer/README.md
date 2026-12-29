@@ -1,8 +1,8 @@
 # GStreamer submissions
 
 Upstream: <https://gitlab.freedesktop.org/gstreamer/gstreamer> (merge requests
-into `main`). Base: `3e29c9a77650d5d1b860d5538aa9d41883f9f258`
-(December 24, 2026). Nothing here has been submitted.
+into `main`). Base: `68789e4df6fa1461f6f90a4fce1f603ad0b3fdc2`
+(December 28, 2026). Nothing here has been submitted.
 
 | NN | Inventory | Change | Helper status | Remaining |
 |---|---|---|---|---|
@@ -35,7 +35,8 @@ above; rebuild and retest there first.
 
 ## Evidence
 
-[Receipt](../../evidence/upstream-small-ports-20261226.json). Only
+[Receipt](../../evidence/gstreamer-h265parse-review-20261228.json). An independent
+review by a second model (Claude Fable) led to this revision. Only
 gst-plugins-bad's parser and its dependencies were enabled, on macOS. In that
 build 12 other gst-plugins-bad tests fail with and without the patch. GStreamer
 CI, `gst-indent` and a Linux build of `main` were not run.
