@@ -22,3 +22,5 @@
 0022-Version-the-filtered-subtitle-renderer-overlay-query.patch
 0023-correct-DTS-core-surround-labels-in-dtsdec.patch
 0024-h265parse-compare-the-profile-without-upstream-codec-data.patch
+0025-h264parse-compare-the-profile-without-upstream-codec-data.patch
+0026-h264parse-h265parse-query-downstream-again-after-a-reconfigure.patch

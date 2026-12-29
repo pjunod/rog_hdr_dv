@@ -1,5 +1,12 @@
 # Status — what is working and what remains
 
+**December 28, 2026 — GStreamer `+rogdv14` is built and waits for a check on the ROG.**
+It corrects the side effect described below in both `h264parse` and `h265parse`,
+and stops `h264parse` repeating the slow downstream query for some files. The
+parser tests pass on Linux. It is not published or installed. First, playback in
+WebKitGTK and GstPlay on the ROG must show no repeated queries.
+[Receipt](../evidence/gstreamer-rogdv14-candidate-20261228.json).
+
 **December 28, 2026 — the GStreamer `h265parse` fix is revised after a second review.**
 The cause was confirmed. The first version had a side effect: the parser stopped
 noticing when downstream changed which profiles it accepts. The

@@ -1,0 +1,37 @@
+{
+  "title": "gst-plugins-bad 1.28.6-1ubuntu1+rogdv14 candidate: source, tests and package",
+  "date": "2026-12-28",
+  "scope": "Linux container build and parser unit tests. No player, display or panel test. Not published or installed.",
+  "source": {
+    "commit": "8c1ca054b1f12bdf2741b2a86437fc481b010352",
+    "tree": "210910fe7c2a0da69dbe4dbb9cb9a5d2b394ff5b",
+    "series_reproduces_tree": true
+  },
+  "change": "0025 gives h264parse the change 0024 made to h265parse. 0026 makes both parsers query downstream again after a reconfigure event.",
+  "parser_tests": {
+    "environment": "ubuntu:26.10 container, x86-64; the new tests against three versions of the two parsers",
+    "stock": "h265parse 27 checks, 2 failures; h264parse 8 checks, 1 failure. Both count 8 repeated queries in 8 pictures for packetized output; h265parse byte-stream output also misses the downstream change.",
+    "patches_0024_and_0025_only": "h265parse 27 checks, 2 failures; h264parse 8 checks, 1 failure. All miss the downstream change.",
+    "with_0026": "h265parse 27 checks and h264parse 8 checks, no failures",
+    "all_three": "the h266parse element suite and the H.264 and H.265 parser library suites pass"
+  },
+  "package": {
+    "build": "Full dpkg-buildpackage in an ubuntu:26.10 container with nocheck, against the private package versions rogdv13 was built with. The parser suites above ran separately.",
+    "compared_with_rogdv13": "All 11 binary packages have the same control data apart from version and installed size, and the same file names, modes and links. Debug symbol packages were not compared.",
+    "sha256": {
+      "gir1.2-gst-plugins-bad-1.0_1.28.6-1ubuntu1+rogdv14_amd64.deb": "03da71c9cfd8c6a437f66e6f3ba03a208e2f33fae9ae628f77548d8c53b2012f",
+      "gir1.2-gst-plugins-extra-1.0_1.28.6-1ubuntu1+rogdv14_amd64.deb": "1cde1a5ab1fbfcc98730d9b88000e0946e1bc24a02d349655a0bfff251f8f8b9",
+      "gstreamer1.0-opencv_1.28.6-1ubuntu1+rogdv14_amd64.deb": "53c92e9e80662a0774c3e8c0dcb74619dc701b5a025af1721089d71729422db7",
+      "gstreamer1.0-plugins-bad-apps_1.28.6-1ubuntu1+rogdv14_amd64.deb": "6f51fc51f9aa2bbcd800fd80fec0ffccac46a36b328fc35a0fb578ef34a923f4",
+      "gstreamer1.0-plugins-bad_1.28.6-1ubuntu1+rogdv14_amd64.deb": "f35a4521d07c7a476192884d991d5c15d68cac706a9d99c430056aa724ae6abd",
+      "gstreamer1.0-plugins-extra_1.28.6-1ubuntu1+rogdv14_amd64.deb": "d00db9303c28d5ea48252a9a777637ed104be46272589821426f6b412b0cd68c",
+      "libgstreamer-opencv1.0-0_1.28.6-1ubuntu1+rogdv14_amd64.deb": "49d6b7479041b80489161519119187e11e2beedb0f2b3138073b803a2b560d04",
+      "libgstreamer-plugins-bad1.0-0_1.28.6-1ubuntu1+rogdv14_amd64.deb": "63cdef0cb4496cd17bf39fd8ceceeea5869e7a0b829ae1921b3feadf26a1254e",
+      "libgstreamer-plugins-bad1.0-dev_1.28.6-1ubuntu1+rogdv14_amd64.deb": "9a675203516b177c8c96642ae0b83ff137a1ac5967caa773d35644831d742d34",
+      "libgstreamer-plugins-extra1.0-0_1.28.6-1ubuntu1+rogdv14_amd64.deb": "6cd69e57d5ffaf66d12e1ff8ca60abcb353537b6b8675bfae30ef6b823167962",
+      "libgstreamer-plugins-extra1.0-dev_1.28.6-1ubuntu1+rogdv14_amd64.deb": "43395aa10dba2931fc2149eeb622bc52f28d758f2e1b5807d290f371a0a00052"
+    }
+  },
+  "review": "Source review by a second model (Fable) found no correctness defect. The changelog wording it flagged was corrected afterwards, and a test constant missing from the 1.28.6 headers was replaced by its value; it has not reviewed those two edits.",
+  "not_known": "How often a reconfigure event reaches the parsers in WebKitGTK and GstPlay. Each one now costs one query at the next parameter sets. Count the queries on the ROG before release: steady playback should show none."
+}

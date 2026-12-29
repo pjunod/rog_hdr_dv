@@ -1,0 +1,34 @@
+{
+  "title": "h264parse repeated caps query: cause, fix and tests",
+  "date": "2026-12-26",
+  "scope": "Synthetic 5 s, 120-frame High profile clips with the parameter sets repeated in-band, played into a fake sink. No player, display or panel test. Not published or installed.",
+  "cause": "The profile check compared upstream's avcC with the one rebuilt from the parameter sets. They differ when upstream's omits the four High profile bytes at the end.",
+  "caps_queries_sent_downstream": {
+    "parameter_sets_in_every_frame": {
+      "complete_avcC": {
+        "without_patch": 4,
+        "with_patch": 4
+      },
+      "avcC_without_high_profile_fields": {
+        "without_patch": 123,
+        "with_patch": 4
+      }
+    },
+    "parameter_sets_every_24_frames": {
+      "complete_avcC": {
+        "without_patch": 4,
+        "with_patch": 4
+      },
+      "avcC_without_high_profile_fields": {
+        "without_patch": 8,
+        "with_patch": 4
+      }
+    }
+  },
+  "installed_rogdv13_matches_without_patch": true,
+  "parser_suites": {
+    "new_test_without_patch": "fails, 8 repeated queries in 8 pictures (first recorded as 16; the probe counted each twice)",
+    "with_patch": "all h264parse and h265parse checks pass"
+  },
+  "not_known": "How many real files omit those fields, and how long the queries take in each player for H.264."
+}
