@@ -6,9 +6,9 @@ Companion to [status](STATUS.md) (the running stack),
 
 ## December 27, 2026 candidate: longer self-refresh idle time
 
-Patch 0006 is a source candidate, `7.3.0-15.15+nativehdr5`, on the same Ubuntu
-source as nativehdr4. **It is not installed and not tested on hardware.** The
-laptop still runs nativehdr4, patches 0001–0005.
+Patch 0006 is a candidate, `7.3.0-15.15+nativehdr5`, on the same Ubuntu source as
+nativehdr4. It passed [a laptop test](#december-28-2026-laptop-test) on December 28.
+The boot default is still nativehdr4, patches 0001–0005.
 
 i915 lets the panel enter Panel Self Refresh (PSR) after 6 frames without an
 update. At 240 Hz that is 25 ms, shorter than the gap between two film frames.
@@ -21,10 +21,9 @@ The reason is uneven windowed 24 fps video, described with its evidence limits
 in [frame-rate matching](FRAME_RATE_MATCHING.md). The independent review found
 no stale value, type or side-effect problem. It led to a corrected comment, more
 exact commit wording, and keeping the 6-frame floor where the value is read.
-Two points stay open until a test on the laptop: that PSR is the cause, and that
-a second delay of about 1.6 ms before some commits disappears with it. If that
-delay stays, the simulation leaves 24 fps alternating between 9 and 11 refreshes
-instead of 8 and 12.
+Two points were open before the laptop test: that PSR is the cause, and that a
+second delay of about 1.6 ms before some commits disappears with it. If that delay
+stayed, the simulation left 24 fps alternating between 9 and 11 refreshes.
 
 The unsigned image and headers built on December 27 with the nativehdr4 recipe
 and GCC 15.3.0. The only configuration change is the local version. The two
@@ -38,11 +37,43 @@ patched objects compile with `W=1` without warnings. All five NVIDIA
 | Image SHA-256 (unsigned) | `c74d6ca74b6fb52a0f48a09049936c68a435f3f367135e734dd75345cd673d0d` |
 | Headers SHA-256 | `813e39dccb94a9898cfa594084fde65c3d01295a7e471824deb601000210f0e6` |
 
-The packages are private. They are not signed, so Secure Boot will not start this
-image yet. The parser's KUnit suite was not rerun: patches 0001–0005 and the
+These packages are private. The signed copy was made on the laptop on December 28. The parser's KUnit suite was not rerun: patches 0001–0005 and the
 source are the ones it passed on for nativehdr4.
 
 The changed `SHA256SUMS` line is the added patch; patches 0001–0005 are unchanged.
+
+### December 28, 2026 laptop test
+
+The owner approved signing, installing and testing. The image and all 6,941
+modules were signed, and both kernels stayed installed. nativehdr5 was started
+once with `grub-reboot`; its running build ID matches the table above, with Secure
+Boot on and NVIDIA `620.73.04` loaded. The same silent clips played in windowed
+and fullscreen Plurx on both kernels: one run per cell, 36 s analysed windowed and
+81 s fullscreen, with no CI job running.
+
+| Cell | Two or more refreshes off, nativehdr4 | nativehdr5 | Delayed updates, nativehdr4 | nativehdr5 |
+|---|---|---|---|---|
+| Windowed 24 | 96.52% | 0.00% | 431 of 865 | 0 of 864 |
+| Windowed 24000/1001 | 96.87% | 0.46% | 431 of 863 | 0 of 863 |
+| Windowed 25 | 59.51% | 0.00% | 449 of 900 | 0 of 899 |
+| Windowed 30000/1001 | 0.28% | 0.00% | 1 of 1,079 | 0 of 1,078 |
+| Windowed 60 | 0.00% | 0.28% | 0 of 2,160 | 0 of 2,159 |
+| Fullscreen 24000/1001 | 0.36% | 0.41% | not traced | not traced |
+| Fullscreen 30000/1001 | 0.16% | 0.08% | not traced | not traced |
+
+A delayed update waited more than 2 ms between `intel_atomic_commit_work` and
+`intel_pipe_update_start`. The PSR control register read `0x81f00ee6` (6 idle
+frames) on nativehdr4 and `0x81f00eef` (15) on nativehdr5. PSR stayed enabled, no
+page flip failed, and the display state was unchanged after every run.
+
+- **Windowed 24 fps is mostly even, not perfect:** 785 of 863 holds are exactly 10
+  refreshes, and the rest are 9 or 11, in equal numbers.
+- **The change isolates the cause:** the two kernels differ in patch 0006 and the
+  local version only.
+- **Limits:** one run per cell on one panel. Windowed 60 fps varies between runs
+  (34% of holds one or more refreshes off on December 27, 0.09% and 7.69% here), so
+  its small difference is not evidence for or against the patch. Power use, resume
+  and other players were not tested. This is not the ten-minute acceptance run.
 
 ## December 17, 2026 refresh
 

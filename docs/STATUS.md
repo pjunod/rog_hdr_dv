@@ -1,13 +1,13 @@
 # Status — what is working and what remains
 
-**December 27, 2026 — candidate kernel fix for uneven windowed film playback, not installed.**
-Windowed 24 fps video on the 240 Hz panel alternates between 8 and 12 refreshes
-instead of holding 10. The recordings place the delay in the kernel, very
-probably in leaving Panel Self Refresh, and not in Mutter. Kernel patch 0006
-starts self-refresh after at least 60 ms without an update instead of 25 ms. The
-packages are built but unsigned. There is no hardware test yet; that needs a
-coordinated window.
-[Candidate and limits](KERNEL_REBASE.md#december-27-2026-candidate-longer-self-refresh-idle-time).
+**December 28, 2026 — the kernel fix for uneven windowed film playback works on the laptop.**
+Windowed 24 fps video on the 240 Hz panel alternated between 8 and 12 refreshes
+instead of holding 10, because the panel entered Panel Self Refresh between two
+frames. Kernel patch 0006 waits at least 60 ms instead of 25 ms. In one run per
+rate, frames two or more refreshes off fell from 96.5% to 0% at 24 fps, and from
+59.5% to 0% at 25 fps. The signed kernel `nativehdr5` is installed beside
+nativehdr4, which stays the boot default.
+[Result and limits](KERNEL_REBASE.md#december-28-2026-laptop-test).
 
 **December 24, 2026 — two playback faults found by the first player matrix attempt are fixed and released.**
 Both are in the signed APT repository and installed on the ROG since December 24. `gst-gtk-dovi-map +rogdv12` stops the GTK
