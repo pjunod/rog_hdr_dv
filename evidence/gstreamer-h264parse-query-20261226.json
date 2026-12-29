@@ -27,7 +27,7 @@
   },
   "installed_rogdv13_matches_without_patch": true,
   "parser_suites": {
-    "new_test_without_patch": "fails, 16 repeated queries in 8 pictures",
+    "new_test_without_patch": "fails, 8 repeated queries in 8 pictures (first recorded as 16; the probe counted each twice)",
     "with_patch": "all h264parse and h265parse checks pass"
   },
   "not_known": "How many real files omit those fields, and how long the queries take in each player for H.264."
