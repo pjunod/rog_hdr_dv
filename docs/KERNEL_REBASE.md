@@ -44,7 +44,7 @@ The changed `SHA256SUMS` line is the added patch; patches 0001–0005 are unchan
 
 ### December 28, 2026 laptop test
 
-The owner approved signing, installing and testing. The image and all 6,941
+The owner approved signing, installing and testing. Afterwards the laptop went back to nativehdr4. The image and all 6,941
 modules were signed, and both kernels stayed installed. nativehdr5 was started
 once with `grub-reboot`; its running build ID matches the table above, with Secure
 Boot on and NVIDIA `620.73.04` loaded. The same silent clips played in windowed
@@ -69,7 +69,12 @@ page flip failed, and the display state was unchanged after every run.
 - **Windowed 24 fps is mostly even, not perfect:** 785 of 863 holds are exactly 10
   refreshes, and the rest are 9 or 11, in equal numbers.
 - **The change isolates the cause:** the two kernels differ in patch 0006 and the
-  local version only.
+  local version only. The first nativehdr4 runs followed three days of uptime, so
+  windowed 24 and 25 were repeated on nativehdr4 after a fresh boot. The fault
+  returned: 99.30% and 60.07% of holds two or more refreshes off, with 431 of 863
+  and 449 of 899 updates delayed.
+- **The second delay is gone too:** the atomic ioctl came more than 1 ms late after
+  the GPU fence in 440 of 914 updates at 24 fps on nativehdr4, and in none on nativehdr5.
 - **Limits:** one run per cell on one panel. Windowed 60 fps varies between runs
   (34% of holds one or more refreshes off on December 27, 0.09% and 7.69% here), so
   its small difference is not evidence for or against the patch. Power use, resume
