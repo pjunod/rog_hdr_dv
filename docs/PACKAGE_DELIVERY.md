@@ -63,7 +63,7 @@ one list of what is delivered. Each entry is a source package with these fields:
 - `project`: which repository owns it (`rog_hdr_dv`, `plurx`, `rog_audio`, …).
   The publisher accepts a binary only from the project its entry names.
 - `class`:
-  - `built`: built from a source pin and series, or a packaging directory, in this repository. CI builds [nine of these sources](#packages-rebuilt-in-ci).
+  - `built`: built from a source pin and series, or a packaging directory, in this repository. Of this class, CI builds Mutter and libdisplay-info. It also [rebuilds seven `imported` sources](#packages-rebuilt-in-ci).
   - `imported`: the source is held elsewhere, and a build produced there is published as is, with its hash recorded.
 - `binaries` and `architectures`. `Multi-Arch: same` pairs (libdisplay-info, Mesa Vulkan) are checked for byte-identical shared files and always land in the same snapshot.
 - `shadows_ubuntu`: whether it replaces an Ubuntu package. Those packages get priority 1001 and a follow-Ubuntu policy (below).
