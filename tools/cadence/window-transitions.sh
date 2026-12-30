@@ -49,6 +49,6 @@ for r in $RATES; do
   run "steps-fs-$r" steps 70 "$r" "$F/cadence-hdr10-$r-1920x1080-660s.mp4"
 done
 run kill-fs-24000-1001 kill 25 24000-1001 "$F/cadence-hdr10-24000-1001-1920x1080-660s.mp4"
-run change-fs-24000-1001 rate-change 65 24000-1001 "$CHANGE" --change-at $CHANGE_AT --new-rate 60000/1001
+run change-fs-24000-1001 rate-change 65 24000-1001 "$CHANGE" --change-at $CHANGE_AT --new-rate 60000/1001 --length 60
 echo "WINDOW-TRANSITIONS-DONE failed=$FAILED"
 [ "$FAILED" = 0 ]

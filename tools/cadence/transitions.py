@@ -9,14 +9,22 @@ IPC and records when each was sent and answered on CLOCK_MONOTONIC, the clock
 of wp_presentation feedback and of capture.json's VRR samples. SIGKILL goes to
 the pid that this socket's own player reports.
 
-`judge` reads actions.jsonl, wayland-debug.log, capture.json and lifecycle.json
-from the run directory. Its checks, fixed before any run on the laptop:
+`judge` reads actions.jsonl, wayland-debug.log, capture.json, lifecycle.json,
+run.json and mpv-counters.jsonl from the run directory. Its checks were fixed
+before the first laptop run on December 27; those marked + were added on
+December 30, after it, because a review found runs that passed wrongly. They
+reuse the limits below and can only turn a pass into a failure:
 
 every scenario
   All steps were answered with success; the feedback clock is CLOCK_MONOTONIC;
   VRR was on in the last sample before the first step (steps) or in some sample
   (rate-change); the run's lifecycle comparison passed, which includes the
   journal's page-flip errors.
+  + The player exited as the scenario expects (0, or 137 after SIGKILL).
+  + While it should be playing, pictures keep coming: no gap over SETTLE_S from
+  the start or a step to the next step, or over SEEK_GAP_S after a seek.
+pause
+  + At most PAUSED_PICTURES new pictures from 0.25 s after the answer on.
 resume, seek
   The 100 intervals that start at the first new picture must pass the matrix's
   R and F gates (matrix_gates.py). For a resume that picture is the first one
@@ -24,15 +32,18 @@ resume, seek
   first hold longer than 1.5 source periods within SEEK_GAP_S, or without such
   a hold the first one after the answer. That one hold is the seek itself and
   is reported, not judged; every later hold counts.
+  + mpv's own playback time shows that the seek reached its target.
 fullscreen off, fullscreen on, SIGKILL, quit
   VRR reaches the expected state within SETTLE_S and keeps it until the next
   step, or the end of the capture. VRR is sampled every 0.5 s, so the reported
-  delay is an upper bound with that resolution.
+  delay is an upper bound with that resolution. + Samples without a value do
+  not count, and no stretch over SETTLE_S may be without one.
 rate-change
   Intervals follow the new rate within one second: everything from 1 s after
   the fixture's change to 0.5 s before the last picture must pass R and F at the
   new rate. The change is placed at the first presentation plus the fixture's
   exact first-segment length, never found from the intervals themselves.
+  + The last picture comes within LENGTH_TOLERANCE_S of the fixture's length.
 
 Section 1's threshold (every interval within 1 ms) is stricter than the gates;
 `strict` reports it for each judged stretch and does not decide the verdict.
@@ -68,6 +79,9 @@ SEEK_GAP_S = 3.0
 SETTLE_S = 2.0
 CHANGE_SETTLE_S = 1.0
 END_TRIM_S = 0.5
+PAUSED_PICTURES = 2
+POSITION_TOLERANCE_S = 1.0
+LENGTH_TOLERANCE_S = 1.0
 CLOCK_MONOTONIC = 1
 
 # Seconds after playback starts, step name, mpv command.
@@ -85,6 +99,7 @@ SCENARIOS = {
     "rate-change": [],
 }
 VRR_AFTER = {"fullscreen-off": 0, "fullscreen-on": 1, "kill": 0, "quit": 0}
+EXIT_CODE = {"steps": 0, "kill": 137, "rate-change": 0}
 
 
 def drive(path, out_path, scenario, connect_s=20.0, start_s=20.0):
@@ -123,9 +138,10 @@ def drive(path, out_path, scenario, connect_s=20.0, start_s=20.0):
                 time.sleep(max(0.0, start + at - time.monotonic()))
                 sent = time.monotonic()
                 if step == "kill":
-                    pid = values["pid"]
+                    # Ask again: an answer proves the player is still that process.
+                    pid = client.get_properties(("pid",))["pid"]
                     error = "no pid"
-                    if isinstance(pid, int) and pid > 1:
+                    if isinstance(pid, int) and pid > 1 and pid == values["pid"]:
                         os.kill(pid, signal.SIGKILL)
                         error = "success"
                 else:
@@ -183,15 +199,72 @@ def following(times, first, discarded_after, rate, until):
     return judge_stretch(stretch, discarded_after, rate)
 
 
-def judge_step(step, until, times, discarded_after, rate, vrr):
-    """One step's checks; VRR is [(time, value)] for the panel's CRTC."""
+def failed_for(result, reasons):
+    """Fail RESULT for each given reason that is not None, keeping its own."""
+    reasons = [reason for reason in reasons if reason]
+    if reasons:
+        result.update(verdict="fail", reason="; ".join(
+            ([result["reason"]] if "reason" in result else []) + reasons))
+    return result
+
+
+def longest_gap(times, begin, end):
+    """Longest stretch of BEGIN..END without one of TIMES, in seconds."""
+    points = [begin] + [t for t in times if begin < t < end] + [end]
+    return max(b - a for a, b in zip(points, points[1:]))
+
+
+def stall(times, begin, end, limit):
+    gap = longest_gap(times, begin, end)
+    return f"no picture for {gap:.1f} s (limit {limit} s)" if gap > limit else None
+
+
+def position_error(counters_rows, sent, until, target):
+    """Why mpv's playback time does not show a seek to TARGET, or None."""
+    rows = [(row["t_mono"], row["playback-time"]) for row in counters_rows
+            if row.get("playback-time") is not None and sent < row["t_mono"] < until]
+    if target is None:
+        return "the seek target is unknown"
+    if not rows:
+        return "no playback time was sampled after the seek"
+    t, position = rows[-1]
+    low, high = target - POSITION_TOLERANCE_S, target + (t - sent) + POSITION_TOLERANCE_S
+    if low <= position <= high:
+        return None
+    return f"playback time {position:.1f} s, {t - sent:.1f} s after a seek to {target} s"
+
+
+def judge_step(step, until, times, discarded_after, rate, vrr, end, target=None, positions=()):
+    """One step's cadence and VRR checks, then whether it took effect.
+
+    VRR is [(time, value)] for the panel's CRTC and END the end of the capture.
+    """
+    result = step_result(step, until, times, discarded_after, rate, vrr, end)
+    name, sent = step["step"], step["sent"]
+    reasons = []
+    if name in ("resume", "seek", "fullscreen-off", "fullscreen-on"):
+        reasons.append(stall(times, sent, until, SEEK_GAP_S if name == "seek" else SETTLE_S))
+    if name == "seek":
+        reasons.append(position_error(positions, sent, until, target))
+    return failed_for(result, reasons)
+
+
+def first_picture_ms(times, first, sent):
+    return None if first >= len(times) else round(1000 * (times[first] - sent), 1)
+
+
+def step_result(step, until, times, discarded_after, rate, vrr, end):
     name, sent = step["step"], step["sent"]
     if name == "pause":
         shown = [t for t in times if step["answered"] + 0.25 <= t < until]
-        return {"verdict": "not judged", "presented_while_paused": len(shown)}
+        if len(shown) > PAUSED_PICTURES:
+            return {"verdict": "fail", "reason": "playback went on while paused",
+                    "presented_while_paused": len(shown)}
+        return {"verdict": "pass", "presented_while_paused": len(shown)}
     if name == "resume":
         first = next((i for i, t in enumerate(times) if t >= sent), len(times))
-        return following(times, first, discarded_after, rate, until)
+        return {**following(times, first, discarded_after, rate, until),
+                "first_picture_ms": first_picture_ms(times, first, sent)}
     if name == "seek":
         period = 1.0 / float(rate)
         gap = next((i for i in range(1, len(times))
@@ -200,10 +273,11 @@ def judge_step(step, until, times, discarded_after, rate, vrr):
         first = gap if gap is not None else next(
             (i for i, t in enumerate(times) if t >= step["answered"]), len(times))
         result = following(times, first, discarded_after, rate, until)
+        result["first_picture_ms"] = first_picture_ms(times, first, sent)
         result["seek_hold_ms"] = None if gap is None else round(1000 * (times[gap] - times[gap - 1]), 1)
         return result
     want = VRR_AFTER[name]
-    seen = [(t, value) for t, value in vrr if sent <= t < until]
+    seen = [(t, value) for t, value in vrr if sent <= t < until and value is not None]
     reached = next((t for t, value in seen if value == want), None)
     result = {"expected_vrr": want, "samples": len(seen),
               "reached_within_s": None if reached is None else round(reached - sent, 3)}
@@ -211,11 +285,14 @@ def judge_step(step, until, times, discarded_after, rate, vrr):
         return {"verdict": "fail", "reason": f"VRR_ENABLED was not {want} within {SETTLE_S} s", **result}
     if any(value != want for t, value in seen if t > reached):
         return {"verdict": "fail", "reason": f"VRR_ENABLED left {want} again", **result}
+    unsampled = longest_gap([t for t, _ in seen], sent, min(until, end))
+    if unsampled > SETTLE_S:
+        return {"verdict": "fail", "reason": f"VRR_ENABLED was not sampled for {unsampled:.1f} s", **result}
     return {"verdict": "pass", **result}
 
 
 def judge(actions, log_lines, capture, lifecycle, scenario, rate,
-          change_at=None, new_rate=None):
+          change_at=None, new_rate=None, length=None, player_rc=None, positions=()):
     problems = []
     steps = [row for row in actions if row["step"] != "start"]
     expected = [name for _, name, _ in SCENARIOS[scenario]]
@@ -230,7 +307,11 @@ def judge(actions, log_lines, capture, lifecycle, scenario, rate,
         problems.append("the lifecycle comparison did not pass")
     elif not lifecycle.get("journal_checked"):
         problems.append("the journal was not checked for page-flip errors")
+    if player_rc != EXIT_CODE[scenario]:
+        problems.append(f"player exit code {player_rc}, expected {EXIT_CODE[scenario]}")
     crtc = cadence.active_crtc(capture)
+    samples = capture.get("vrr_samples", [])
+    end = samples[0][0] + capture.get("seconds", float("inf")) if samples else float("inf")
     vrr = [(sample[0], value) for sample in capture.get("vrr_samples", [])
            for c, value in sample[1:] if crtc is not None and str(c) == crtc]
     before = [value for t, value in vrr if not steps or t < steps[0]["sent"]]
@@ -243,12 +324,21 @@ def judge(actions, log_lines, capture, lifecycle, scenario, rate,
     times = sorted(row[0] for row in data["presented"])
     lost = data["discarded_after"]
     results = []
+    started = [row["sent"] for row in actions if row["step"] == "start" and "sent" in row]
+    if started and steps:
+        reason = stall(times, started[0], steps[0]["sent"], SETTLE_S)
+        if reason:
+            problems.append(f"before the first step: {reason}")
+    commands = [command for _, _, command in SCENARIOS[scenario]]
     for index, step in enumerate(steps):
         if step["error"] != "success":
             continue
         until = steps[index + 1]["sent"] if index + 1 < len(steps) else float("inf")
         results.append({"step": step["step"],
-                        **judge_step(step, until, times, lost, rate, vrr)})
+                        **judge_step(step, until, times, lost, rate, vrr, end,
+                                     commands[index][1] if step["step"] == "seek"
+                                     and [r["step"] for r in steps] == expected else None,
+                                     positions)})
     if scenario == "rate-change":
         begin = times[0] + float(change_at) + CHANGE_SETTLE_S if times else 0
         stretch = [t for t in times if begin <= t <= times[-1] - END_TRIM_S]
@@ -256,6 +346,9 @@ def judge(actions, log_lines, capture, lifecycle, scenario, rate,
             result = {"verdict": "fail", "reason": "too few pictures after the rate change"}
         else:
             result = judge_stretch(stretch, lost, new_rate)
+        reason = stall(times, times[0], times[0] + float(length), LENGTH_TOLERANCE_S) \
+            if times and length else "the fixture's length or the pictures are missing"
+        failed_for(result, [reason])
         results.append({"step": "rate-change", **result})
     failed = [r["step"] for r in results if r["verdict"] == "fail"]
     return {"schema": "cadence-transitions-v1", "scenario": scenario,
@@ -276,11 +369,12 @@ def main(argv=None):
     j.add_argument("--rate", type=cadence.parse_rate, required=True)
     j.add_argument("--change-at", type=Fraction, help="rate-change: first-segment length, seconds")
     j.add_argument("--new-rate", type=cadence.parse_rate)
+    j.add_argument("--length", type=Fraction, help="rate-change: whole fixture length, seconds")
     args = parser.parse_args(argv)
     if args.command == "drive":
         return drive(args.socket, args.output, args.scenario)
-    if args.scenario == "rate-change" and not (args.change_at and args.new_rate):
-        parser.error("rate-change needs --change-at and --new-rate")
+    if args.scenario == "rate-change" and not (args.change_at and args.new_rate and args.length):
+        parser.error("rate-change needs --change-at, --new-rate and --length")
 
     def read(name):
         try:
@@ -294,8 +388,14 @@ def main(argv=None):
     except (OSError, ValueError) as exc:
         actions, log = [], []
         print(f"unreadable run: {exc}", file=sys.stderr)
+    try:
+        positions = [json.loads(line) for line in
+                     (args.run / "mpv-counters.jsonl").read_text().splitlines()]
+    except (OSError, ValueError):
+        positions = []
     result = judge(actions, log, read("capture.json") or {}, read("lifecycle.json"),
-                   args.scenario, args.rate, args.change_at, args.new_rate)
+                   args.scenario, args.rate, args.change_at, args.new_rate, args.length,
+                   (read("run.json") or {}).get("player_rc"), positions)
     print(json.dumps(result, indent=1))
     return 0 if result["verdict"] == "pass" else 1
 

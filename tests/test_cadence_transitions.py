@@ -94,6 +94,14 @@ class DriveTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 kill.assert_not_called()
 
+    def test_kill_refuses_a_pid_that_changed(self):
+        fake_get = mock.Mock(side_effect=[{"playback-time": 0.5, "pid": 4000}, {"pid": 4001}])
+        with mock.patch.object(tr.counters.Client, "get_properties", fake_get), \
+                mock.patch.object(tr.os, "kill") as kill:
+            code, rows, _ = self.drive("kill", [(0, "kill", None)], pid=4000)
+        self.assertEqual((code, rows[1]["error"]), (1, "no pid"))
+        kill.assert_not_called()
+
 
 def frames(start, count, period=P):
     return [start + k * period for k in range(count)]
@@ -131,8 +139,14 @@ class JudgeTest(unittest.TestCase):
         vrr = [(0, 0), (100.2, 1), (144.6, 0), (150.6, 1), (160.4, 0)]
         return actions, times, vrr
 
-    def judge(self, actions, times, vrr, scenario="steps", clock=1, life="pass", **extra):
-        capture = {"before": {"i915_display_info": INFO}, "vrr_samples": vrr_samples(vrr, 176)}
+    # mpv's playback time once a second: from 24 s at 300, from 34 s at 120
+    POSITIONS = [{"t_mono": 100.5 + k, "playback-time": p + 0.4} for k, p in enumerate(
+        [*range(24), *range(300, 310), *range(120, 146)])]
+
+    def judge(self, actions, times, vrr, scenario="steps", clock=1, life="pass", samples=None, **extra):
+        capture = {"before": {"i915_display_info": INFO}, "seconds": 77.0,
+                   "vrr_samples": vrr_samples(vrr, 176) if samples is None else samples}
+        extra = {"player_rc": tr.EXIT_CODE[scenario], "positions": self.POSITIONS, **extra}
         lifecycle = {"verdict": life, "journal_checked": True}
         return tr.judge(actions, log(times, clock), capture, lifecycle, scenario, RATE, **extra)
 
@@ -157,7 +171,40 @@ class JudgeTest(unittest.TestCase):
     def test_playback_that_stops_after_a_seek_fails(self):
         actions, times, vrr = self.steps_run()
         result = self.judge(actions, [t for t in times if t < 126], vrr)
-        self.assertEqual(result["failed_steps"], ["seek", "seek"])
+        self.assertEqual(result["failed_steps"], ["seek", "seek", "fullscreen-off", "fullscreen-on"])
+
+    def test_a_long_freeze_after_resume_or_seek_fails(self):
+        actions, times, vrr = self.steps_run()
+        for name, begin, end in (("resume", 114, 119.4), ("seek", 124.05, 129.2)):
+            with self.subTest(name=name):
+                frozen = [t for t in times if not begin <= t < end]
+                self.assertEqual(self.judge(actions, frozen, vrr)["failed_steps"], [name])
+
+    def test_playback_that_stops_outside_the_judged_intervals_fails(self):
+        actions, times, vrr = self.steps_run()
+        result = self.judge(actions, [t for t in times if t < 139.5], vrr)
+        self.assertEqual(result["failed_steps"], ["seek", "fullscreen-off", "fullscreen-on"])
+        result = self.judge(actions, [t for t in times if not 102 < t < 108], vrr)
+        self.assertEqual((result["verdict"], result["failed_steps"]), ("fail", []))
+
+    def test_steps_without_effect_fail(self):
+        actions, _, vrr = self.steps_run()
+        steady = [{"t_mono": 100.5 + k, "playback-time": k + 0.4} for k in range(60)]
+        result = self.judge(actions, frames(100, 1438), vrr, positions=steady)
+        self.assertEqual(result["failed_steps"], ["pause", "seek", "seek"])
+        actions, times, vrr = self.steps_run()
+        self.assertEqual(self.judge(actions, times, vrr, positions=[])["failed_steps"], ["seek", "seek"])
+
+    def test_vrr_must_be_sampled_to_the_end(self):
+        actions, times, vrr = self.steps_run()
+        every = vrr_samples(vrr, 176)
+        unread = [[t, [152, None]] if t > 162 else [t, pair] for t, pair in every]
+        for samples in ([row for row in every if row[0] <= 162], unread):
+            self.assertEqual(self.judge(actions, times, vrr, samples=samples)["failed_steps"], ["quit"])
+
+    def test_the_exit_code_counts(self):
+        for rc in (None, 1, 137):
+            self.assertEqual(self.judge(*self.steps_run(), player_rc=rc)["verdict"], "fail")
 
     def test_vrr_must_follow_fullscreen_and_quit(self):
         actions, times, _ = self.steps_run()
@@ -188,11 +235,13 @@ class JudgeTest(unittest.TestCase):
     def test_rate_change_is_judged_at_the_new_rate_from_one_second_on(self):
         actions = [{"step": "start", "sent": 100.0, "error": "success"}]
         new = Fraction(60000, 1001)
-        change = {"change_at": Fraction("30.03"), "new_rate": new}
+        change = {"change_at": Fraction("30.03"), "new_rate": new, "length": Fraction(60)}
         vrr = [(0, 0), (100.2, 1), (161, 0)]
         first = frames(100, 720)
         good = first + frames(130.03, 1798, 1 / float(new))
         self.assertEqual(self.judge(actions, good, vrr, "rate-change", **change)["verdict"], "pass")
+        short = first + frames(130.03, 240, 1 / float(new))
+        self.assertEqual(self.judge(actions, short, vrr, "rate-change", **change)["failed_steps"], ["rate-change"])
         slow = first + frames(130.03, 48) + frames(132.04, 1600, 1 / float(new))
         self.assertEqual(self.judge(actions, slow, vrr, "rate-change", **change)["failed_steps"], ["rate-change"])
         self.assertEqual(self.judge(actions, first, vrr, "rate-change", **change)["failed_steps"], ["rate-change"])
