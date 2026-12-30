@@ -1,7 +1,7 @@
 # Late December 2026 pass — patches added since December 4
 
 **Updated:** 2026-12-26 · **Audits:** rog_hdr_dv from `d7cfd11` through `41dace6`.
-rog_audio and Cinema were not re-audited in this pass.
+rog_audio and Cinema followed in the [December 30 audit](FULL_AUDIT.md).
 
 This pass adds 10 inventory entries and extends two. It follows the
 [December refresh](README.md), whose rules on authorship, packaging and the

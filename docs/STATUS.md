@@ -1,10 +1,18 @@
 # Status — what is working and what remains
 
-**December 28, 2026 — GStreamer `+rogdv14` is built and waits for a check on the ROG.**
+**December 30, 2026 — the upstream inventory now covers Cinema and rog_audio.**
+Twenty entries join the [submission ledger](UPSTREAM_SUBMISSIONS.md), now 180 across
+33 destinations: eight held, six discussion drafts, five already fixed or replaced
+upstream and one exclusion. Four come from November patches that earlier passes missed.
+Current upstream source was read for all but two; nothing was ported, tested or
+submitted. [Findings](../upstream/december-2026/FULL_AUDIT.md).
+
+**December 28, 2026 — GStreamer `+rogdv14` is built and on hold at the owner's request.**
 It corrects the side effect described below in both `h264parse` and `h265parse`,
 and stops `h264parse` repeating the slow downstream query for some files. The
-parser tests pass on Linux. It is not published or installed. First, playback in
-WebKitGTK and GstPlay on the ROG must show no repeated queries.
+parser tests pass on Linux. The owner chose on December 28 not to test, publish or
+install it for now. If that changes, playback in WebKitGTK and GstPlay on the ROG
+must first show no repeated queries.
 [Receipt](../evidence/gstreamer-rogdv14-candidate-20261228.json).
 
 **December 28, 2026 — the GStreamer `h265parse` fix is revised after a second review.**

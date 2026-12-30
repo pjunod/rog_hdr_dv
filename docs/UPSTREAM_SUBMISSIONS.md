@@ -1,17 +1,22 @@
 # Upstream submissions — material, evidence and remaining decisions
 
-**Updated:** 2026-12-26 · **Scope:** 160 inventory entries: the original 85,
+**Updated:** 2026-12-30 · **Scope:** 180 inventory entries: the original 85,
 four mobile/converter observations, 35 additions from the November audit,
 three later November additions (WK-2 on November 12, GTK-6 on November 15,
-NM-1 on November 16), 23 from the [December refresh](../upstream/december-2026/README.md)
-and 10 from the [late December pass](../upstream/december-2026/LATE_DECEMBER.md).
+NM-1 on November 16), 23 from the [December refresh](../upstream/december-2026/README.md),
+10 from the [late December pass](../upstream/december-2026/LATE_DECEMBER.md)
+and 20 from the [December 30 audit](../upstream/december-2026/FULL_AUDIT.md).
 The original inventory covered 20 upstream projects. Later passes bring the
-coverage to 30, plus local converter observations. Firefox, mp4parse-rust and
+coverage to 33, plus local converter observations. Firefox, mp4parse-rust and
 GNOME Shell are new in December. No refresh submits anything.
 
-The late December pass audits rog_hdr_dv only, through `41dace6`. rog_audio and
-Cinema were not re-audited. It adds five held entries, three discussion drafts,
-one third-party entry and one exclusion, and extends MPV-9 and MPV-12.
+The December 30 audit covers what the earlier passes left out: rog_audio through
+`1093cc6`, Cinema through `83a7b706` and four rog_hdr_dv groups from November.
+It adds eight held entries, six discussion drafts, five already superseded
+upstream and one exclusion. PipeWire, WirePlumber and OpenRaft are new.
+
+The late December pass audits rog_hdr_dv only, through `41dace6`. It adds
+five held entries, three discussion drafts, one third-party entry and one exclusion, and extends MPV-9 and MPV-12.
 
 Three of those entries were then ported to current upstream code and tested
 there: GST-17 is ready for human review, LP-4 is now a discussion draft, and
@@ -77,6 +82,7 @@ Venue: gitlab.gnome.org/GNOME/mutter · MR. No written AI rule; GNOME-wide polic
 | MUT-O | Write shared-memory screen captures in the negotiated pixel format | rog_hdr_dv | Held | [November material](../upstream/november-2026/DISPLAY.md) · Monitor, area and virtual paths had hard-coded ARGB readback despite negotiated ten-bit/float layouts. Digital controls cover XR30/XB30/half-float/BGRx and same-stream format changes; XR30/XB30 agree exactly and half-float differs at most0.574 ten-bit code. MemFd evidence, not DMA-BUF or optical qualification. Upstream extraction/current base and focused native regression still required. |
 | MUT-P | Even VRR frame repeats for film rates, with a cadence lock for untargeted content | rog_hdr_dv | Discussion draft | [December material](../upstream/december-2026/README.md) · Revision 13 passed its pre-registered attended gates G1-G6 against same-boot stock (24 fps within 1 ms 13.9% to 80.9%; 25/30/60 fps 84-90%). Still a test build that touches frame-clock and KMS-thread design: design issue first; check open upstream VRR/commit-timing MRs. |
 | MUT-Q | Reuse one DRM framebuffer per gbm_bo instead of ADDFB2/CLOSEFB per commit | rog_hdr_dv | Held | [December material](../upstream/december-2026/README.md) · Measured win as vrrrepeat5 (2026-12-03): ADDFB2 from one per commit to one per capture, median atomic-ioctl sleep 1.1 ms to 0.04 ms, 24 fps within 1 ms 16.7% to 50.3%. Patch revised again in revisions 9-11. Held for a standalone port to current Mutter. |
+| MUT-R | encode built-in native SDR over a declared physical range | rog_hdr_dv | Discussion draft | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Depends on the declared targets in MUT-H and MUT-J. Current Mutter was not read. |
 
 ## GNOME Shell
 
@@ -160,8 +166,15 @@ Venue: github.com/sebadob/hiqlite · PR. Has an AI-contribution policy — discl
 | HQ-26 | TCP_NODELAY on accepted streams | cinema | Superseded upstream | Upstream #374 |
 | WAL-2 | Atomic meta.hql replacement | cinema | Superseded upstream | Upstream #357 |
 | HQ-2 | Split-brain probe TLS policy | cinema | Superseded upstream | Upstream removed the check (#385) |
-| HQ-POL | 21 plurx-policy changes in the vendored copy | cinema | Not for upstream | cinema-specific behaviour |
+| HQ-POL | 29 plurx-policy changes in the vendored copy | cinema | Not for upstream | cinema-specific behaviour |
 | HQ-27 | Close upgraded API streams when their Raft group terminates | Runner | Held | [November material](../upstream/november-2026/OTHER_PROJECTS.md) · An upgraded API WebSocket can outlive the listener and keep returning stopped-leader errors to survivors. Watch the corresponding Raft group metrics and stop the existing writer loop on shutdown, fatal running_state or a closed watch channel. Focused source test covers live updates and all three terminal cases; Makefile names it. Split the generic library fix from Runner minority-shutdown adapter changes, reconcile with current upstream socket lifecycle and produce an independently qualified port before PR preparation. |
+| HQ-28 | Hold a committed entry that this node's own storage refuses | cinema | Discussion draft | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Still present, and the most serious here. The applied index moves before the statement runs, so a node with a full disk can skip an entry and stay different from its peers. The fix is large; open an issue with a full-disk reproduction first. |
+| HQ-29 | Keep the SQLite writer alive when a reply's receiver is gone | cinema | Held | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Still present: the writer panics if the caller has gone. The smallest first change here. |
+| HQ-30 | A snapshot build does not panic after the SQL writer has stopped | cinema | Held | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Partly fixed. Shutdown now returns an error, but the build still panics on a closed channel. Port only that part. |
+| HQ-31 | Serve on sockets the caller has already bound | cinema | Discussion draft | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Not available upstream. A new option, not a bug fix. |
+| HQ-32 | Deliver answers the old leader still owes after a leader change | cinema | Discussion draft | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Still present: one forwarded request fails every other request in flight. The change is large; agree the contract first. |
+| HQ-33 | Reuse Raft client connections instead of dialling for each client | cinema | Superseded upstream | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Heartbeats now have their own sockets, and leader reads are confirmed through them. Votes and replication still dial per client. Cinema keeps the patch while it uses OpenRaft 0.9. |
+| WAL-4 | Keep the log writer alive when a vote or shutdown reply's receiver is gone | cinema | Superseded upstream | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Upstream now tolerates both. |
 
 ## mpv
 
@@ -187,6 +200,8 @@ Venue: github.com/mpv-player/mpv · PR. Allowed; name model + tool in PR text on
 | MPV-16 | drm: accept an inherited DRM lease with --drm-lease-fd | rog_hdr_dv | Discussion draft | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · New option, absent from mpv master (read December 26). Agree the interface first. Generic: no Dolby content. |
 | MPV-17 | drm: send a caller-supplied vendor InfoFrame and optionally no HDR metadata | rog_hdr_dv | Discussion draft | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · Uses NVIDIA's NV_HDMI_VSIF_METADATA connector property; there is no generic KMS property. Signals Dolby Vision over HDMI, so check the licence and trademark position before proposing it. |
 | MPV-18 | f_enhancement_pair: wait for a late enhancement frame and pair layers by picture, not timestamp | rog_hdr_dv | Held | [Late December material](../upstream/december-2026/LATE_DECEMBER.md) · mpv master has the same filter, pairs by timestamp and releases a base frame alone when its queue fills (read December 26). Split the new properties from the fix. 0027 may go alone. |
+| MPV-19 | wayland: stop dispatching after a fatal display error | rog_hdr_dv | Superseded upstream | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · mpv master now leaves that loop when dispatch fails. Drop the patch when the packaged mpv includes it. |
+| MPV-20 | keep describing a Wayland Vulkan window's colour without a hint | rog_hdr_dv | Held | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · The no-hint path on master still clears the description. The code around it was rewritten, so this needs a new patch and a fresh reproduction on a driver that then takes over the surface's colour management. Related to MPV-4. |
 
 ## FFmpeg
 
@@ -204,6 +219,7 @@ Venue: code.ffmpeg.org · PR, or ffmpeg-devel. No ban found; human review standa
 | FF-6 | hevcdec: locate the picture RPU after its last VCL NAL unit, not only as the packet's last NAL | rog_hdr_dv | Held | [December material](../upstream/december-2026/README.md) · Appears to be an upstream default-mode bug (Profile 5 with in-band VPS/SPS/PPS keeps the previous picture's metadata once per GOP); not yet confirmed on current master. A default-mode split needs 0018 plus 0019's EOS/EOB hunk, and changes default behaviour for two type-62 NAL units. Add a FATE or synthetic test. |
 | FF-7 | hls: anchor first_timestamp to the first packet in demux order | Plurx | Held | [December material](../upstream/december-2026/README.md) · Our own work (Plurx 8e6d0639, Cinema's Jellyfin FFmpeg 8.1.3 runtime, scripts/linux-video-ffmpeg-patches/0003; the .patch has no message). Write the rationale, confirm current master still sets first_timestamp per playlist, add a two-rendition seek test; send to FFmpeg. |
 | FF-MAT | spdifenc: preserve pending TrueHD MAT data at finalization | rog_hdr_dv | Third-party work | [December material](../upstream/december-2026/README.md) · Adapted from unmerged FFmpeg PR 24424 by piotrasd; not ours to resubmit. At most add EOF evidence to that PR. MPV-10 depends on it. |
+| FF-8 | dovi_isom: keep the ten feature-flag bits of the Dolby Vision configuration | cinema | Held | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Still present: the muxer writes zeros there. Adding a field to a public struct needs an APIchanges entry and a minor version bump. Add a remux test. |
 
 ## jellyfin-ffmpeg
 
@@ -217,6 +233,7 @@ Venue: github.com/jellyfin/jellyfin-ffmpeg · PR. Check before sending; GitHub.
 | JF-4 | macOS builder: call /usr/bin/libtool | cinema | Ready for human review | [kit](../upstream/jellyfin-ffmpeg/README.md) · unit 04: ready-for-human-review |
 | JF-SEI | VideoToolbox caption SEI | cinema | Superseded upstream | Jellyfin fixed it differently (Oct 8) |
 | PI-1 | Raspberry Pi port (rpi-ffmpeg onto 8.1.3) | cinema | Not for upstream | [kit](../upstream/rpi-ffmpeg/README.md) · Third-party Raspberry Pi port is not resubmitted; optional one-line Makefile hypothesis remains unverified. |
+| JF-5 | tonemap_videotoolbox: recover when Dolby metadata gives no usable scene peak | cinema | Held | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Still present: a zero scene peak has no fallback. Our patch covers BT.2390 to SDR without an enhancement layer only. Check whether the shared helper is the better place, and read jellyfin-ffmpeg PR 774, which touches these filters. |
 
 ## dovi_tool (dolby_vision)
 
@@ -227,6 +244,7 @@ Venue: github.com/quietvoid/dovi_tool · PR. Check before sending; GitHub.
 | DV-5 | Mixed mapping_idc no longer panics | cinema | Ready for human review | [kit](../upstream/dovi_tool/README.md) · unit 01: ready-for-human-review |
 | DV-1-4,6 | Other parser bounds fixes | cinema | Superseded upstream | Upstream PR #430 (Oct 23) or moot |
 | DV-BACKPORT | Imported C-FFI ownership, recoverable parser errors and pivot bounds | rog_hdr_dv | Superseded upstream | [November material](../upstream/november-2026/MEDIA.md) · Patch bodies explicitly backport upstream commits 4e6b263c35f08bca9efe919effac9c09c26fba70, 73daa31a8ecc76a4eedff8cb8f6197a3d66c3b3c and f41b2809cd00f41118248fcd8a1a3dff6216efcf. Preserve Nomis101/quietvoid authors. CRC-valid unsupported RPU aborts stock but patched parser returns error and accepts subsequent valid input. Do not resubmit or conflate with DV-5 mixed mapping. |
+| DV-7 | keep RPU extension blocks the parser has no type for | cinema | Held | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Still present: one unknown level makes the whole RPU unreadable. Port with the round-trip tests. Open dovi_tool PR 362 adds types for levels 15 to 18 but still refuses other levels; ask there first. |
 
 ## bitvec_helpers
 
@@ -271,6 +289,8 @@ Venue: github.com/VoidXH/Cavern · PR. Check before sending; non-OSI licence; Gi
 | CAV-1 | BlockBuffer: keep metadata with returned PCM | rog_audio | Ready for human review | [kit](../upstream/cavern/README.md) · unit 01: ready-for-human-review |
 | CAV-2 | JOC: wrap QMF timeslots at the PCM frame boundary | rog_audio | Ready for human review | [kit](../upstream/cavern/README.md) · unit 02: ready-for-human-review |
 | CAV-3 | EMDF: expose HasOAMD | rog_audio | Ready for human review | [kit](../upstream/cavern/README.md) · unit 03: ready-for-human-review |
+| CAV-4 | DAMF: keep the event's own ID, and apply object gain and activity | rog_audio | Held | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Still present. The channel number overwrites the event's ID, `active` is never read and only position is applied. Split into an ID fix and a gain/activity change. No commit messages yet. |
+| CAV-5 | DAMF: start ramps at the event's sample instead of ending there | rog_audio | Discussion draft | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Upstream documents a ramp that ends at the event. Ours starts there, because the tool that wrote our files stores a start and a length. Settle what the format says before proposing it. |
 
 ## Expo
 
@@ -317,6 +337,31 @@ Venue: github.com/sebadob/s3-simple. .
 | Unit | Change | From | Status | Notes |
 |---|---|---|---|---|
 | S3-1/2 | quick-xml bump, drop unused deps | cinema | Superseded upstream | In upstream 0.9.0 |
+
+## PipeWire
+
+Venue: gitlab.freedesktop.org/pipewire/pipewire · MR. Check before sending; freedesktop GitLab account.
+
+| Unit | Change | From | Status | Notes |
+|---|---|---|---|---|
+| PW-1 | alsa: keep a passthrough sink fed while its stream is paused | rog_audio | Held | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Still present. An encoded sink with no buffer writes nothing, so the device underruns and restarts until it is suspended. Rebase: the non-mmap silence code changed. Test interrupt mode first, where a source review found a possible repeated wakeup. Evidence: 88 stale bursts before and one silence after on `snd-aloop`; no restarts on one laptop and television. |
+
+## WirePlumber
+
+Venue: gitlab.freedesktop.org/pipewire/wireplumber · MR. Check before sending; freedesktop GitLab account.
+
+| Unit | Change | From | Status | Notes |
+|---|---|---|---|---|
+| WP-1 | si-audio-adapter: do not take the old ports for the new ones | rog_audio | Superseded upstream | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Development code replaced this module and waits for the server before it reports the ports. The 0.5 branch still has the race; a backport there is the only thing left to offer. |
+
+## OpenRaft
+
+Venue: github.com/databendlabs/openraft · PR. Check before sending; GitHub.
+
+| Unit | Change | From | Status | Notes |
+|---|---|---|---|---|
+| OR-1 | Queue committed entries as log ranges, not in memory | cinema | Superseded upstream | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · OpenRaft 0.10 queues ranges through bounded channels. The 0.9 branch still loads every entry. |
+| OR-POL | Pre-vote and an added election delay on OpenRaft 0.9 | cinema | Not for upstream | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · OpenRaft 0.10 has its own optional pre-vote. The delay is Cinema policy. |
 
 ## Additional inventory observations
 
@@ -380,6 +425,7 @@ Venue: https://github.com/WebKit/WebKit · WebKit contribution workflow; only th
 | WK-2 | End a seamless loop iteration at the end of playback, not at WebKitWebSrc's byte-range segment-done | rog_hdr_dv | Discussion draft | [November material](../upstream/november-2026/DISPLAY.md#wk-2-seamless-looping-of-media-pushed-by-webkitwebsrc) · Reproduced in GNOME Web 50.4 on WebKitGTK 2.52.6 (this project's build; its patches do not touch looping): a 3 s H.264 `<video loop>` restarted after its first 0.75 s. Downstream workaround `ec69ce27`/`c1fcae69` uses flushing loops for HTTP(S)/blob media; a sink-side segment-done attempt failed because the event stops at the download queue. Upstream fix needs a design that reports the time-domain end in push mode. Report under the owner's account with a public test page; do not attach Dolby media. |
 | WK-3 | TextureMapper: carry YUV range and independent matrix/primaries/transfer for video layers | rog_hdr_dv | Held | [December material](../upstream/december-2026/README.md) · Patches 0018-0019. Separate generic colorimetry plumbing from the native-HDR series; check the provenance and copyright of the new GStreamerVideoColorDescription.h; port to main with its conversion test. |
 | WK-4 | TextureMapper: YUV samplers and conversion at texture-space precision | rog_hdr_dv | Held | [December material](../upstream/december-2026/README.md) · Likely the smaller first WebKit change; port to main. |
+| WK-5 | keep decoded image profiles and float precision through Skia and page buffers | rog_hdr_dv | Discussion draft | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Thirteen patches, several of whose messages say they were untested when written. Current WebKit was not read. Raise the design before any port. |
 
 ## Mesa
 
