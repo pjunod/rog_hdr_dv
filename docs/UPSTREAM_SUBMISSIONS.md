@@ -12,7 +12,7 @@ GNOME Shell are new in December. No refresh submits anything.
 
 The December 30 audit covers what the earlier passes left out: rog_audio through
 `1093cc6`, Cinema through `83a7b706` and rog_hdr_dv patches missed since November.
-It adds one entry ready for review (HQ-29), nine held entries, six discussion
+It adds ten held entries, six discussion
 drafts, five already superseded upstream and one exclusion. Showtime, PipeWire,
 WirePlumber and OpenRaft are new.
 
@@ -170,7 +170,7 @@ Venue: github.com/sebadob/hiqlite · PR. Has an AI-contribution policy — discl
 | HQ-POL | 33 plurx-policy changes in the vendored copies (29 hiqlite, 4 hiqlite-wal) | cinema | Not for upstream | cinema-specific behaviour |
 | HQ-27 | Close upgraded API streams when their Raft group terminates | Runner | Held | [November material](../upstream/november-2026/OTHER_PROJECTS.md) · An upgraded API WebSocket can outlive the listener and keep returning stopped-leader errors to survivors. Watch the corresponding Raft group metrics and stop the existing writer loop on shutdown, fatal running_state or a closed watch channel. Focused source test covers live updates and all three terminal cases; Makefile names it. Split the generic library fix from Runner minority-shutdown adapter changes, reconcile with current upstream socket lifecycle and produce an independently qualified port before PR preparation. |
 | HQ-28 | Hold a committed entry that this node's own storage refuses | cinema | Discussion draft | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Still present, and the most serious here. The applied index moves before the statement runs, so a node with a full disk can skip an entry and stay different from its peers. The fix is large; open an issue with a full-disk reproduction first. |
-| HQ-29 | Keep the SQLite writer alive when a reply's receiver is gone | cinema | Ready for human review | [kit](../upstream/hiqlite/README.md) · unit 08: ported to current hiqlite and tested there. A node whose runtime stopped during a write panicked and left its crash marker; with the fix it shuts down cleanly. Upstream's suites pass without S3. S3, MSRV, FIPS, example, Linux and Windows checks were not run. Open it as a draft after your approval. |
+| HQ-29 | Keep the SQLite writer alive when a reply's receiver is gone | cinema | Held | [kit](../upstream/hiqlite/README.md) · unit 08: on hold. The maintainer had the same change removed from hiqlite PR 359 in August 2026, because the panic is deliberate, and asked for a reproduction and its cause. One now exists: a node whose runtime stops during a write panics and leaves its crash marker. Review and post the [drafted issue](../upstream/hiqlite/08-abandoned-writer-replies/ISSUE.md) first; the tested patch waits for the answer. |
 | HQ-30 | A snapshot build does not panic after the SQL writer has stopped | cinema | Held | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Partly fixed. Shutdown now returns an error, but the build still panics on a closed channel. Port only that part. |
 | HQ-31 | Serve on sockets the caller has already bound | cinema | Discussion draft | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Not available upstream. A new option, not a bug fix. |
 | HQ-32 | Deliver answers the old leader still owes after a leader change | cinema | Discussion draft | [Full audit](../upstream/december-2026/FULL_AUDIT.md) · Still present: one forwarded request fails every other request in flight. The change is large; agree the contract first. |

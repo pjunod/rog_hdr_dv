@@ -20,11 +20,12 @@ once it has this manifest. Installing them stays a separate, attended step.
 
 **December 30, 2026 — the upstream inventory now covers Cinema and rog_audio.**
 Twenty-two entries join the [submission ledger](UPSTREAM_SUBMISSIONS.md), now 182 across
-34 destinations: one ready for review, nine held, six discussion drafts, five
+34 destinations: ten held, six discussion drafts, five
 already fixed or replaced upstream and one exclusion. Six come from November patches that earlier passes missed.
 Current upstream source was read for all but two. HQ-29, a crash in hiqlite's
-database writer, is ported, tested and
-[ready for the owner's review](../upstream/hiqlite/README.md). Nothing was submitted. [Findings](../upstream/december-2026/FULL_AUDIT.md).
+database writer, is ported and tested but
+[on hold](../upstream/hiqlite/README.md): the maintainer turned the same change down
+in August, so a drafted issue goes first. Nothing was submitted. [Findings](../upstream/december-2026/FULL_AUDIT.md).
 
 **December 30, 2026 — the public part of the TV-led Dolby Vision tunnel is written down.**
 Two Dolby patents give the pixel layout, the position of the metadata bits, the packet size and the repetition ([specification](DV_HDMI_TUNNEL.md)). A small offline tool reads those packets from a captured frame. The scrambler, the CRC parameters and the packet header are not public, so there is no encoder. The next step needs a capture of a licensed source.

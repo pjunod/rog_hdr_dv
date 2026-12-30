@@ -20,7 +20,8 @@ The existing kits retain 43 prepared patch units from October. Three more were
 ported on December 26: [GStreamer 01](gstreamer/README.md) is ready for your
 review, while [mpv 06](mpv/README.md) and [libplacebo 01](libplacebo/README.md)
 are on hold. On December 30, HQ-29 was ported
-as [hiqlite unit 08](hiqlite/08-abandoned-writer-replies/DESCRIPTION.md), ready for human review.
+as [hiqlite unit 08](hiqlite/08-abandoned-writer-replies/DESCRIPTION.md). It is on hold until
+the maintainer answers a [drafted issue](hiqlite/08-abandoned-writer-replies/ISSUE.md).
 Other newly inventoried work is held or a discussion draft until
 independently prepared.
 

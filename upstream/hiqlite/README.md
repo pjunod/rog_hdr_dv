@@ -15,7 +15,7 @@ against `d0b92c4ed6659a1b4bcbf05e75ed57563c2069af`.
 | [05](05-bounded-websocket-writes-and-flushes/DESCRIPTION.md) | HQ-9 | design-hold | Upstream-only reproduction and focused port; discuss the proposed contract first; Explicit local human approval |
 | [06](06-join-socket-tasks-and-isolate-snapshot-receiv/DESCRIPTION.md) | HQ-10 | design-hold | Upstream-only reproduction and focused port; discuss the proposed contract first; Explicit local human approval |
 | [07](07-retain-a-shutdown-notification-when-the-reque/DESCRIPTION.md) | HQ-11 | design-hold | Upstream-only reproduction and focused port; discuss the proposed contract first; Explicit local human approval |
-| [08](08-abandoned-writer-replies/DESCRIPTION.md) | HQ-29 | ready-for-human-review | Explicit local human approval before Draft PR; leave Ready for Review to a human; Complete just verify or name its unrun S3, MSRV, minimal-version, FIPS and example checks |
+| [08](08-abandoned-writer-replies/DESCRIPTION.md) | HQ-29 | design-hold | Maintainer's answer to the drafted issue: the same change was turned down in hiqlite PR 359 in August 2026; Explicit local human approval before Draft PR; leave Ready for Review to a human; Complete just verify or name its unrun S3, MSRV, minimal-version, FIPS and example checks |
 
 ```bash
 ./submit.sh 01 --dry-run  # Fetch the current target and apply unsigned patches.
@@ -34,5 +34,13 @@ Marking the PR ready remains a separate human action. `just verify` includes
 S3 and MSRV/example checks beyond the scoped receipts; unrun checks are named
 in the unit descriptions. The management-client candidate is kept private
 pending reporting-route triage.
+
+Unit 08 went on hold on December 30. In August the maintainer had the same
+change removed from [PR 359](https://github.com/sebadob/hiqlite/pull/359): the
+panic is deliberate, and they asked for a real reproduction and its cause
+instead. The kit missed that review when it was prepared. A reproduction now
+exists, so the next step is the [drafted issue](08-abandoned-writer-replies/ISSUE.md),
+which the owner reviews and posts. The first heading is the issue title. No
+open PR covered this on that date.
 
 Publication requires Git, Python 3 and `gh` authenticated as `pjunod`.
