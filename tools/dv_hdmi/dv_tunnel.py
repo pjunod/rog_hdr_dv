@@ -17,13 +17,13 @@ its sources and the open points; this file implements only stated facts:
 Nothing here can produce a signal a television accepts: the scrambler, the
 CRC parameters and the packet header are unknown, so there is no encoder.
 """
-import itertools
 import json
 import sys
 
 PACKET = 128
 BITS = PACKET * 8
 COPIES = 3
+SCAN = 64  # groups of three packets searched from the top of each frame
 CRC_POLYNOMIAL = 0x04C11DB7
 
 
@@ -71,67 +71,100 @@ def extract(rgb, start, count):
     return bytes(out)
 
 
-def packets(rgb):
-    """Leading packets that arrive as three equal copies."""
-    found = []
+def groups(rgb, limit=SCAN):
+    """Groups of three packet slots that hold a repeated packet.
+
+    Yields (group index, packet, equal copies, flat). Two equal copies are
+    enough, so a capture error in one copy does not hide the packet, and a
+    group without a repeat does not hide later ones. Flat content, such as a
+    black picture, repeats as well: `flat` marks a packet with few values.
+    """
     size = PACKET * COPIES
-    for n in range(len(rgb) // (3 * 8 * size)):
+    for n in range(min(limit, len(rgb) // (3 * 8 * size))):
         group = extract(rgb, n * size, size)
-        copies = {group[i:i + PACKET] for i in range(0, size, PACKET)}
-        # Flat picture content also repeats; a scrambled packet is not flat.
-        if len(copies) != 1 or len(set(group)) < 8:
-            break
-        found.append(group[:PACKET])
-    return found
+        copies = [group[i:i + PACKET] for i in range(0, size, PACKET)]
+        best = max(copies, key=copies.count)
+        if copies.count(best) > 1:
+            yield n, best, copies.count(best), len(set(best)) < 8
+
+
+def packets(rgb):
+    """The repeated packets of a frame, without flat ones."""
+    return [p for _, p, _, flat in groups(rgb) if not flat]
 
 
 def _reflect(value, width):
     return int(f"{value:0{width}b}"[::-1], 2)
 
 
-def crc32(data, reflected, initial=0):
+def crc32(data, reflect_in, reflect_out, initial=0):
     """CRC-32 with the common polynomial, without a final XOR."""
     value = initial
     for byte in data:
-        value ^= (_reflect(byte, 8) if reflected else byte) << 24
+        value ^= (_reflect(byte, 8) if reflect_in else byte) << 24
         for _ in range(8):
             value = (value << 1 ^ (CRC_POLYNOMIAL if value >> 31 else 0)) & 0xFFFFFFFF
-    return _reflect(value, 32) if reflected else value
+    return _reflect(value, 32) if reflect_out else value
 
 
 def crc_of_differences(found):
-    """Which CRC form holds for the XOR of two packets, if any.
+    """Which CRC forms hold for the XOR of every two packets.
 
     A CRC is affine: for equal lengths, crc(a) ^ crc(b) equals the CRC of
-    a ^ b with a zero initial value and no final XOR. A scrambler that XORs a
-    fixed sequence cancels in a ^ b as well. So a match over the difference
-    names the bit and byte order, and shows the scrambler is a fixed XOR,
-    without knowing the scrambler, the initial value or the final XOR.
+    a ^ b with a zero initial value and no final XOR. So a match names the bit
+    and byte order without the initial value or the final XOR. It says one of
+    two things about the scrambler: its sequence cancels in a ^ b (a fixed
+    XOR, or no scrambler), or the CRC was taken over the scrambled bytes, and
+    then nothing is known about the scrambler.
     """
-    pairs = [bytes(x ^ y for x, y in zip(a, b))
-             for a, b in itertools.combinations(dict.fromkeys(found), 2)][:64]
-    if not pairs:
+    first, *others = dict.fromkeys(found) or [None]
+    if not others:
         return None
-    return [f"{'reflected' if reflected else 'normal'}, {order}-endian"
-            for reflected in (False, True) for order in ("big", "little")
-            if all(crc32(d[:-4], reflected) == int.from_bytes(d[-4:], order)
-                   for d in pairs)]
+    # The CRC of differences is linear, so the pairs with the first packet
+    # imply every other pair.
+    differences = [bytes(x ^ y for x, y in zip(first, p)) for p in others]
+    return [f"input {'reflected' if rin else 'normal'}, "
+            f"output {'reflected' if rout else 'normal'}, {order}-endian"
+            for rin in (False, True) for rout in (False, True)
+            for order in ("big", "little")
+            if all(crc32(d[:-4], rin, rout) == int.from_bytes(d[-4:], order)
+                   for d in differences)]
 
 
 def analyse(frames):
-    per_frame = [packets(f) for f in frames]
-    found = [p for frame in per_frame for p in frame]
+    """Report on an iterable of frames, holding one at a time."""
+    per_frame, found = [], []
+    for rgb in frames:
+        seen = list(groups(rgb))
+        per_frame.append({
+            "groups": [n for n, _, _, flat in seen if not flat],
+            "damaged_groups": [n for n, _, c, flat in seen
+                               if c < COPIES and not flat],
+            "flat_groups": [n for n, _, _, flat in seen if flat],
+        })
+        found += [p for _, p, _, flat in seen if not flat]
     distinct = list(dict.fromkeys(found))
     changed = [0] * PACKET
     for p in distinct[1:]:
-        changed = [c | x ^ y for c, x, y in zip(changed, distinct[0], p)]
+        changed = [c | (x ^ y) for c, x, y in zip(changed, distinct[0], p)]
     return {
-        "packets_per_frame": [len(f) for f in per_frame],
+        "groups_scanned_per_frame": SCAN,
+        "frames": per_frame,
         "distinct_packets": len(distinct),
         "crc_of_differences": crc_of_differences(found),
         "bits_that_change": bytes(changed).hex(),
         "packets": [p.hex() for p in distinct],
     }
+
+
+def read_frames(names, size):
+    for name in names:
+        with open(name, "rb") as f:
+            data = f.read()
+        if len(data) != size:
+            raise ValueError(f"{name}: {len(data)} bytes, expected {size} "
+                             "for one RGB frame")
+        yield data
 
 
 def main(argv=None):
@@ -140,21 +173,13 @@ def main(argv=None):
         width, height = int(argv[0]), int(argv[1])
         if not argv[2:]:
             raise IndexError
-        frames = []
-        for name in argv[2:]:
-            with open(name, "rb") as f:
-                data = f.read()
-            if len(data) != width * height * 3:
-                raise ValueError(f"{name}: {len(data)} bytes, expected "
-                                 f"{width * height * 3} for one RGB frame")
-            frames.append(data)
+        report = analyse(read_frames(argv[2:], width * height * 3))
     except IndexError:
         print(__doc__.split("\n\n")[1].strip(), file=sys.stderr)
         return 64
     except (ValueError, OSError) as error:
         print(f"dv_tunnel: {error}", file=sys.stderr)
         return 65
-    report = analyse(frames)
     print(json.dumps(report, indent=2))
     return 0 if report["distinct_packets"] else 1
 

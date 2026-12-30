@@ -25,6 +25,8 @@ Patents describe embodiments. A shipping source may differ, so each fact below s
 | Each packet is sent three times in a row. The sink keeps the first copy whose CRC is valid | [B] 0161 |
 | The metadata bits are scrambled before they are embedded | [A], [B] 0160 |
 | Example: a CRC-32 over the first 992 bits, stored in the last four bytes | [A] |
+| In the described embodiment the CRC is computed before scrambling: the sink compares it with descrambled data | [A] |
+| The header can hold: metadata version, metadata type, packet type, the identifier of the set in the packet, the identifier of the set to use for this frame, and whether metadata for this frame is present | [A] |
 | Metadata is sent for each frame and may be shared between frames; a sink buffers up to 16 sets | [B] 0151 |
 | The sink recognises the signal by a valid CRC, and may leave the mode after a run of bad frames (examples: 12 to 30) | [A], [B] 0149–0150 |
 
@@ -36,8 +38,7 @@ Patents describe embodiments. A shipping source may differ, so each fact below s
 |---|---|---|
 | Scrambling method and sequence | Without it the sink's CRC never passes | A capture. If it is a fixed XOR, packets with known content give the sequence |
 | CRC polynomial, bit order, initial value, final XOR | Same | Polynomial and order: two different captured packets (below). The other two need the scrambler |
-| Whether the CRC covers scrambled or plain bytes | Same | Follows from the scrambler |
-| Packet header: field widths and order | The sink cannot read the metadata | Captures with known metadata |
+| Packet header: field widths, order and codes | The sink cannot read the metadata | Captures with known metadata |
 | Metadata layout in the packet. [B] Annex A defines the *bitstream* syntax and does not say HDMI uses it | Same | Captures of a clip whose metadata we wrote |
 | Colour space and range of the 12-bit samples as sent. [B] says YCbCr and allows IPT in the bitstream | Wrong colours | A captured test pattern |
 | AVI InfoFrame range and colorimetry in tunnel mode | The sink may convert the pixels | The captured InfoFrames |
@@ -50,9 +51,11 @@ Patents describe embodiments. A shipping source may differ, so each fact below s
 python3 tools/dv_hdmi/dv_tunnel.py 3840 2160 frame1.rgb frame2.rgb
 ```
 
-Each file is one frame of 8-bit R, G, B bytes. The capture must be bit-exact: RGB 4:4:4 in full range, with no scaling, dither or colour conversion. The report lists the packets that arrive as three equal copies, which already confirms or refutes the pixel layout, the packet size and the start position. If each copy were scrambled differently, no packet would be found.
+Each file is one frame of 8-bit R, G, B bytes. The capture must be bit-exact: RGB 4:4:4 in full range, with no scaling, dither or colour conversion. The report lists the packets that arrive as three equal copies, with the frame's group numbers. Two equal copies of three are enough and are listed as damaged. Finding packets supports three of the facts above: the position of the metadata bit, the 128-byte period and the start. It says nothing about the red and green layout, which needs the captured test pattern. Finding none does not refute the layout: a capture error, another start position, pixels that are not contiguous ([A] allows that), or a different scrambling of each copy look the same. The first 64 groups of a frame are searched.
 
-`crc_of_differences` needs two different packets. A CRC is affine, so the XOR of two packets satisfies the same CRC with a zero initial value and no final XOR. A scrambler that XORs a fixed sequence cancels out in the same step. A match therefore names the bit and byte order, and proves that the scrambler is a fixed XOR, before the scrambler is known. An empty list means another polynomial, a CRC over other bytes, or a scrambler that changes from packet to packet. Only the common CRC-32 polynomial, 0x04C11DB7, over the first 124 bytes is tried.
+A picture can repeat by itself. Groups with fewer than eight different byte values are listed as flat and left out, so an almost empty unscrambled packet would be listed there too. A periodic pattern can still pass as packets; the CRC below is the real evidence.
+
+`crc_of_differences` needs two different packets. A CRC is affine, so the XOR of two packets satisfies the same CRC with a zero initial value and no final XOR. A match therefore names the bit and byte order before anything else is known. It leaves two explanations for the scrambler. Either its sequence cancels in the XOR (a fixed sequence, or no scrambler), or the CRC was computed over the scrambled bytes, and then the match says nothing about the scrambler. [A] describes the first order, so a fixed sequence is the likely reading, not a proven one. An empty list means another polynomial, a CRC over other bytes, or a CRC over plain bytes with a scrambler that changes from packet to packet. Only the common CRC-32 polynomial, 0x04C11DB7, over the first 124 bytes is tried, with normal and reflected input and output and both byte orders.
 
 `bits_that_change` marks the bits that differ between packets, which outlines the header, counters and metadata fields.
 

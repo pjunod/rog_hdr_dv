@@ -68,8 +68,8 @@ class TunnelTests(unittest.TestCase):
         # normal form's published check value (CRC-32/MPEG-2) is 0x0376E6E7.
         text = b"123456789"
         self.assertEqual(
-            dv_tunnel.crc32(text, True, 0xFFFFFFFF) ^ 0xFFFFFFFF, zlib.crc32(text))
-        self.assertEqual(dv_tunnel.crc32(text, False, 0xFFFFFFFF), 0x0376E6E7)
+            dv_tunnel.crc32(text, True, True, 0xFFFFFFFF) ^ 0xFFFFFFFF, zlib.crc32(text))
+        self.assertEqual(dv_tunnel.crc32(text, False, False, 0xFFFFFFFF), 0x0376E6E7)
 
     def test_packets_are_found_under_picture_content(self):
         key = random.Random(9).randbytes(128)
@@ -84,7 +84,7 @@ class TunnelTests(unittest.TestCase):
         for little, name in ((True, "little"), (False, "big")):
             sent = [packet(n, key, little) for n in range(4)]
             self.assertEqual(dv_tunnel.crc_of_differences(sent),
-                             [f"reflected, {name}-endian"])
+                             [f"input reflected, output reflected, {name}-endian"])
 
     def test_no_crc_is_claimed_without_proof(self):
         rng = random.Random(5)
@@ -95,6 +95,42 @@ class TunnelTests(unittest.TestCase):
         key = random.Random(9).randbytes(128)
         mixed = [packet(n, key) for n in range(4)] + changing[:1]
         self.assertEqual(dv_tunnel.crc_of_differences(mixed), [])
+
+    def test_a_late_bad_packet_refutes_a_match(self):
+        key = random.Random(9).randbytes(128)
+        many = [packet(n, key) for n in range(80)]
+        bad = packet(99, random.Random(10).randbytes(128))
+        self.assertEqual(len(dv_tunnel.crc_of_differences(many)), 1)
+        self.assertEqual(dv_tunnel.crc_of_differences(many + [bad]), [])
+
+    def test_a_crc_over_scrambled_bytes_matches_any_scrambler(self):
+        # Why a match does not prove a fixed scrambler.
+        rng = random.Random(5)
+        sent = []
+        for _ in range(4):
+            body = rng.randbytes(124)
+            sent.append(body + zlib.crc32(body).to_bytes(4, "little"))
+        self.assertEqual(dv_tunnel.crc_of_differences(sent),
+                         ["input reflected, output reflected, little-endian"])
+
+    def test_damage_does_not_hide_packets(self):
+        key = random.Random(9).randbytes(128)
+        sent = [packet(n, key) for n in range(4)]
+        frame = dv_tunnel.embed(picture(2), sent)
+        frame[2] ^= 0x10                      # one copy of the first group
+        for copy in range(3):                 # every copy of the second
+            at = (384 + 128 * copy) * 8 + copy
+            frame[3 * at + 2] ^= 0x10
+        report = dv_tunnel.analyse([frame])
+        self.assertEqual(report["frames"][0], {
+            "groups": [0, 2, 3], "damaged_groups": [0], "flat_groups": []})
+        self.assertEqual(dv_tunnel.packets(frame), [sent[0], *sent[2:]])
+
+    def test_flat_content_is_reported_but_not_used(self):
+        report = dv_tunnel.analyse([bytes(WIDTH * HEIGHT * 3)])
+        self.assertEqual(report["frames"][0]["groups"], [])
+        self.assertEqual(report["frames"][0]["flat_groups"], [0, 1, 2, 3])
+        self.assertEqual(report["distinct_packets"], 0)
 
     def test_command_reports_and_refuses(self):
         key = random.Random(9).randbytes(128)
@@ -109,10 +145,10 @@ class TunnelTests(unittest.TestCase):
                 self.assertEqual(
                     dv_tunnel.main([str(WIDTH), str(HEIGHT), *names]), 0)
             report = json.loads(out.getvalue())
-            self.assertEqual(report["packets_per_frame"], [1, 1])
+            self.assertEqual([f["groups"] for f in report["frames"]], [[0], [0]])
             self.assertEqual(report["distinct_packets"], 2)
             self.assertEqual(report["crc_of_differences"],
-                             ["reflected, little-endian"])
+                             ["input reflected, output reflected, little-endian"])
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(dv_tunnel.main(["1", "1", names[0]]), 65)
                 self.assertEqual(dv_tunnel.main(["1", "1"]), 64)
