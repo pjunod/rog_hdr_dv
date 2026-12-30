@@ -682,20 +682,24 @@
       "binaries": [
         "linux-headers-7.3.0-nativehdr3",
         "linux-headers-7.3.5-15-nativehdr4",
+        "linux-headers-7.3.5-15-nativehdr5",
         "linux-image-7.3.0-nativehdr3",
-        "linux-image-7.3.5-15-nativehdr4"
+        "linux-image-7.3.5-15-nativehdr4",
+        "linux-image-7.3.5-15-nativehdr5"
       ],
       "architectures": [
         "amd64"
       ],
       "shadows_ubuntu": false,
-      "version": "7.3.0-15.15+nativehdr4",
+      "version": "7.3.0-15.15+nativehdr5",
       "kernel": true,
       "reconcile_with": "patches/linux",
       "note": "Signed by the owner and published from the signed artifacts. No meta package.",
       "binary_versions": {
         "linux-headers-7.3.0-nativehdr3": "7.3.0-10.10+nativehdr3",
-        "linux-image-7.3.0-nativehdr3": "7.3.0-10.10+nativehdr3"
+        "linux-headers-7.3.5-15-nativehdr4": "7.3.0-15.15+nativehdr4",
+        "linux-image-7.3.0-nativehdr3": "7.3.0-10.10+nativehdr3",
+        "linux-image-7.3.5-15-nativehdr4": "7.3.0-15.15+nativehdr4"
       }
     },
     {

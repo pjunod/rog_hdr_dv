@@ -1,5 +1,11 @@
 # Status — what is working and what remains
 
+**December 30, 2026 — the nativehdr5 kernel is cleared for the APT repository.**
+The owner cleared the signed `7.3.5-15-nativehdr5` image and its headers, which the
+ROG already runs. nativehdr4 stays published as the fallback. Publishing installs
+nothing. The pins for the new names are in `rog-apt-config` 1.5, which is prepared
+but not cleared for publication. [Kernel rules](PACKAGE_DELIVERY.md#kernels).
+
 **December 30, 2026 — 22 sources stay hand-built.**
 The owner accepted them as known exceptions to building every package in CI. The
 other nine `rog_hdr_dv` sources in the delivery manifest are rebuilt in CI.

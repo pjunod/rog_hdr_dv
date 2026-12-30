@@ -1,3 +1,9 @@
+rog-apt-config (1.5) UNRELEASED; urgency=medium
+
+  * Add normal-priority pins for the 7.3.5-15-nativehdr5 kernel.
+
+ -- HDR Engineering <hdr-engineering@users.noreply.github.com>  Wed, 30 Dec 2026 13:15:00 -0500
+
 rog-apt-config (1.4) UNRELEASED; urgency=medium
 
   * Add the generated priority-500 pin for dv-hdmi-tools.
