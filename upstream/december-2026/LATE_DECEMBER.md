@@ -47,7 +47,7 @@ either.
 
 | Unit | Source | Disposition | What remains |
 |---|---|---|---|
-| GST-17: h265parse: compare the profile without upstream's codec_data | `patches/ubuntu-gst-plugins-bad-rpu` `0024` | Ready for human review | [Kit](../gstreamer/README.md). Ported to current main, then revised on December 28 after an independent model review: it now also queries again after a reconfigure event, which the first port lost. The new tests fail without the change (8 repeated queries) and pass with it. GStreamer wants descriptions in your own words and refuses sign-offs. h264parse has the same comparison, not changed here. |
+| GST-17: h265parse: compare the profile without upstream's codec_data | `patches/ubuntu-gst-plugins-bad-rpu` `0024` | Ready for human review | [Kit](../gstreamer/README.md). Ported to current main, then revised on December 28 after an independent model review: it now also queries again after a reconfigure event, which the first port lost. The new tests fail without the change (8 repeated queries) and pass with it. GStreamer wants descriptions in your own words and refuses sign-offs. Downstream patch 0025 makes the same change to h264parse; this kit does not. |
 
 ## GNOME Shell
 

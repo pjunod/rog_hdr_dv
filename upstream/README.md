@@ -4,13 +4,13 @@
 with explicit preparation holds · **Updated:** 2026-12-30.
 
 Start with the [submission ledger](../docs/UPSTREAM_SUBMISSIONS.md), which
-covers 180 entries across 33 upstream destinations, plus local converter
+covers 182 entries across 34 upstream destinations, plus local converter
 observations. The [November review](november-2026/README.md) adds 35 entries
 from the newer Linux display and Runner work. The
 [December refresh](december-2026/README.md) adds 23 from the Dolby Vision,
 audio, subtitle and frame-rate matching work, and the
 [late December pass](december-2026/LATE_DECEMBER.md) adds 10 more. The
-[December 30 audit](december-2026/FULL_AUDIT.md) adds 20 from Cinema, rog_audio
+[December 30 audit](december-2026/FULL_AUDIT.md) adds 22 from Cinema, rog_audio
 and earlier omissions. The
 [catalog](catalog.json) connects each entry to its preparation material.
 The ledger includes grouped changes, design questions, resolved items and

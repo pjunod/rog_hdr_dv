@@ -1,9 +1,9 @@
 # Status — what is working and what remains
 
 **December 30, 2026 — the upstream inventory now covers Cinema and rog_audio.**
-Twenty entries join the [submission ledger](UPSTREAM_SUBMISSIONS.md), now 180 across
-33 destinations: eight held, six discussion drafts, five already fixed or replaced
-upstream and one exclusion. Four come from November patches that earlier passes missed.
+Twenty-two entries join the [submission ledger](UPSTREAM_SUBMISSIONS.md), now 182 across
+34 destinations: ten held, six discussion drafts, five already fixed or replaced
+upstream and one exclusion. Six come from November patches that earlier passes missed.
 Current upstream source was read for all but two; nothing was ported, tested or
 submitted. [Findings](../upstream/december-2026/FULL_AUDIT.md).
 
