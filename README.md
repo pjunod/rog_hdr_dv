@@ -71,7 +71,7 @@ The installed 45-package panel release extends target-aware Dolby playback to or
 
 Before installation, the candidate player also ran a genuine movie-frame comparison against Dolby's render of the original master. The published 1080p Profile 5 release and the 4K master differ in resolution and delivered metadata. The controls quantify both effects. The project provides an offline APT rehearsal for testing a candidate and its exact rollback on the destination system. [Movie-frame comparison](evidence/dolby-sol-levante-frame714.json) · [Package rehearsal](docs/SYSTEM_DOLBY_VISION.md#rehearse-a-local-package-bundle).
 
-The running kernel is build-ID verified to contain CVE-2026-98432's fix. The five display patches
+The October 29 kernel was build-ID verified to contain CVE-2026-98432's fix. The five display patches
 are rebased onto Ubuntu `7.3.0-10.10` (released Linux 7.3), which includes
 the fix and retains Ubuntu security policies; see the
 [kernel rebase](docs/KERNEL_REBASE.md) for build and deployment evidence.
@@ -79,7 +79,7 @@ the fix and retains Ubuntu security policies; see the
 | Area | State | Where it stands |
 |---|---|---|
 | HDR detection on the internal panel | **Working** since 2026-10-08 | The panel's DisplayID HDR description is parsed, so HDR is offered and HDR10 plays |
-| Kernel security rebase | **Installed and running; CVE fix verified** (2026-10-29) | Ubuntu `7.3.0-10.10` (Linux 7.3) plus the four HDR patches and the i915 VRR patch; bounded owner-attended fullscreen/VRR pass on November 2. The signed replacement is the persistent boot default, with old custom and stock recovery kernels retained ([rebase](docs/KERNEL_REBASE.md)) |
+| Kernel security rebase | **Installed; CVE fix verified** (2026-10-29); **nativehdr5 is the boot default** (2026-12-30) | October rebase: Ubuntu `7.3.0-10.10` (Linux 7.3) plus the four HDR patches and the i915 VRR patch; bounded owner-attended fullscreen/VRR pass on November 2. It has since been replaced by `7.3.0-15.15+nativehdr5`, which adds a sixth patch for the panel's self-refresh delay; nativehdr4 is the fallback ([rebase](docs/KERNEL_REBASE.md)) |
 | HDR desktop session | **Installed** | Current effective range about 0.0005–616 cd/m² (firmware values) and primaries are reported separately from the BT.2020/PQ encoding |
 | HLG, highlight mapping, gamut compression | **Installed** | The compositor maps highlights to the panel and compresses out-of-gamut colour toward it |
 | HDR targets on external CTA monitors and native SDR panels | **Installed** (in `nativehdr10`) | Not yet tried on an external monitor |

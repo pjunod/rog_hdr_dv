@@ -6,9 +6,10 @@ Companion to [status](STATUS.md) (the running stack),
 
 ## December 27, 2026 candidate: longer self-refresh idle time
 
-Patch 0006 is a candidate, `7.3.0-15.15+nativehdr5`, on the same Ubuntu source as
+Patch 0006 is in `7.3.0-15.15+nativehdr5`, on the same Ubuntu source as
 nativehdr4. It passed [a laptop test](#december-28-2026-laptop-test) on December 28.
-The boot default is still nativehdr4, patches 0001–0005.
+nativehdr5 has been the boot default since December 30. nativehdr4, patches
+0001–0005, stays installed as the fallback.
 
 i915 lets the panel enter Panel Self Refresh (PSR) after 6 frames without an
 update. At 240 Hz that is 25 ms, shorter than the gap between two film frames.
@@ -85,6 +86,21 @@ times on nativehdr4 on December 27, before this test. Its cause is not known.
   (34% of holds one or more refreshes off on December 27, 0.09% and 7.69% here), so
   its small difference is not evidence for or against the patch. Power use, resume
   and other players were not tested. This is not the ten-minute acceptance run.
+
+### December 30, 2026: boot default and sleep check
+
+- **Start:** Secure Boot stayed on, the running build ID matches the tested kernel,
+  the NVIDIA driver loaded and no unit failed. The PSR1 control register reads
+  `0x81f00eef`, 15 idle frames, on the panel's i915 output.
+- **Sleep:** one 60-second s2idle suspend through systemd, on AC power, with an
+  external HDMI display connected and nothing playing. `suspend_stats` counted one
+  success and no failure, with 58.3 s in the hardware sleep state. The clock alarm
+  woke the laptop. Wi-Fi, the NVIDIA driver and the same signed-in session came back,
+  and the panel's output was enabled. Nobody checked the picture by eye. The journal
+  had no error-priority entry in the minutes after the wake.
+- **Not covered:** repeated or long sleeps, battery power, lid close, and sleep during
+  playback. The laptop's sleep targets are normally masked;
+  they were unmasked for this test and masked again.
 
 ## December 17, 2026 refresh
 
@@ -188,7 +204,7 @@ checks confirmed `perf_event_paranoid=4`,
 | 0003 | Reject invalid physical luminance, revisions and malformed ranges |
 | 0004 | Exercise native luminance parsing through the normal EDID iterator |
 | 0005 | Preserve i915 set-context latency when VRR disables PSR |
-| 0006 | Keep the panel out of self-refresh for at least 60 ms after an update (candidate, installed beside nativehdr4; not the boot default) |
+| 0006 | Keep the panel out of self-refresh for at least 60 ms after an update (boot default since December 30; nativehdr4 is the fallback) |
 
 The first four come from the recorded main series. Patch 0005 comes from
 `claude/i915-vrr-fastset`, repository commit `a83638c`. Authors and author
