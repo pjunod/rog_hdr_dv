@@ -3,7 +3,8 @@
 **Prepared:** 2026-10-28 · **Submitted:** nothing.
 
 Repository: `sebadob/hiqlite` · target: `main` · base:
-`493f980562766f0ce5645e015557bc39501f9a5b`.
+`493f980562766f0ce5645e015557bc39501f9a5b`. Unit 08 was prepared on December 30
+against `d0b92c4ed6659a1b4bcbf05e75ed57563c2069af`.
 
 | Unit | Inventory | State | Remaining |
 |---|---|---|---|
@@ -14,6 +15,7 @@ Repository: `sebadob/hiqlite` · target: `main` · base:
 | [05](05-bounded-websocket-writes-and-flushes/DESCRIPTION.md) | HQ-9 | design-hold | Upstream-only reproduction and focused port; discuss the proposed contract first; Explicit local human approval |
 | [06](06-join-socket-tasks-and-isolate-snapshot-receiv/DESCRIPTION.md) | HQ-10 | design-hold | Upstream-only reproduction and focused port; discuss the proposed contract first; Explicit local human approval |
 | [07](07-retain-a-shutdown-notification-when-the-reque/DESCRIPTION.md) | HQ-11 | design-hold | Upstream-only reproduction and focused port; discuss the proposed contract first; Explicit local human approval |
+| [08](08-abandoned-writer-replies/DESCRIPTION.md) | HQ-29 | ready-for-human-review | Explicit local human approval before Draft PR; leave Ready for Review to a human; Complete just verify or name its unrun S3, MSRV, minimal-version, FIPS and example checks |
 
 ```bash
 ./submit.sh 01 --dry-run  # Fetch the current target and apply unsigned patches.

@@ -1,0 +1,38 @@
+{
+ "kind": "upstream port receipt",
+ "date": "2026-12-30",
+ "inventory_id": "HQ-29",
+ "repository": "sebadob/hiqlite",
+ "base": "d0b92c4ed6659a1b4bcbf05e75ed57563c2069af",
+ "candidate_tree": "de49abb791498428de6725f89ac0c1a4b1a63a45",
+ "patch": "upstream/hiqlite/08-abandoned-writer-replies/0001-08-abandoned-writer-replies.patch",
+ "patch_sha256": "0aad75c0c4afb5d5828d1a612387cb16fff16c4309f1b9bbee5f2c32840eb543",
+ "environment": "macOS 27.3 arm64, rustc 1.97.1, debug build",
+ "features": "cache,counters,dlock,listen_notify,macros,toml,external-state-machine,prepare-no-panic,__test-double-snapshots",
+ "reproduction": {
+  "case": "single node, runtime dropped 0.4 s into a 6,000,000-row insert, state checked 12 s later",
+  "base": "writer panics with 'oneshot tx to never be dropped'; state machine lock file remains",
+  "port": "no panic; lock file removed"
+ },
+ "new_tests": {
+  "base": "final tests on the unmodified writer: 5 run, 5 failed",
+  "port": "5 run, 5 passed; 15 of 15 repeats passed"
+ },
+ "suites_port": {
+  "hiqlite_unit": "232 passed",
+  "integration": "cluster, cluster_startup_replay, single_node_replay, snapshot_db, incremental_snapshots, state_reset, restore_safety, join_lost_answer, data_09_load, bincode_compat, sql_macro, tls_env: all passed",
+  "hiqlite_wal_and_derive": "passed",
+  "doc_tests": "3 passed, 22 ignored, with RUSTC_BOOTSTRAP=1",
+  "note": "The integration suites ran before the last edits, which changed only comments, tests and the changelog. Suites with separate ports ran side by side."
+ },
+ "unit_tests_without_default_features": "sqlite,aws_lc_rs: 9 writer tests passed",
+ "clippy": "The upstream clippy recipe fails on rustc 1.97.1 with and without the port. Lints compared in five configurations: identical; none in writer.rs.",
+ "docs_build": "hiqlite passes with warnings denied; hiqlite-derive fails in a file the port does not touch",
+ "review": "adversarial review by a second Claude agent, source reading only; it found the start_node cancellation case and no corruption path; findings applied",
+ "limits": [
+  "no S3, MSRV, minimal-version, FIPS or example run",
+  "no Linux or Windows run",
+  "cancelled start_node was read, not reproduced",
+  "nothing submitted"
+ ]
+}

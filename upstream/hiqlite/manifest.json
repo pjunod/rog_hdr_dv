@@ -132,6 +132,30 @@
         "Explicit local human approval"
       ],
       "tests": []
+    },
+    {
+      "id": "08",
+      "slug": "08-abandoned-writer-replies",
+      "inventory_ids": [
+        "HQ-29"
+      ],
+      "base": "d0b92c4ed6659a1b4bcbf05e75ed57563c2069af",
+      "title": "Fix: the SQLite writer must survive an abandoned reply",
+      "patches": [
+        "08-abandoned-writer-replies/0001-08-abandoned-writer-replies.patch"
+      ],
+      "status": "ready-for-human-review",
+      "blockers": [
+        "Explicit local human approval before Draft PR; leave Ready for Review to a human",
+        "Complete just verify or name its unrun S3, MSRV, minimal-version, FIPS and example checks"
+      ],
+      "tests": [
+        {
+          "command": "TEST_SKIP_S3_RESTORE=true HQL_DISABLE_COLD_RESTART_GUARD=true cargo test, with the just test-no-s3 features",
+          "result": "macOS arm64, rustc 1.97.1: all suites pass; the five new tests fail without the fix",
+          "evidence": "../../evidence/upstream-hiqlite-abandoned-replies-20261230.json"
+        }
+      ]
     }
   ]
 }

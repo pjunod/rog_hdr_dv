@@ -9,7 +9,8 @@ left rog_audio and Cinema out. The [December refresh](README.md) read only
 Cinema's Linux media patches, so its vendored Raft code had not been read since
 the November review. Several rog_hdr_dv patches from November were missed too.
 
-Nothing was ported, built, tested or submitted. "Upstream" below means that the
+The audit itself ported, built and tested nothing. HQ-29 was ported
+afterwards. Nothing was submitted. "Upstream" below means that the
 project's current source was read on December 30, at the commit in
 [Source read](#source-read). The rules on authorship and packaging in the
 [December refresh](README.md#before-any-of-these-becomes-a-kit) apply here too.
@@ -45,7 +46,7 @@ OpenRaft 0.10, and Cinema's copy is older.
 | Unit | Source (row in `PLURX-PATCH.md`) | Disposition | Upstream, and what remains |
 |---|---|---|---|
 | HQ-28: hold a committed entry that this node's own storage refuses | hiqlite 43 | Discussion draft | Still present, and the most serious here. The applied index moves before the statement runs, so a node with a full disk can skip an entry and stay different from its peers. The fix is large; open an issue with a full-disk reproduction first. |
-| HQ-29: keep the SQLite writer alive when a reply's receiver is gone | hiqlite 32 | Held | Still present: the writer panics if the Raft apply waiting for its reply was cancelled. The smallest first change here. |
+| HQ-29: keep the SQLite writer alive when a reply's receiver is gone | hiqlite 32 | Ready for human review | [Kit](../hiqlite/README.md) unit 08, ported after this audit. The writer panicked if the Raft apply waiting for its reply was cancelled. |
 | HQ-30: a snapshot build does not panic after the SQL writer has stopped | hiqlite 34 | Held | Partly fixed. Shutdown now returns an error, but the build still panics on a closed channel. Port only that part. |
 | HQ-31: serve on sockets the caller has already bound | hiqlite 36 | Discussion draft | Not available upstream. A new option, not a bug fix. |
 | HQ-32: deliver answers the old leader still owes after a leader change | hiqlite 41 | Discussion draft | Still present: one forwarded request fails every other request in flight. The change is large; agree the contract first. |

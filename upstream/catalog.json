@@ -2274,12 +2274,17 @@
     },
     {
       "id": "HQ-29",
-      "disposition": "held",
+      "disposition": "ready-for-human-review",
       "artifacts": [
+        "upstream/hiqlite/manifest.json",
+        "upstream/hiqlite/08-abandoned-writer-replies/DESCRIPTION.md",
+        "upstream/hiqlite/README.md",
         "upstream/december-2026/FULL_AUDIT.md"
       ],
-      "evidence": [],
-      "notes": "Still present: the writer panics if the Raft apply waiting for its reply was cancelled. The smallest first change here."
+      "evidence": [
+        "evidence/upstream-hiqlite-abandoned-replies-20261230.json"
+      ],
+      "notes": "unit 08: ported to current hiqlite and tested there. A node whose runtime stopped during a write panicked and left its crash marker; with the fix it shuts down cleanly. Upstream's suites pass without S3. S3, MSRV, FIPS, example, Linux and Windows checks were not run. Open it as a draft after your approval."
     },
     {
       "id": "HQ-30",
