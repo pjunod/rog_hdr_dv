@@ -7,6 +7,9 @@ upstream and one exclusion. Six come from November patches that earlier passes m
 Current upstream source was read for all but two; nothing was ported, tested or
 submitted. [Findings](../upstream/december-2026/FULL_AUDIT.md).
 
+**December 30, 2026 — the public part of the TV-led Dolby Vision tunnel is written down.**
+Two Dolby patents give the pixel layout, the position of the metadata bits, the packet size and the repetition ([specification](DV_HDMI_TUNNEL.md)). A small offline tool reads those packets from a captured frame. The scrambler, the CRC parameters and the packet header are not public, so there is no encoder. The next step needs a capture of a licensed source.
+
 **December 28, 2026 — GStreamer `+rogdv14` is built and on hold at the owner's request.**
 It corrects the side effect described below in both `h264parse` and `h265parse`,
 and stops `h264parse` repeating the slow downstream query for some files. The

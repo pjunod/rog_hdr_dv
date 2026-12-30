@@ -12,7 +12,7 @@ The owner decided on 2026-12-19 to pursue Dolby Vision over HDMI from the ROG to
 | S1 | **Signalling.** Dolby vendor InfoFrame, HDR metadata and colour format for each route | Partly implemented: mpv patch 0026 (`--drm-vsif-metadata`, `--drm-hdr-metadata`), `tools/dv_hdmi/dv_vsif.py`, test `tests/test_dv_hdmi_vsif.py`. Payload fields after the flags byte have no public layout; a capture of a licensed source supplies them. YCbCr 4:2:2: `tools/dv_hdmi/dv_hdmi_output.c`, test `tests/test_dv_hdmi_output.py`; needs a driver with the output-format properties (620.73.04 has them, 615.71.09 does not) |
 | S2 | **Display route.** Lease the TV connector from Mutter (`wp_drm_lease_v1`, monitor configured for lease), render with mpv's DRM output on the lessee fd, and restore the previous monitor configuration on every exit path | Implemented: mpv patch 0025, `tools/dv_hdmi/dv_hdmi_lease.py`, test `tests/test_dv_hdmi_lease.py` ([receipt](../evidence/dv-hdmi-lease-s2-20261220.json)). Not run on hardware |
 | S3 | **Attended LLDV.** TV directly and through the AVR, in the format the sink model names: RGB 10-bit, or YCbCr 4:2:2 | Needs the owner |
-| S4–S5 | **TV-led tunnel.** Independent specification from public sources (Dolby patent US9906765B2) and captures of a licensed source, then an encoder | Needs the owner's capture hardware |
+| S4–S5 | **TV-led tunnel.** Independent specification from public sources and captures of a licensed source, then an encoder | [Public part written](DV_HDMI_TUNNEL.md), with an offline reference and capture analyser: `tools/dv_hdmi/dv_tunnel.py`, test `tests/test_dv_hdmi_tunnel.py`. No encoder: the scrambler, CRC parameters and packet header are not public. Needs a capture of a licensed source |
 
 ## Sink model (S0)
 
