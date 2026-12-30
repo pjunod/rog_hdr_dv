@@ -25,8 +25,11 @@ from dv_hdmi_fakes import FakeCompositor, FileDisplayConfig  # noqa: E402
 LAUNCH = textwrap.dedent("""
     import sys
     sys.path[:0] = [{tools!r}, {tests!r}]
-    import dv_hdmi_lease, dv_hdmi_fakes
-    sys.exit(dv_hdmi_lease.main(sys.argv[1:], display=dv_hdmi_fakes.FileDisplayConfig({state!r})))
+    import os, dv_hdmi_lease, dv_hdmi_fakes
+    dv_hdmi_lease.WATCH_INTERVAL = 0.1
+    # The watch process would run resets behind most tests' backs.
+    program = [sys.executable, __file__] if "DV_TEST_WATCH" in os.environ else ["true"]
+    sys.exit(dv_hdmi_lease.main(sys.argv[1:], display=dv_hdmi_fakes.FileDisplayConfig({state!r}), program=program))
 """)
 
 # The player stand-in: proves it holds the lease descriptor, then follows MODE.
@@ -53,6 +56,9 @@ RESET = textwrap.dedent("""
     with open(sys.argv[3], "a") as out:
         state = json.load(open(sys.argv[2]))
         out.write(json.dumps({"for_lease": state["for_lease"], "applied": len(state["applied"])}) + "\\n")
+    if os.path.exists(sys.argv[3] + ".hang"):
+        __import__("time").sleep(1.5)
+    sys.exit(os.path.exists(sys.argv[3] + ".fail"))
 """)
 
 ORIGINAL = [[0, 0, 1.0, 0, True, [["eDP-1", "2560x1600@240"]]],
@@ -84,7 +90,8 @@ class LeaseRunTests(unittest.TestCase):
         Path(self.launch).write_text(LAUNCH.format(tools=str(ROOT / "tools/dv_hdmi"),
                                                    tests=str(Path(__file__).resolve().parent),
                                                    state=self.state))
-        self.env = dict(os.environ, XDG_RUNTIME_DIR=self.runtime, WAYLAND_DISPLAY="wayland-t")
+        self.env = dict(os.environ, XDG_RUNTIME_DIR=self.runtime,
+                        XDG_STATE_HOME=os.path.join(self.dir, "state"), WAYLAND_DISPLAY="wayland-t")
 
     def tearDown(self):
         self.compositor.close()
@@ -114,6 +121,11 @@ class LeaseRunTests(unittest.TestCase):
         self.assertEqual(state["layout"], layout)
         self.assertEqual(state["for_lease"], [])
         self.assertFalse(os.path.exists(self.saved()))
+        self.assertEqual(self.owed(), {})
+
+    def owed(self):
+        path = Path(self.dir, "state", "dv-hdmi", "resets.json")
+        return json.loads(path.read_text())["resets"] if path.exists() else {}
 
     def assert_leased_while_running(self):
         state = self.display.read()
@@ -386,6 +398,358 @@ class LeaseRunTests(unittest.TestCase):
         self.assertEqual(restore.returncode, 0, err)
         self.assertEqual(self.resets(), [{"for_lease": ["HDMI-A-1"], "applied": 1}])
         self.assert_restored()
+
+    def play_with_reset(self):
+        proc = self.helper("run", "--connector", "HDMI-A-1", *self.reset_args(), "--",
+                           sys.executable, self.child, "{lease_fd}", self.marker, "sleep")
+        return proc, self.wait_started(proc)
+
+    def restore(self):
+        proc = self.helper("restore")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 0, err)
+        return err
+
+    def pending(self):
+        """The reset still owed; the desktop itself is settled."""
+        self.assertFalse(os.path.exists(self.saved()))
+        self.assertEqual(self.display.read()["for_lease"], [])
+        return self.owed()["HDMI-A-1"]
+
+    def fail_resets(self, how=".fail"):
+        self.reset_args()
+        Path(self.reset_log + how).write_text("")
+
+    def until(self, condition):
+        deadline = time.monotonic() + 10
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, "timed out")
+            time.sleep(0.05)
+
+    def test_a_television_unplugged_while_playing_is_reset_when_it_returns(self):
+        proc, _pid = self.play_with_reset()
+        television = self.display.read()["monitors"]["HDMI-A-1"]
+        self.display.unplug("HDMI-A-1")
+        self.compositor.finish("HDMI-A-1")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(self.resets(), [])
+        self.assertEqual(self.pending()["failed"], 0)
+        status = self.helper("status")
+        report = json.loads(status.communicate(timeout=10)[0])
+        self.assertEqual((report["saved_configuration"], report["resets_pending"]), (False, ["HDMI-A-1"]))
+        # Still away: nothing is applied, and the reset stays owed.
+        applied = len(self.display.read()["applied"])
+        self.assertIn("not connected", self.restore())
+        self.assertEqual(len(self.display.read()["applied"]), applied)
+        # Back, and placed left of the laptop by the user since.
+        state = self.display.read()
+        state["monitors"]["HDMI-A-1"] = television
+        today = [[0, 0, 1.0, 0, False, [["HDMI-A-1", "3840x2160@60"]]],
+                 [3840, 0, 1.0, 0, True, [["eDP-1", "2560x1600@240"]]]]
+        state["layout"] = today
+        state["serial"] += 1
+        self.display.write(state)
+        self.restore()
+        self.assertEqual([r["for_lease"] for r in self.resets()], [["HDMI-A-1"]])
+        self.assert_restored(today)
+
+    def test_a_configuration_changed_while_playing_is_reset_and_kept(self):
+        proc, _pid = self.play_with_reset()
+        state = self.display.read()
+        today = [[0, 0, 1.0, 0, False, [["HDMI-A-1", "3840x2160@60"]]],
+                 [3840, 0, 1.0, 0, True, [["eDP-1", "2560x1600@240"]]]]
+        state["layout"], state["for_lease"] = today, []
+        state["serial"] += 1
+        self.display.write(state)
+        self.compositor.finish("HDMI-A-1")
+        _, err = proc.communicate(timeout=20)
+        self.assertIn("keeping the new one", err)
+        self.assertEqual([r["for_lease"] for r in self.resets()], [["HDMI-A-1"]])
+        self.assert_restored(today)
+
+    def test_a_reset_that_fails_restores_the_desktop_and_is_tried_again(self):
+        self.reset_args()
+        Path(self.reset_log + ".fail").write_text("")
+        proc, pid = self.play_with_reset()
+        os.kill(pid, signal.SIGKILL)
+        proc.communicate(timeout=20)
+        self.assertEqual(self.display.read()["layout"], ORIGINAL)
+        self.pending()
+        os.unlink(self.reset_log + ".fail")
+        self.restore()
+        self.assertEqual(len(self.resets()), 2)
+        self.assert_restored()
+
+    def test_a_reset_that_keeps_failing_is_given_up_after_three_tries(self):
+        self.reset_args()
+        Path(self.reset_log + ".fail").write_text("")
+        proc, pid = self.play_with_reset()
+        os.kill(pid, signal.SIGKILL)
+        proc.communicate(timeout=20)
+        self.restore()
+        self.pending()
+        self.assertIn("giving up", self.restore())
+        self.assertEqual(len(self.resets()), 3)
+        self.assert_restored()
+        self.restore()
+        self.assertEqual(len(self.resets()), 3)
+
+    def test_a_display_that_cannot_be_lent_keeps_the_reset_and_the_desktop(self):
+        proc, _pid = self.play_with_reset()
+        state = self.display.read()
+        # The laptop's own screen was turned off: the television is all there is.
+        only = [[0, 0, 1.0, 0, True, [["HDMI-A-1", "3840x2160@60"]]]]
+        state["layout"], state["for_lease"] = only, []
+        state["serial"] += 1
+        self.display.write(state)
+        self.compositor.finish("HDMI-A-1")
+        _, err = proc.communicate(timeout=20)
+        self.assertIn("the reset of HDMI-A-1 waits", err)
+        self.assertEqual(self.display.read()["layout"], only)
+        self.assertEqual(self.resets(), [])
+        self.pending()
+
+    def test_a_run_that_changes_nothing_keeps_a_reset_still_owed(self):
+        self.reset_args()
+        Path(self.reset_log + ".fail").write_text("")
+        proc, pid = self.play_with_reset()
+        os.kill(pid, signal.SIGKILL)
+        proc.communicate(timeout=20)
+        owed = self.pending()
+        self.set_state(fail_apply=True)
+        proc = self.start("exit0")
+        proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, lease.EX_UNAVAILABLE)
+        self.assertEqual(self.pending(), owed)
+
+    def set_state(self, **values):
+        state = self.display.read()
+        state.update(values)
+        self.display.write(state)
+
+    def unplugged_with_a_reset_owed(self):
+        """Play, pull the cable; the television's fake, to plug back in."""
+        proc, _pid = self.play_with_reset()
+        television = self.display.read()["monitors"]["HDMI-A-1"]
+        self.display.unplug("HDMI-A-1")
+        self.compositor.finish("HDMI-A-1")
+        proc.communicate(timeout=20)
+        self.pending()
+        return television
+
+    def plug_in(self, television):
+        state = self.display.read()
+        state["monitors"]["HDMI-A-1"] = television
+        self.set_state(monitors=state["monitors"], layout=ORIGINAL, serial=state["serial"] + 1)
+
+    def test_a_run_on_another_connector_keeps_the_reset_owed_to_the_first(self):
+        self.reset({"eDP-1": ["2560x1600@240"], "HDMI-A-1": ["3840x2160@60"], "DP-1": ["1920x1080@60"]},
+                   [[0, 0, True, ["eDP-1"]], [2560, 0, False, ["HDMI-A-1"]], [0, 1600, False, ["DP-1"]]])
+        self.unplugged_with_a_reset_owed()
+        proc = self.helper("run", "--connector", "DP-1", *self.reset_args(), "--", "true")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertEqual([r["for_lease"] for r in self.resets()], [["DP-1"]])
+        self.assertEqual(list(self.owed()), ["HDMI-A-1"])
+
+    def test_a_signal_while_a_reset_has_the_television_waits_for_the_desktop(self):
+        for action in (["restore"], ["run", "--connector", "HDMI-A-1", "--", "true"]):
+            with self.subTest(action=action[0]):
+                self.tearDown()
+                self.setUp()
+                self.plug_in(self.unplugged_with_a_reset_owed())
+                self.fail_resets(".hang")
+                proc = self.helper(*action)
+                self.until(lambda: self.resets())
+                self.assertEqual(self.display.read()["for_lease"], ["HDMI-A-1"])
+                proc.terminate()
+                proc.communicate(timeout=20)
+                self.assert_restored()
+
+    def test_a_signal_while_the_lease_configuration_is_applied_restores_it(self):
+        self.set_state(slow_apply=1)
+        proc = self.start("sleep")
+        self.until(lambda: self.display.read()["for_lease"])
+        proc.terminate()
+        proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 128 + signal.SIGTERM)
+        self.assertFalse(os.path.exists(self.marker))
+        self.assert_restored()
+
+    def test_a_configuration_applied_without_an_answer_is_still_put_back(self):
+        self.set_state(answer_lost=True)
+        proc = self.start("exit3")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 3, err)
+        self.assert_restored()
+        os.unlink(self.marker)
+
+        self.plug_in(self.unplugged_with_a_reset_owed())
+        self.set_state(answer_lost=True)
+        self.restore()
+        self.assertEqual(len(self.resets()), 1)
+        self.assert_restored()
+
+    def test_a_dropped_configuration_does_not_drop_the_reset(self):
+        self.fail_resets()
+        proc, pid = self.play_with_reset()
+        self.set_state(fail_apply=True)
+        os.kill(pid, signal.SIGKILL)
+        proc.communicate(timeout=20)
+        os.unlink(self.reset_log + ".fail")
+        # The reset now succeeds on its own, whatever becomes of the layout.
+        self.helper("restore").communicate(timeout=20)
+        self.assertEqual(self.owed(), {})
+
+        self.set_state(fail_apply=False)
+        self.reset({"eDP-1": ["2560x1600@240"], "HDMI-A-1": ["3840x2160@60"]},
+                   [[0, 0, True, ["eDP-1"]], [2560, 0, False, ["HDMI-A-1"]]])
+        os.unlink(self.saved())
+        os.unlink(self.marker)
+        proc, pid = self.play_with_reset()
+        self.compositor.refuse = True  # no lease, so no reset, and no restore either
+        self.set_state(fail_apply=True)
+        os.kill(pid, signal.SIGKILL)
+        proc.communicate(timeout=20)
+        record = json.loads(Path(self.saved()).read_text())
+        record["failures"] = lease.RESTORE_ATTEMPTS - 1
+        Path(self.saved()).write_text(json.dumps(record))
+        self.helper("restore").communicate(timeout=20)
+        self.assertFalse(os.path.exists(self.saved()))
+        # The refused leases do not count: only the play's own failed command does.
+        self.assertEqual(self.owed()["HDMI-A-1"]["failed"], 0)
+
+    def test_a_compositor_that_denies_the_lease_state_is_tried_once(self):
+        self.plug_in(self.unplugged_with_a_reset_owed())
+        before = len(self.display.read()["applied"])
+        self.set_state(hide_lease=True)
+        self.restore()
+        self.assertEqual(len(self.display.read()["applied"]), before + 1)
+
+    def test_failed_resets_are_counted_across_runs(self):
+        self.fail_resets()
+        for _ in range(2):  # each run tries what is owed, then its own
+            proc = self.helper("run", "--connector", "HDMI-A-1", *self.reset_args(), "--", "true")
+            _, err = proc.communicate(timeout=20)
+        self.assertIn("giving up", err)
+        self.assertEqual(len(self.resets()), 3)
+        self.assert_restored()
+
+    def test_the_watch_resets_a_television_that_comes_back(self):
+        self.env["DV_TEST_WATCH"] = "1"
+        television = self.unplugged_with_a_reset_owed()
+        time.sleep(0.5)
+        self.assertEqual(self.resets(), [])
+        self.plug_in(television)
+        self.until(lambda: not self.owed() and not self.display.read()["for_lease"])
+        self.until(lambda: not os.path.exists(self.saved()))
+        self.assertEqual(len(self.resets()), 1)
+        self.assert_restored()
+
+    def test_the_watch_outlasts_a_compositor_that_refuses_everything(self):
+        # As during a VT switch: neither the lease nor the configuration.
+        self.env["DV_TEST_WATCH"] = "1"
+        proc, pid = self.play_with_reset()
+        self.compositor.refuse = True
+        self.set_state(fail_apply=True)
+        os.kill(pid, signal.SIGKILL)
+        proc.communicate(timeout=20)
+        time.sleep(3)  # well past three of its attempts
+        self.assertTrue(os.path.exists(self.saved()))
+        self.assertEqual(self.owed()["HDMI-A-1"]["failed"], 0)
+        self.compositor.refuse = False
+        self.set_state(fail_apply=False)
+        self.until(lambda: not self.owed() and not os.path.exists(self.saved()))
+        self.assertEqual(len(self.resets()), 1)
+        self.assert_restored()
+
+    def test_an_unwritable_reset_record_does_not_hold_up_the_desktop(self):
+        proc, pid = self.play_with_reset()
+        directory = os.path.join(self.dir, "state", "dv-hdmi")
+        os.chmod(directory, 0o500)
+        try:
+            os.kill(pid, signal.SIGKILL)
+            proc.communicate(timeout=20)
+        finally:
+            os.chmod(directory, 0o700)
+        self.assertEqual(self.display.read()["layout"], ORIGINAL)
+        self.assertEqual(len(self.resets()), 1)  # the reset ran all the same
+
+    def test_a_watch_that_cannot_record_its_reset_stops(self):
+        self.plug_in(self.unplugged_with_a_reset_owed())
+        directory = os.path.join(self.dir, "state", "dv-hdmi")
+        os.chmod(directory, 0o500)
+        try:
+            watch = self.helper("watch")
+            watch.communicate(timeout=20)
+        finally:
+            os.chmod(directory, 0o700)
+        self.assertEqual(watch.returncode, 0)
+        self.assertEqual(len(self.resets()), 1)
+        self.assertEqual(self.display.read()["layout"], ORIGINAL)
+
+    def test_a_reset_record_of_the_wrong_shape_is_ignored(self):
+        path = Path(self.dir, "state", "dv-hdmi", "resets.json")
+        path.parent.mkdir(parents=True)
+        for text in ("null", "{}", '{"boot": "", "resets": {"HDMI-A-1": 3}}', "{"):
+            with self.subTest(text=text):
+                path.write_text(text)
+                self.assertEqual(self.restore(), "")
+
+    def test_an_unparsable_reset_command_lends_nothing(self):
+        proc = self.helper("run", "--connector", "HDMI-A-1", "--reset-command", "x 'y", "--", "true")
+        proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, lease.EX_USAGE)
+        self.assertEqual(self.display.read()["applied"], [])
+
+    def test_a_television_already_lent_without_a_record_is_left_alone(self):
+        self.set_state(for_lease=["HDMI-A-1"], layout=[ORIGINAL[0]])
+        proc = self.start("exit0")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, lease.EX_UNAVAILABLE)
+        self.assertIn("already lent", err)
+        self.assertEqual(self.display.read()["applied"], [])
+
+    def test_a_run_waits_for_the_watch_to_finish_its_reset(self):
+        television = self.unplugged_with_a_reset_owed()
+        self.fail_resets(".hang")
+        watch = self.helper("watch")
+        os.unlink(self.marker)
+        self.plug_in(television)
+        self.until(self.resets)
+        proc = self.start("exit5")
+        _, err = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 5, err)
+        watch.communicate(timeout=20)
+        self.assert_restored()
+
+    def test_a_stopped_watch_keeps_the_reset(self):
+        self.unplugged_with_a_reset_owed()
+        proc = self.helper("watch")
+        time.sleep(0.7)
+        self.assertIsNone(proc.poll())
+        second = self.helper("watch")  # one is enough
+        second.communicate(timeout=10)
+        self.assertEqual(second.returncode, 0)
+        proc.terminate()
+        proc.communicate(timeout=10)
+        self.pending()
+
+    def test_a_reset_from_before_a_restart_is_forgotten(self):
+        self.unplugged_with_a_reset_owed()
+        path = Path(self.dir, "state", "dv-hdmi", "resets.json")
+        path.write_text(json.dumps(dict(json.loads(path.read_text()), boot="another")))
+        self.assertEqual(self.restore(), "")
+
+    def test_the_kernels_connector_name_finds_the_desktops(self):
+        # GNOME calls the kernel's HDMI-A-1 HDMI-1.
+        self.reset({"eDP-1": ["2560x1600@240"], "HDMI-1": ["3840x2160@60"]},
+                   [[0, 0, True, ["eDP-1"]], [2560, 0, False, ["HDMI-1"]]])
+        for name in ("HDMI-A-1", "HDMI-1"):
+            proc = self.start("exit0", connector=name)
+            _, err = proc.communicate(timeout=20)
+            self.assertEqual(proc.returncode, 0, err)
+        self.assertEqual(self.compositor.granted, ["HDMI-1", "HDMI-1"])
 
     def test_lending_a_middle_monitor_that_splits_the_desktop_is_refused(self):
         row = ["DP-1", "DP-2", "HDMI-A-1", "DP-3", "eDP-1"]

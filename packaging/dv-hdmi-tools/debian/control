@@ -23,7 +23,9 @@ Description: Lease a television from GNOME for Dolby Vision over HDMI
     one command, and restores the saved monitor configuration.
   * dv-sink-json reads the Dolby Vision routes a sink's EDID offers.
   * dv-vsif prints the public Dolby Vision vendor InfoFrame payloads.
-  * dv-hdmi-reset clears that InfoFrame on a leased connector.
+  * dv-hdmi-output sets the output format and depth on a leased connector,
+    such as YCbCr 4:2:2, and starts the player.
+  * dv-hdmi-reset clears the InfoFrame, format and depth again.
  .
  Nothing runs until a command is started: the package has no service and
  changes no display setting when it is installed.

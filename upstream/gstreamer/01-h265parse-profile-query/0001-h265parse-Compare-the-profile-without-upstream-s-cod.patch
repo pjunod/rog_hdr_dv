@@ -1,0 +1,252 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Paul Junod <donujp@gmail.com>
+Date: Mon, 28 Dec 2026 20:29:33 -0500
+Subject: [PATCH] h265parse: Compare the profile without upstream's codec_data
+
+ensure_caps_profile() asks downstream for its caps only when the source
+pad's current caps cannot serve the new profile. The candidate caps still
+hold upstream's codec_data there, while the pad holds the one rebuilt from
+the parameter sets. Unless the two are identical, for example when
+upstream's has an SEI, every access unit with parameter sets queried
+downstream for a profile that had not changed. That can be slow enough to
+stall playback, as seen in WebKitGTK with 1.28.
+
+Leave codec_data out of the comparison.
+
+Those extra queries also noticed when downstream changed which profiles it
+accepts. To keep that, query at the next parameter sets after a reconfigure
+event. Byte-stream output, which has no codec_data, now notices as well, at
+the cost of one query per reconfigure.
+---
+ .../gst/videoparsers/gsth265parse.c           |  23 ++-
+ .../tests/check/elements/h265parse.c          | 157 ++++++++++++++++++
+ 2 files changed, 173 insertions(+), 7 deletions(-)
+
+diff --git a/subprojects/gst-plugins-bad/gst/videoparsers/gsth265parse.c b/subprojects/gst-plugins-bad/gst/videoparsers/gsth265parse.c
+index 261c1c9..5b0490a 100644
+--- a/subprojects/gst-plugins-bad/gst/videoparsers/gsth265parse.c
++++ b/subprojects/gst-plugins-bad/gst/videoparsers/gsth265parse.c
+@@ -2182,25 +2182,33 @@ static void
+ ensure_caps_profile (GstH265Parse * h265parse, GstCaps * caps, GstH265SPS * sps,
+     GstH265Profile profile)
+ {
+-  GstCaps *peer_caps, *compat_caps;
++  GstPad *srcpad = GST_BASE_PARSE_SRC_PAD (h265parse);
++  GstCaps *peer_caps, *compat_caps, *wanted;
+ 
+   if (profile == GST_H265_PROFILE_INVALID)
+     fix_invalid_profile (h265parse, caps, sps);
+ 
+-  peer_caps = gst_pad_get_current_caps (GST_BASE_PARSE_SRC_PAD (h265parse));
+-  if (!peer_caps || !gst_caps_can_intersect (caps, peer_caps)) {
++  /* caps still has upstream's codec_data, the source pad has the rebuilt one.
++   * Leave it out, or any difference between the two looks like a profile that
++   * downstream cannot take, and each AU with parameter sets queries it. */
++  wanted = gst_caps_copy (caps);
++  gst_structure_remove_field (gst_caps_get_structure (wanted, 0), "codec_data");
++
++  /* the current caps say nothing about what downstream takes now if it asked
++   * for a reconfiguration */
++  peer_caps = gst_pad_get_current_caps (srcpad);
++  if (gst_pad_check_reconfigure (srcpad) || !peer_caps
++      || !gst_caps_can_intersect (wanted, peer_caps)) {
+     GstCaps *filter_caps = gst_caps_new_empty_simple ("video/x-h265");
+ 
+     if (peer_caps)
+       gst_caps_unref (peer_caps);
+-    peer_caps =
+-        gst_pad_peer_query_caps (GST_BASE_PARSE_SRC_PAD (h265parse),
+-        filter_caps);
++    peer_caps = gst_pad_peer_query_caps (srcpad, filter_caps);
+ 
+     gst_caps_unref (filter_caps);
+   }
+ 
+-  if (peer_caps && !gst_caps_can_intersect (caps, peer_caps)) {
++  if (peer_caps && !gst_caps_can_intersect (wanted, peer_caps)) {
+     GstStructure *structure;
+ 
+     compat_caps = get_compatible_profile_caps (sps, profile);
+@@ -2229,6 +2237,7 @@ ensure_caps_profile (GstH265Parse * h265parse, GstCaps * caps, GstH265SPS * sps,
+   }
+   if (peer_caps)
+     gst_caps_unref (peer_caps);
++  gst_caps_unref (wanted);
+ }
+ 
+ static gboolean
+diff --git a/subprojects/gst-plugins-bad/tests/check/elements/h265parse.c b/subprojects/gst-plugins-bad/tests/check/elements/h265parse.c
+index af7b2e2..757ff4d 100644
+--- a/subprojects/gst-plugins-bad/tests/check/elements/h265parse.c
++++ b/subprojects/gst-plugins-bad/tests/check/elements/h265parse.c
+@@ -1640,6 +1640,161 @@ GST_START_TEST (test_invalid_sei_in_hvcc)
+ 
+ GST_END_TEST;
+ 
++static GstPadProbeReturn
++count_caps_queries (GstPad * pad, GstPadProbeInfo * info, gpointer count)
++{
++  if (GST_QUERY_TYPE (GST_PAD_PROBE_INFO_QUERY (info)) == GST_QUERY_CAPS)
++    g_atomic_int_inc ((gint *) count);
++  return GST_PAD_PROBE_OK;
++}
++
++static void
++append_nal (GByteArray * array, const guint8 * nal, gsize size, gboolean sc)
++{
++  static const guint8 start_code[] = { 0x00, 0x00, 0x00, 0x01 };
++  guint8 length[4];
++
++  GST_WRITE_UINT32_BE (length, size - 4);
++  g_byte_array_append (array, sc ? start_code : length, 4);
++  g_byte_array_append (array, nal + 4, size - 4);
++}
++
++static GstBuffer *
++make_128x128_au (gboolean start_codes)
++{
++  GByteArray *au = g_byte_array_new ();
++  gsize size;
++
++  append_nal (au, h265_128x128_vps, sizeof (h265_128x128_vps), start_codes);
++  append_nal (au, h265_128x128_sps, sizeof (h265_128x128_sps), start_codes);
++  append_nal (au, h265_128x128_pps, sizeof (h265_128x128_pps), start_codes);
++  append_nal (au, h265_128x128_slice_idr_n_lp,
++      sizeof (h265_128x128_slice_idr_n_lp), start_codes);
++  size = au->len;
++  return gst_buffer_new_wrapped (g_byte_array_free (au, FALSE), size);
++}
++
++/* The hvcC that h265parse itself makes for the parameter sets above, plus one
++ * array that holds an SEI */
++static GstBuffer *
++make_128x128_hvcc_with_sei (void)
++{
++  GstHarness *h = gst_harness_new ("h265parse");
++  const guint16 sei_size = sizeof (h265_sei_clli) - 4;
++  guint8 array_header[5] = { GST_H265_NAL_PREFIX_SEI, 0x00, 0x01, };
++  const GValue *value;
++  GByteArray *hvcc = g_byte_array_new ();
++  GstMapInfo map;
++  GstCaps *caps;
++  gsize size;
++
++  gst_harness_set_caps_str (h,
++      "video/x-h265, stream-format=byte-stream, alignment=au",
++      "video/x-h265, stream-format=hev1, alignment=au");
++  fail_unless_equals_int (gst_harness_push (h, make_128x128_au (TRUE)),
++      GST_FLOW_OK);
++  gst_harness_push_event (h, gst_event_new_eos ());
++
++  caps = gst_pad_get_current_caps (h->sinkpad);
++  fail_unless (caps != NULL);
++  value = gst_structure_get_value (gst_caps_get_structure (caps, 0),
++      "codec_data");
++  fail_unless (value != NULL);
++
++  gst_buffer_map (gst_value_get_buffer (value), &map, GST_MAP_READ);
++  g_byte_array_append (hvcc, map.data, map.size);
++  gst_buffer_unmap (gst_value_get_buffer (value), &map);
++  gst_caps_unref (caps);
++  gst_harness_teardown (h);
++
++  /* numOfArrays */
++  fail_unless_equals_int (hvcc->data[22], 3);
++  hvcc->data[22]++;
++  GST_WRITE_UINT16_BE (array_header + 3, sei_size);
++  g_byte_array_append (hvcc, array_header, sizeof (array_header));
++  g_byte_array_append (hvcc, h265_sei_clli + 4, sei_size);
++
++  size = hvcc->len;
++  return gst_buffer_new_wrapped (g_byte_array_free (hvcc, FALSE), size);
++}
++
++static void
++check_src_profile (GstHarness * h, const gchar * profile)
++{
++  GstCaps *caps = gst_pad_get_current_caps (h->sinkpad);
++
++  fail_unless (caps != NULL);
++  fail_unless_equals_string (gst_structure_get_string (gst_caps_get_structure
++          (caps, 0), "profile"), profile);
++  gst_caps_unref (caps);
++}
++
++/* Repeated parameter sets must not query downstream just because upstream's
++ * codec_data differs from the rebuilt one, but a downstream that changes what
++ * it accepts must still be noticed. */
++static void
++check_repeated_parameter_sets (const gchar * out_format)
++{
++  GstHarness *h = gst_harness_new ("h265parse");
++  GstBuffer *codec_data = make_128x128_hvcc_with_sei ();
++  GstCaps *caps, *out_caps;
++  gint queries = 0;
++  guint i;
++
++  out_caps = gst_caps_new_simple ("video/x-h265", "stream-format",
++      G_TYPE_STRING, out_format, NULL);
++  gst_harness_set_sink_caps (h, gst_caps_ref (out_caps));
++  caps = gst_caps_new_simple ("video/x-h265", "stream-format", G_TYPE_STRING,
++      "hev1", "alignment", G_TYPE_STRING, "au",
++      "codec_data", GST_TYPE_BUFFER, codec_data, NULL);
++  gst_buffer_unref (codec_data);
++  gst_harness_set_src_caps (h, caps);
++
++  /* PUSH, or the probe also runs when the answer comes back */
++  gst_pad_add_probe (h->sinkpad,
++      GST_PAD_PROBE_TYPE_QUERY_DOWNSTREAM | GST_PAD_PROBE_TYPE_PUSH,
++      count_caps_queries, &queries, NULL);
++
++  for (i = 0; i < 2; i++)
++    fail_unless_equals_int (gst_harness_push (h, make_128x128_au (FALSE)),
++        GST_FLOW_OK);
++  fail_unless (g_atomic_int_get (&queries) > 0);
++  check_src_profile (h, "main");
++
++  g_atomic_int_set (&queries, 0);
++  for (i = 0; i < 8; i++)
++    fail_unless_equals_int (gst_harness_push (h, make_128x128_au (FALSE)),
++        GST_FLOW_OK);
++  fail_unless_equals_int (g_atomic_int_get (&queries), 0);
++  check_src_profile (h, "main");
++
++  /* the stream is also main-10 compatible */
++  out_caps = gst_caps_make_writable (out_caps);
++  gst_caps_set_simple (out_caps, "profile", G_TYPE_STRING, "main-10", NULL);
++  gst_harness_set_sink_caps (h, out_caps);
++  g_atomic_int_set (&queries, 0);
++  fail_unless_equals_int (gst_harness_push (h, make_128x128_au (FALSE)),
++      GST_FLOW_OK);
++  fail_unless (g_atomic_int_get (&queries) > 0);
++  check_src_profile (h, "main-10");
++
++  gst_harness_teardown (h);
++}
++
++GST_START_TEST (test_repeated_parameter_sets_hev1)
++{
++  check_repeated_parameter_sets ("hev1");
++}
++
++GST_END_TEST;
++
++GST_START_TEST (test_repeated_parameter_sets_byte_stream)
++{
++  check_repeated_parameter_sets ("byte-stream");
++}
++
++GST_END_TEST;
++
+ /* 8bits 4:4:4 encoded stream, and profile-level-tier is not spec compliant.
+  * extracted from the file reported at
+  * https://gitlab.freedesktop.org/gstreamer/gstreamer/-/issues/1009
+@@ -2048,6 +2203,8 @@ h265parse_harnessed_suite (void)
+ 
+   tcase_add_test (tc_chain, test_parse_sei_userdefinedunregistered);
+   tcase_add_test (tc_chain, test_invalid_sei_in_hvcc);
++  tcase_add_test (tc_chain, test_repeated_parameter_sets_hev1);
++  tcase_add_test (tc_chain, test_repeated_parameter_sets_byte_stream);
+ 
+   tcase_add_test (tc_chain, test_parse_fallback_profile);
+   tcase_add_test (tc_chain, test_parse_vui_invalid_framerate);

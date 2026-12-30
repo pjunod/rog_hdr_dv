@@ -89,6 +89,29 @@
           "evidence": "../../evidence/upstream-cinema/validation.json"
         }
       ]
+    },
+    {
+      "id": "06",
+      "slug": "06-truehd-176k4",
+      "inventory_ids": [
+        "MPV-15"
+      ],
+      "base": "a3348ef2157da77f184044b85b183c9e17c3cedc",
+      "title": "ad_spdif: carry 44.1 kHz-family TrueHD at 176.4 kHz",
+      "patches": [
+        "06-truehd-176k4/0001-06-truehd-176k4.patch"
+      ],
+      "status": "overlap-hold",
+      "blockers": [
+        "Open mpv PR 18892 already contains the same rate selection; send only if it closes or drops that commit"
+      ],
+      "tests": [
+        {
+          "command": "meson setup -Dlibmpv=true -Dtests=true; ninja; meson test",
+          "result": "macOS arm64: 42 passed before and after; output rate checked for six content rates",
+          "evidence": "../../evidence/upstream-small-ports-20261226.json"
+        }
+      ]
     }
   ]
 }

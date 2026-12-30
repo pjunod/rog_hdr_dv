@@ -9,6 +9,39 @@ rate, frames two or more refreshes off fell from 96.5% to 0% at 24 fps, and from
 nativehdr4, which stays the boot default.
 [Result and limits](KERNEL_REBASE.md#december-28-2026-laptop-test).
 
+**December 28, 2026 — GStreamer `+rogdv14` is built and waits for a check on the ROG.**
+It corrects the side effect described below in both `h264parse` and `h265parse`,
+and stops `h264parse` repeating the slow downstream query for some files. The
+parser tests pass on Linux. It is not published or installed. First, playback in
+WebKitGTK and GstPlay on the ROG must show no repeated queries.
+[Receipt](../evidence/gstreamer-rogdv14-candidate-20261228.json).
+
+**December 28, 2026 — the GStreamer `h265parse` fix is revised after a second review.**
+The cause was confirmed. The first version had a side effect: the parser stopped
+noticing when downstream changed which profiles it accepts. The
+[upstream kit](../upstream/gstreamer/README.md) now handles that and is again
+ready for the owner's review. The package installed on the ROG since December 24
+still has the side effect; no player has shown it. Nothing was submitted.
+[Receipt](../evidence/gstreamer-h265parse-review-20261228.json).
+
+**December 26, 2026 — three small fixes are ported to current upstream code.**
+On macOS the mpv and libplacebo suites pass, and so do GStreamer's parser tests.
+Twelve other GStreamer tests fail with and without the change in the reduced
+build used. The GStreamer `h265parse` fix is
+[ready for the owner's review](../upstream/gstreamer/README.md). The mpv TrueHD
+fix is held because another open pull request already has it. The libplacebo
+10-bit fix needs a design answer first: alone, it would give mpv too few bits
+for linear and scRGB output on Wayland. Nothing was submitted.
+
+**December 26, 2026 — the upstream inventory covers the December patches.**
+Ten entries join the [submission ledger](UPSTREAM_SUBMISSIONS.md), now 160 across
+30 destinations: five held, three discussion drafts, one third-party and one
+excluded. None was ready for review at that point, and nothing was submitted. rog_audio and
+Cinema were not re-audited. [What each needs](../upstream/december-2026/LATE_DECEMBER.md).
+
+**December 26, 2026 — Dolby Vision over HDMI gets YCbCr 4:2:2.**
+The owner's Hisense television advertises low-latency Dolby Vision only over YCbCr 4:2:2, by its saved EDID. A new tool, `dv-hdmi-output`, selects that format on the leased connector before the player starts, `dv-hdmi-reset` puts it back, and `dv-hdmi-lease` now keeps a reset it could not run, such as after a pulled cable ([details](DV_HDMI.md#signalling-s1)). It needs a driver with NVIDIA's output-format properties, which 620.73.04 has. Offline tests only: nothing has run on the ROG or the television.
+
 **December 24, 2026 — two playback faults found by the first player matrix attempt are fixed and released.**
 Both are in the signed APT repository and installed on the ROG since December 24. `gst-gtk-dovi-map +rogdv12` stops the GTK
 Dolby mapper from keeping every picture it does not map, about 7 MB per 1080p

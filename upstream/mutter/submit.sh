@@ -11,5 +11,6 @@ GL_TARGET=main
 GL_BASE=b48811767189fb5446bd1b831e98271a21866e09
 BRANCH_PREFIX=hdr-
 LINK_POLICY=tbd
+SIGNOFF=yes
 SERIES_ISSUE_FILE=$HOME/.config/upstream/gnome-mutter-series-issue
 . "$PROJECT_DIR/../lib/gitlab-submit.sh"
