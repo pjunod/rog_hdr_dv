@@ -1,7 +1,7 @@
 # Late December 2026 pass — patches added since December 4
 
 **Updated:** 2026-12-26 · **Audits:** rog_hdr_dv from `d7cfd11` through `41dace6`.
-rog_audio and Cinema were not re-audited in this pass.
+rog_audio and Cinema followed in the [December 30 audit](FULL_AUDIT.md).
 
 This pass adds 10 inventory entries and extends two. It follows the
 [December refresh](README.md), whose rules on authorship, packaging and the
@@ -47,7 +47,7 @@ either.
 
 | Unit | Source | Disposition | What remains |
 |---|---|---|---|
-| GST-17: h265parse: compare the profile without upstream's codec_data | `patches/ubuntu-gst-plugins-bad-rpu` `0024` | Ready for human review | [Kit](../gstreamer/README.md). Ported to current main, then revised on December 28 after an independent model review: it now also queries again after a reconfigure event, which the first port lost. The new tests fail without the change (8 repeated queries) and pass with it. GStreamer wants descriptions in your own words and refuses sign-offs. h264parse has the same comparison, not changed here. |
+| GST-17: h265parse: compare the profile without upstream's codec_data | `patches/ubuntu-gst-plugins-bad-rpu` `0024` | Ready for human review | [Kit](../gstreamer/README.md). Ported to current main, then revised on December 28 after an independent model review: it now also queries again after a reconfigure event, which the first port lost. The new tests fail without the change (8 repeated queries) and pass with it. GStreamer wants descriptions in your own words and refuses sign-offs. Downstream patch 0025 makes the same change to h264parse; this kit does not. |
 
 ## GNOME Shell
 
