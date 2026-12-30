@@ -1,0 +1,613 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Paul Junod <donujp@gmail.com>
+Date: Wed, 30 Dec 2026 11:46:49 -0500
+Subject: [PATCH] Fix: the SQLite writer must survive an abandoned reply
+
+The writer thread sent almost every reply with an `expect()`, so it
+panicked when the receiver was gone. The Raft apply waits for each reply
+without a timeout, so this takes a cancelled apply: an application drops
+its Tokio runtime without `Client::shutdown()`, or cancels
+`start_node()` while it replays the log, and the writer thread is still
+inside that apply's statement.
+
+The panic skipped the metadata persist and left the lock file behind, so
+the next start had to treat the node as crashed.
+
+Log an abandoned reply, including the error it carried, and go on. The
+writer of the external state machine already ignores abandoned replies.
+---
+ CHANGELOG.md                                  |  10 +
+ .../src/store/state_machine/sqlite/writer.rs  | 418 ++++++++++++++++--
+ 2 files changed, 385 insertions(+), 43 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index d3f38f7..a9ec872 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -176,6 +176,16 @@ client.execute("UPDATE t SET b = $2, a = $1", params!("value-for-a", 42)).await?
+ `:foo` parameters bind positionally as before. The common case of in-order `$1, $2` and so on
+ takes the same fast path as before with no extra allocations.
+ 
++#### The SQLite Writer Survives an Abandoned Reply
++
++The SQLite writer thread panicked when nobody was waiting for the reply to a request anymore. This
++happens when a write is running while its Raft apply is cancelled: the runtime that drives the Raft
++is stopped without `Client::shutdown()`, or a starting node is cancelled while it replays its log.
++The panic skipped the writer's clean shutdown and left its lock file behind, so the next start had
++to treat the node as crashed.
++
++The writer now logs an abandoned reply, including the error it carried, and goes on.
++
+ ## v0.17.0
+ 
+ `openraft` was updated from 0.9 to 0.10 which made quite a few optimizations possible.
+diff --git a/hiqlite/src/store/state_machine/sqlite/writer.rs b/hiqlite/src/store/state_machine/sqlite/writer.rs
+index 8694a40..00bda31 100644
+--- a/hiqlite/src/store/state_machine/sqlite/writer.rs
++++ b/hiqlite/src/store/state_machine/sqlite/writer.rs
+@@ -201,8 +201,11 @@ CREATE TABLE IF NOT EXISTS _metadata
+                                 Ok(stmt) => stmt,
+                                 Err(err) => {
+                                     error!("Preparing cached query {}: {:?}", q.sql, err);
+-                                    q.tx.send(Err(Error::PrepareStatement(err.to_string().into())))
+-                                        .expect("oneshot tx to never be dropped");
++                                    send_result(
++                                        q.tx,
++                                        "Execute",
++                                        Err(Error::PrepareStatement(err.to_string().into())),
++                                    );
+                                     continue;
+                                 }
+                             };
+@@ -212,15 +215,18 @@ CREATE TABLE IF NOT EXISTS _metadata
+ 
+                             if let Err(err) = bind_params(&mut stmt, &q.params) {
+                                 error!("Error binding params to query {}: {:?}", q.sql, err);
+-                                q.tx.send(Err(Error::QueryParams(err.to_string().into())))
+-                                    .expect("oneshot tx to never be dropped");
++                                send_result(
++                                    q.tx,
++                                    "Execute",
++                                    Err(Error::QueryParams(err.to_string().into())),
++                                );
+                                 continue;
+                             }
+ 
+                             stmt.raw_execute().map_err(Error::from)
+                         };
+ 
+-                        q.tx.send(res).expect("oneshot tx to never be dropped");
++                        send_result(q.tx, "Execute", res);
+                     }
+ 
+                     Query::ExecuteReturning(q) => {
+@@ -235,8 +241,11 @@ CREATE TABLE IF NOT EXISTS _metadata
+                                 Ok(stmt) => stmt,
+                                 Err(err) => {
+                                     error!("Preparing cached query {}: {:?}", q.sql, err);
+-                                    q.tx.send(Err(Error::PrepareStatement(err.to_string().into())))
+-                                        .expect("oneshot tx to never be dropped");
++                                    send_result(
++                                        q.tx,
++                                        "ExecuteReturning",
++                                        Err(Error::PrepareStatement(err.to_string().into())),
++                                    );
+                                     continue;
+                                 }
+                             };
+@@ -248,8 +257,11 @@ CREATE TABLE IF NOT EXISTS _metadata
+ 
+                             if let Err(err) = bind_params(&mut stmt, &q.params) {
+                                 error!("Error binding params to query {}: {:?}", q.sql, err);
+-                                q.tx.send(Err(Error::QueryParams(err.to_string().into())))
+-                                    .expect("oneshot tx to never be dropped");
++                                send_result(
++                                    q.tx,
++                                    "ExecuteReturning",
++                                    Err(Error::QueryParams(err.to_string().into())),
++                                );
+                                 continue;
+                             }
+ 
+@@ -274,7 +286,7 @@ CREATE TABLE IF NOT EXISTS _metadata
+                             Ok(RowsOwnedChecked::new(names, rows_owned))
+                         };
+ 
+-                        q.tx.send(res).expect("oneshot tx to never be dropped");
++                        send_result(q.tx, "ExecuteReturning", res);
+                     }
+ 
+                     Query::Transaction(req) => {
+@@ -284,9 +296,11 @@ CREATE TABLE IF NOT EXISTS _metadata
+                             Ok(txn) => txn,
+                             Err(err) => {
+                                 error!("Opening database transaction: {err:?}");
+-                                req.tx
+-                                    .send(Err(Error::Transaction(err.to_string().into())))
+-                                    .expect("oneshot tx to never be dropped");
++                                send_result(
++                                    req.tx,
++                                    "Transaction",
++                                    Err(Error::Transaction(err.to_string().into())),
++                                );
+                                 continue;
+                             }
+                         };
+@@ -415,20 +429,18 @@ CREATE TABLE IF NOT EXISTS _metadata
+                             if let Err(e) = txn.rollback() {
+                                 error!("Error during txn rollback: {:?}", e);
+                             }
+-                            req.tx
+-                                .send(Err(err))
+-                                .expect("oneshot tx to never be dropped");
++                            send_result(req.tx, "Transaction", Err(err));
+                         } else {
+                             match txn.commit() {
+                                 Ok(()) => {
+-                                    req.tx
+-                                        .send(Ok(results))
+-                                        .expect("oneshot tx to never be dropped");
++                                    send_result(req.tx, "Transaction", Ok(results));
+                                 }
+                                 Err(err) => {
+-                                    req.tx
+-                                        .send(Err(Error::Transaction(err.to_string().into())))
+-                                        .expect("oneshot tx to never be dropped");
++                                    send_result(
++                                        req.tx,
++                                        "Transaction",
++                                        Err(Error::Transaction(err.to_string().into())),
++                                    );
+                                 }
+                             }
+                         }
+@@ -450,9 +462,11 @@ CREATE TABLE IF NOT EXISTS _metadata
+                             Ok(txn) => txn,
+                             Err(err) => {
+                                 error!("Opening batch transaction: {err:?}");
+-                                req.tx
+-                                    .send(Err(Error::Transaction(err.to_string().into())))
+-                                    .expect("oneshot tx to never be dropped");
++                                send_result(
++                                    req.tx,
++                                    "Batch",
++                                    Err(Error::Transaction(err.to_string().into())),
++                                );
+                                 continue;
+                             }
+                         };
+@@ -497,7 +511,7 @@ CREATE TABLE IF NOT EXISTS _metadata
+                                 Err(err) => Err(Error::Transaction(err.to_string().into())),
+                             },
+                         };
+-                        req.tx.send(res).expect("oneshot tx to never be dropped");
++                        send_result(req.tx, "Batch", res);
+                     }
+                 },
+ 
+@@ -512,7 +526,7 @@ CREATE TABLE IF NOT EXISTS _metadata
+                         error!("Error during 'PRAGMA optimize': {}", err);
+                     }
+ 
+-                    req.tx.send(res).expect("oneshot tx to never be dropped");
++                    send_result(req.tx, "Migrate", res);
+                 }
+ 
+                 WriterRequest::Snapshot(SnapshotRequest {
+@@ -524,7 +538,7 @@ CREATE TABLE IF NOT EXISTS _metadata
+                     sm_data.last_snapshot_id = Some(snapshot_id);
+                     persist_metadata(&conn, &sm_data).expect("Metadata persist to never fail");
+ 
+-                    match create_snapshot(
++                    let res = match create_snapshot(
+                         &conn,
+                         // snapshot_id,
+                         path,
+@@ -536,16 +550,16 @@ CREATE TABLE IF NOT EXISTS _metadata
+                                 error!("Error during 'PRAGMA optimize': {}", err);
+                             }
+ 
+-                            ack.send(Ok(SnapshotResponse {
++                            Ok(SnapshotResponse {
+                                 meta: sm_data.clone(),
+-                            }))
++                            })
+                         }
+                         Err(err) => {
+                             error!("Error creating new snapshot: {:?}", err);
+-                            ack.send(Err(err.into()))
++                            Err(err.into())
+                         }
+-                    }
+-                    .expect("snapshot listener to always exists");
++                    };
++                    send_result(ack, "Snapshot", res);
+                 }
+ 
+                 WriterRequest::SnapshotApply((path, ack)) => {
+@@ -560,8 +574,11 @@ CREATE TABLE IF NOT EXISTS _metadata
+                     );
+                     if let Err(err) = restore_res {
+                         error!("Error during snapshot restore: {:?}", err);
+-                        ack.send(Err(Error::Sqlite(err.to_string().into())))
+-                            .expect("snapshot install listener to always exist");
++                        send_result(
++                            ack,
++                            "SnapshotApply",
++                            Err(Error::Sqlite(err.to_string().into())),
++                        );
+                         continue;
+                     }
+ 
+@@ -585,8 +602,7 @@ CREATE TABLE IF NOT EXISTS _metadata
+                         })
+                         .expect("Metadata query to always succeed");
+ 
+-                    ack.send(Ok(()))
+-                        .expect("snapshot install listener to always exist");
++                    send_result(ack, "SnapshotApply", Ok(()));
+                 }
+ 
+                 WriterRequest::MetadataRead(ack) => {
+@@ -611,16 +627,13 @@ CREATE TABLE IF NOT EXISTS _metadata
+                         }
+                     }
+ 
+-                    ack.send(sm_data.clone())
+-                        .expect("metadata read listener to always exist");
++                    send_ack(ack, "MetadataRead", sm_data.clone());
+                 }
+ 
+                 WriterRequest::MetadataMembership(req) => {
+                     sm_data.last_membership = req.last_membership;
+                     sm_data.last_applied_log_id = req.last_applied_log_id;
+-                    req.ack
+-                        .send(())
+-                        .expect("membership ack listener to always exist");
++                    send_ack(req.ack, "MetadataMembership", ());
+                 }
+ 
+                 WriterRequest::Backup(req) => {
+@@ -739,7 +752,7 @@ CREATE TABLE IF NOT EXISTS _metadata
+ 
+                 WriterRequest::RTT(req) => {
+                     sm_data.last_applied_log_id = req.last_applied_log_id;
+-                    req.ack.send(()).expect("rtt ack listener to always exist");
++                    send_ack(req.ack, "RTT", ());
+                 }
+ 
+                 WriterRequest::Shutdown(ack) => {
+@@ -762,6 +775,31 @@ CREATE TABLE IF NOT EXISTS _metadata
+     tx
+ }
+ 
++/// Answers a request whose requester may be gone, because the Raft apply that sent it was cancelled,
++/// e.g. by a stopped runtime. The outcome of the request stands either way, so nobody waiting for it
++/// is no reason to stop the writer. An error is logged, because the reply may be the only place that
++/// carries it.
++fn send_result<T, E: std::fmt::Debug>(
++    tx: oneshot::Sender<Result<T, E>>,
++    request: &str,
++    res: Result<T, E>,
++) {
++    match tx.send(res) {
++        Ok(()) => {}
++        Err(Ok(_)) => warn!("Nobody waited for the result of a {request} request"),
++        Err(Err(err)) => {
++            error!("Nobody waited for the result of a failed {request} request: {err:?}");
++        }
++    }
++}
++
++/// Like `send_result` for the requests that cannot fail.
++fn send_ack<T>(tx: oneshot::Sender<T>, request: &str, value: T) {
++    if tx.send(value).is_err() {
++        warn!("Nobody waited for the answer to a {request} request");
++    }
++}
++
+ fn finish_shutdown(
+     conn: rusqlite::Connection,
+     metadata: &StateMachineData,
+@@ -1234,4 +1272,298 @@ mod tests {
+         assert!(marker.exists());
+         std::fs::remove_file(marker).unwrap();
+     }
++
++    fn log_id(index: u64) -> LogIdOf<TypeConfigSqlite> {
++        LogIdOf::<TypeConfigSqlite> {
++            leader_id: openraft::impls::leader_id_adv::LeaderId {
++                term: 1,
++                node_id: 1,
++            },
++            index,
++        }
++    }
++
++    /// A writer on a fresh database, and the folder that holds the database and its crash marker.
++    fn test_writer() -> (std::path::PathBuf, flume::Sender<WriterRequest>) {
++        let dir = std::env::temp_dir().join(format!("hiqlite-writer-{}", Uuid::now_v7()));
++        std::fs::create_dir(&dir).unwrap();
++        let conn = rusqlite::Connection::open(dir.join("db")).unwrap();
++        conn.execute("CREATE TABLE items (id INTEGER PRIMARY KEY)", [])
++            .unwrap();
++        let marker = dir.join("lock");
++        let writer = spawn_writer(
++            conn,
++            1,
++            marker.to_str().unwrap().to_string(),
++            false,
++            false,
++            #[cfg(feature = "backup")]
++            Duration::from_mins(1),
++            #[cfg(feature = "backup")]
++            "backup".to_string(),
++            #[cfg(feature = "backup")]
++            std::sync::Arc::new(crate::backup::BackupStatus::new(dir.to_str().unwrap())),
++            std::fs::File::create_new(&marker).unwrap(),
++        );
++        (dir, writer)
++    }
++
++    /// A reply channel whose receiver is already gone.
++    fn abandoned<T>() -> oneshot::Sender<T> {
++        oneshot::channel().0
++    }
++
++    fn execute(
++        sql: &'static str,
++        index: u64,
++        tx: oneshot::Sender<Result<usize, Error>>,
++    ) -> WriterRequest {
++        WriterRequest::Query(Query::Execute(SqlExecute {
++            sql: sql.into(),
++            params: vec![],
++            last_applied_log_id: Some(log_id(index)),
++            tx,
++        }))
++    }
++
++    fn transaction(sql: &'static str, index: u64) -> WriterRequest {
++        WriterRequest::Query(Query::Transaction(SqlTransaction {
++            queries: vec![state_machine::Query {
++                sql: sql.into(),
++                params: vec![],
++            }],
++            last_applied_log_id: Some(log_id(index)),
++            tx: abandoned(),
++        }))
++    }
++
++    fn returning(sql: &'static str, index: u64) -> WriterRequest {
++        WriterRequest::Query(Query::ExecuteReturning(SqlExecuteReturning {
++            sql: sql.into(),
++            params: vec![],
++            last_applied_log_id: Some(log_id(index)),
++            tx: abandoned(),
++        }))
++    }
++
++    fn batch(sql: &'static str, index: u64) -> WriterRequest {
++        WriterRequest::Query(Query::Batch(SqlBatch {
++            sql: sql.into(),
++            last_applied_log_id: Some(log_id(index)),
++            tx: abandoned(),
++        }))
++    }
++
++    /// Sends one request nobody waits for, then checks that the writer still answers, kept exactly
++    /// the rows it should have, and still shuts down cleanly.
++    async fn survives_abandoned(
++        request: impl FnOnce(&Path) -> WriterRequest,
++        expected_ids: &[i64],
++        expected_index: Option<u64>,
++    ) {
++        let (dir, writer) = test_writer();
++        writer.send_async(request(&dir)).await.unwrap();
++
++        let (ack, rx) = oneshot::channel();
++        writer
++            .send_async(WriterRequest::MetadataRead(ack))
++            .await
++            .expect("the writer to still be listening");
++        // a request that is queued behind a dead writer is never answered nor dropped
++        let meta = time::timeout(Duration::from_secs(10), rx)
++            .await
++            .expect("the writer to answer in time")
++            .expect("the writer to still answer");
++        assert_eq!(meta.last_applied_log_id.map(|id| id.index), expected_index);
++
++        let (ack, rx) = oneshot::channel();
++        writer
++            .send_async(WriterRequest::Shutdown(ack))
++            .await
++            .unwrap();
++        rx.await.unwrap().unwrap();
++        assert!(!dir.join("lock").exists());
++
++        let conn = rusqlite::Connection::open(dir.join("db")).unwrap();
++        let mut stmt = conn.prepare("SELECT id FROM items ORDER BY id").unwrap();
++        let ids = stmt
++            .query_map([], |row| row.get(0))
++            .unwrap()
++            .collect::<Result<Vec<i64>, _>>()
++            .unwrap();
++        assert_eq!(ids, expected_ids);
++        drop(stmt);
++        drop(conn);
++        std::fs::remove_dir_all(dir).unwrap();
++    }
++
++    #[tokio::test]
++    async fn abandoned_execute_replies_keep_the_writer_alive() {
++        const INSERT: &str = "INSERT INTO items VALUES (1)";
++        const INVALID: &str = "INSERT INTO missing VALUES (1)";
++        survives_abandoned(|_| execute(INSERT, 1, abandoned()), &[1], Some(1)).await;
++        survives_abandoned(|_| execute(INVALID, 1, abandoned()), &[], Some(1)).await;
++        // valid SQL that fails only when it runs
++        survives_abandoned(
++            |_| execute("INSERT INTO items VALUES ('text')", 1, abandoned()),
++            &[],
++            Some(1),
++        )
++        .await;
++        survives_abandoned(
++            |_| returning("INSERT INTO items VALUES (1) RETURNING id", 1),
++            &[1],
++            Some(1),
++        )
++        .await;
++        survives_abandoned(|_| returning(INVALID, 1), &[], Some(1)).await;
++    }
++
++    #[tokio::test]
++    async fn abandoned_transaction_replies_keep_the_writer_alive() {
++        const TWICE: &str = "INSERT INTO items VALUES (1); INSERT INTO items VALUES (1);";
++        survives_abandoned(
++            |_| transaction("INSERT INTO items VALUES (1)", 1),
++            &[1],
++            Some(1),
++        )
++        .await;
++        survives_abandoned(
++            |_| transaction("INSERT INTO missing VALUES (1)", 1),
++            &[],
++            Some(1),
++        )
++        .await;
++        survives_abandoned(|_| batch("INSERT INTO items VALUES (1);", 1), &[1], Some(1)).await;
++        // the second statement violates the primary key and must take the first one with it
++        survives_abandoned(|_| batch(TWICE, 1), &[], Some(1)).await;
++    }
++
++    #[tokio::test]
++    async fn abandoned_migration_and_metadata_replies_keep_the_writer_alive() {
++        let migration = |content: &str| Migration {
++            id: 1,
++            name: "one".to_string(),
++            hash: "h1".to_string(),
++            content: content.as_bytes().to_vec(),
++        };
++        let migrate = |content: &str| {
++            WriterRequest::Migrate(Migrate {
++                migrations: vec![migration(content)],
++                last_applied_log_id: Some(log_id(1)),
++                tx: abandoned(),
++            })
++        };
++        survives_abandoned(|_| migrate("INSERT INTO items VALUES (1);"), &[1], Some(1)).await;
++        survives_abandoned(
++            |_| {
++                WriterRequest::MetadataMembership(MetaMembershipRequest {
++                    last_membership: StoredMembershipOf::<TypeConfigSqlite>::default(),
++                    last_applied_log_id: Some(log_id(1)),
++                    ack: abandoned(),
++                })
++            },
++            &[],
++            Some(1),
++        )
++        .await;
++        survives_abandoned(
++            |_| {
++                WriterRequest::RTT(RTTRequest {
++                    last_applied_log_id: Some(log_id(1)),
++                    ack: abandoned(),
++                })
++            },
++            &[],
++            Some(1),
++        )
++        .await;
++        survives_abandoned(|_| WriterRequest::MetadataRead(abandoned()), &[], None).await;
++    }
++
++    #[tokio::test]
++    async fn abandoned_snapshot_replies_keep_the_writer_alive() {
++        let snapshot = |path: std::path::PathBuf| {
++            WriterRequest::Snapshot(SnapshotRequest {
++                snapshot_id: "snapshot".to_string(),
++                path: path.to_str().unwrap().to_string(),
++                ack: abandoned(),
++            })
++        };
++        survives_abandoned(|dir| snapshot(dir.join("snapshot")), &[], None).await;
++        // a folder is in the way, so building the snapshot fails
++        survives_abandoned(|dir| snapshot(dir.to_path_buf()), &[], None).await;
++
++        let restore = |path: std::path::PathBuf| {
++            WriterRequest::SnapshotApply((path.to_str().unwrap().to_string(), abandoned()))
++        };
++        survives_abandoned(
++            |dir| {
++                let source = dir.join("source");
++                let conn = rusqlite::Connection::open(&source).unwrap();
++                conn.execute_batch(
++                    "CREATE TABLE _metadata (key TEXT PRIMARY KEY, data BLOB NOT NULL);
++                     CREATE TABLE items (id INTEGER PRIMARY KEY);
++                     INSERT INTO items VALUES (7);",
++                )
++                .unwrap();
++                let meta = StateMachineData {
++                    last_applied_log_id: Some(log_id(7)),
++                    ..Default::default()
++                };
++                persist_metadata(&conn, &meta).unwrap();
++                restore(source)
++            },
++            &[7],
++            Some(7),
++        )
++        .await;
++        survives_abandoned(|dir| restore(dir.join("no/such/file")), &[], None).await;
++    }
++
++    /// The runtime an embedding application stops takes the Raft apply task with it, while the
++    /// writer thread is still inside that task's statement.
++    #[test]
++    fn a_stopped_runtime_leaves_a_clean_database() {
++        const SLOW: &str = "INSERT INTO items WITH RECURSIVE c(x) AS \
++            (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 300000) SELECT x FROM c";
++
++        let rt = runtime::Builder::new_multi_thread().build().unwrap();
++        let (dir, sent) = rt.block_on(async {
++            let (dir, writer) = test_writer();
++            let (sent, wait) = oneshot::channel();
++            task::spawn(async move {
++                let (tx, rx) = oneshot::channel();
++                writer.send_async(execute(SLOW, 1, tx)).await.unwrap();
++                while !writer.is_empty() {
++                    task::yield_now().await;
++                }
++                sent.send(()).unwrap();
++                let _ = rx.await;
++            });
++            (dir, wait.await)
++        });
++        sent.unwrap();
++        rt.shutdown_background();
++
++        let marker = dir.join("lock");
++        let start = Instant::now();
++        while marker.exists() && start.elapsed() < Duration::from_secs(30) {
++            thread::sleep(Duration::from_millis(10));
++        }
++        assert!(!marker.exists(), "the writer left its crash marker behind");
++
++        let conn = rusqlite::Connection::open(dir.join("db")).unwrap();
++        let rows: i64 = conn
++            .query_row("SELECT COUNT(*) FROM items", [], |row| row.get(0))
++            .unwrap();
++        assert_eq!(rows, 300_000);
++        let meta: Vec<u8> = conn
++            .query_row("SELECT data FROM _metadata", [], |row| row.get(0))
++            .unwrap();
++        let meta: StateMachineData = deserialize_serde(&meta).unwrap();
++        assert_eq!(meta.last_applied_log_id, Some(log_id(1)));
++        drop(conn);
++        std::fs::remove_dir_all(dir).unwrap();
++    }
+ }
+-- 
+2.54.0 (Apple Git-157)
+
