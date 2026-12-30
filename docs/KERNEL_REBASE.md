@@ -41,6 +41,8 @@ These packages are private. The signed copy was made on the laptop on December 2
 source are the ones it passed on for nativehdr4.
 
 The changed `SHA256SUMS` line is the added patch; patches 0001–0005 are unchanged.
+The patch message says the change has not been tested on hardware. It was written
+before the laptop test below and is kept so that the patch matches the tested build.
 
 ### December 28, 2026 laptop test
 
@@ -49,7 +51,8 @@ modules were signed, and both kernels stayed installed. nativehdr5 was started
 once with `grub-reboot`; its running build ID matches the table above, with Secure
 Boot on and NVIDIA `620.73.04` loaded. The same silent clips played in windowed
 and fullscreen Plurx on both kernels: one run per cell, 36 s analysed windowed and
-81 s fullscreen, with no CI job running.
+81 s fullscreen, with no CI job running. A first nativehdr5 pass was stopped
+and set aside because a CI job had started at boot; it is not in the table.
 
 | Cell | Two or more refreshes off, nativehdr4 | nativehdr5 | Delayed updates, nativehdr4 | nativehdr5 |
 |---|---|---|---|---|
@@ -64,7 +67,9 @@ and fullscreen Plurx on both kernels: one run per cell, 36 s analysed windowed a
 A delayed update waited more than 2 ms between `intel_atomic_commit_work` and
 `intel_pipe_update_start`. The PSR control register read `0x81f00ee6` (6 idle
 frames) on nativehdr4 and `0x81f00eef` (15) on nativehdr5. PSR stayed enabled, no
-page flip failed, and the display state was unchanged after every run.
+page flip failed, and the display state was unchanged after every run. The kernel
+logged one i915 "Atomic update failure on pipe A", during the repeated nativehdr4
+runs described below, and none on nativehdr5. Its cause is not known.
 
 - **Windowed 24 fps is mostly even, not perfect:** 785 of 863 holds are exactly 10
   refreshes, and the rest are 9 or 11, in equal numbers.
@@ -182,7 +187,7 @@ checks confirmed `perf_event_paranoid=4`,
 | 0003 | Reject invalid physical luminance, revisions and malformed ranges |
 | 0004 | Exercise native luminance parsing through the normal EDID iterator |
 | 0005 | Preserve i915 set-context latency when VRR disables PSR |
-| 0006 | Keep the panel out of self-refresh for at least 60 ms after an update (candidate, not installed) |
+| 0006 | Keep the panel out of self-refresh for at least 60 ms after an update (candidate, installed beside nativehdr4; not the boot default) |
 
 The first four come from the recorded main series. Patch 0005 comes from
 `claude/i915-vrr-fastset`, repository commit `a83638c`. Authors and author
