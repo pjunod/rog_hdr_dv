@@ -1,0 +1,98 @@
+From 9aefc31c9a8c2253010c962ab51b089fe8b605db Mon Sep 17 00:00:00 2001
+From: Claude <claude@invalid>
+Date: Sun, 27 Dec 2026 19:45:00 +0000
+Subject: [PATCH] drm/i915/psr: Scale the minimum idle frames with the refresh
+ rate
+
+PSR entry waits for a fixed minimum of 6 idle frames. That is 100 ms at
+60 Hz but only 25 ms at 240 Hz, which is shorter than the 41.7 ms between
+two frames of 24 fps video.
+
+On a 240 Hz eDP panel with PSR1, windowed 24 fps video then lands
+unevenly. In a recording of 24 fps playback, all 455 commits that came
+more than about 34 ms after the previous flip waited about 4.8 ms or more
+before the intel_pipe_update_start tracepoint, and none of the 459 that
+came sooner did. That matches intel_psr_wait_for_idle_locked() waiting
+for the panel to leave PSR. The update misses its vblank and lands two
+refresh cycles late. The next interval is then shorter, does not reach
+PSR entry and is not delayed, so the intervals alternate between 8 and 12
+refresh cycles instead of staying at 10.
+
+Require at least 60 ms without updates, rounded up to whole frames. This
+changes nothing at refresh rates up to 100 Hz. At 240 Hz it gives 15
+frames (62.5 ms), which is also the most the 4 bit register field can
+hold, so above 250 Hz the time gets shorter again. PSR entry is delayed
+by up to 37.5 ms per idle period at 240 Hz.
+
+The minimum is computed when PSR is enabled, because the later users of
+psr_compute_idle_frames() have no CRTC state. PSR2 uses the same value.
+The limits from the VBT and from the sink's synchronization latency still
+apply on top.
+
+The PSR state was not sampled during the delays, so the cause is inferred
+from the timing and the source. The change has not been tested on
+hardware.
+
+Assisted-by: Claude:claude-opus-5-6
+---
+ .../drm/i915/display/intel_display_types.h    |  1 +
+ drivers/gpu/drm/i915/display/intel_psr.c      | 20 ++++++++++++++++++-
+ 2 files changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/i915/display/intel_display_types.h b/drivers/gpu/drm/i915/display/intel_display_types.h
+index 95ebd1750..97b067f82 100644
+--- a/drivers/gpu/drm/i915/display/intel_display_types.h
++++ b/drivers/gpu/drm/i915/display/intel_display_types.h
+@@ -1799,6 +1799,7 @@ struct intel_psr {
+ 	bool sink_panel_replay_support;
+ 	bool panel_replay_enabled;
+ 	u32 dc3co_exit_delay;
++	u8 min_idle_frames;
+ 	u8 entry_setup_frames;
+ 
+ 	u8 io_wake_lines;
+diff --git a/drivers/gpu/drm/i915/display/intel_psr.c b/drivers/gpu/drm/i915/display/intel_psr.c
+index 445235c5c..5872a828c 100644
+--- a/drivers/gpu/drm/i915/display/intel_psr.c
++++ b/drivers/gpu/drm/i915/display/intel_psr.c
+@@ -919,7 +919,8 @@ static u8 psr_compute_idle_frames(struct intel_dp *intel_dp)
+ 	/* Let's use 6 as the minimum to cover all known cases including the
+ 	 * off-by-one issue that HW has in some cases.
+ 	 */
+-	idle_frames = max(6, connector->panel.vbt.psr.idle_frames);
++	idle_frames = max3(6, intel_dp->psr.min_idle_frames,
++			   connector->panel.vbt.psr.idle_frames);
+ 	idle_frames = max(idle_frames, connector->dp.psr_caps.sync_latency + 1);
+ 
+ 	if (drm_WARN_ON(display->drm, idle_frames > 0xf))
+@@ -1194,6 +1195,22 @@ static u32 intel_get_frame_time_us(const struct intel_crtc_state *crtc_state)
+ 			    drm_mode_vrefresh(&crtc_state->hw.adjusted_mode));
+ }
+ 
++static u8 psr_min_idle_frames(const struct intel_crtc_state *crtc_state)
++{
++	u32 frame_time_us = intel_get_frame_time_us(crtc_state);
++
++	if (!frame_time_us)
++		return 0;
++
++	/*
++	 * Six frames are only 25 ms at 240 Hz, less than the 41.7 ms between
++	 * two frames of 24 fps content. PSR can then be entered between two
++	 * updates, and the next update has to wait for the PSR exit. Stay out
++	 * of PSR for at least 60 ms, as far as the 4 bit register field allows.
++	 */
++	return min(DIV_ROUND_UP(60 * 1000, frame_time_us), 0xf);
++}
++
+ static void psr2_program_idle_frames(struct intel_dp *intel_dp,
+ 				     u32 idle_frames)
+ {
+@@ -2181,6 +2198,7 @@ static void intel_psr_enable_locked(struct intel_dp *intel_dp,
+ 	/* DC5/DC6 requires at least 6 idle frames */
+ 	val = usecs_to_jiffies(intel_get_frame_time_us(crtc_state) * 6);
+ 	intel_dp->psr.dc3co_exit_delay = val;
++	intel_dp->psr.min_idle_frames = psr_min_idle_frames(crtc_state);
+ 	intel_dp->psr.psr2_sel_fetch_enabled = crtc_state->enable_psr2_sel_fetch;
+ 	intel_dp->psr.su_region_et_enabled = crtc_state->enable_psr2_su_region_et;
+ 	intel_dp->psr.psr2_sel_fetch_cff_enabled = false;

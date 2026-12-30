@@ -10,6 +10,15 @@ submitted. [Findings](../upstream/december-2026/FULL_AUDIT.md).
 **December 30, 2026 — the public part of the TV-led Dolby Vision tunnel is written down.**
 Two Dolby patents give the pixel layout, the position of the metadata bits, the packet size and the repetition ([specification](DV_HDMI_TUNNEL.md)). A small offline tool reads those packets from a captured frame. The scrambler, the CRC parameters and the packet header are not public, so there is no encoder. The next step needs a capture of a licensed source.
 
+**December 28, 2026 — the kernel fix for uneven windowed film playback works on the laptop.**
+Windowed 24 fps video on the 240 Hz panel alternated between 8 and 12 refreshes
+instead of holding 10, because the panel entered Panel Self Refresh between two
+frames. Kernel patch 0006 waits at least 60 ms instead of 25 ms. In one run per
+rate, frames two or more refreshes off fell from 96.5% to 0% at 24 fps, and from
+59.5% to 0% at 25 fps. The signed kernel `nativehdr5` is installed beside
+nativehdr4, which stays the boot default.
+[Result and limits](KERNEL_REBASE.md#december-28-2026-laptop-test).
+
 **December 28, 2026 — GStreamer `+rogdv14` is built and on hold at the owner's request.**
 It corrects the side effect described below in both `h264parse` and `h265parse`,
 and stops `h264parse` repeating the slow downstream query for some files. The

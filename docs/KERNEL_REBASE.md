@@ -4,6 +4,88 @@ Companion to [status](STATUS.md) (the running stack),
 [development](DEVELOPMENT.md) (source and review rules), and
 [operations](OPERATIONS.md) (deliberate installation and recovery).
 
+## December 27, 2026 candidate: longer self-refresh idle time
+
+Patch 0006 is a candidate, `7.3.0-15.15+nativehdr5`, on the same Ubuntu source as
+nativehdr4. It passed [a laptop test](#december-28-2026-laptop-test) on December 28.
+The boot default is still nativehdr4, patches 0001–0005.
+
+i915 lets the panel enter Panel Self Refresh (PSR) after 6 frames without an
+update. At 240 Hz that is 25 ms, shorter than the gap between two film frames.
+The patch asks for at least 60 ms: 15 frames at 240 Hz, which is also the most
+the register can hold. Nothing changes at 100 Hz or below. Above 250 Hz the time
+gets shorter again, so the fix is incomplete there. Self-refresh starts up to
+37.5 ms later in each idle period, a small power cost that is not measured.
+
+The reason is uneven windowed 24 fps video, described with its evidence limits
+in [frame-rate matching](FRAME_RATE_MATCHING.md). The independent review found
+no stale value, type or side-effect problem. It led to a corrected comment, more
+exact commit wording, and keeping the 6-frame floor where the value is read.
+Two points were open before the laptop test: that PSR is the cause, and that a
+second delay of about 1.6 ms before some commits disappears with it. If that delay
+stayed, the simulation left 24 fps alternating between 9 and 11 refreshes.
+
+The unsigned image and headers built on December 27 with the nativehdr4 recipe
+and GCC 15.3.0. The only configuration change is the local version. The two
+patched objects compile with `W=1` without warnings. All five NVIDIA
+`620.73.04` modules build against the packaged headers.
+
+| Item | Value |
+|---|---|
+| Release | `7.3.5-15-nativehdr5` |
+| GNU build ID | `1fc379b6549df407bd12a106bc243c54e95b81cd` |
+| Image SHA-256 (unsigned) | `c74d6ca74b6fb52a0f48a09049936c68a435f3f367135e734dd75345cd673d0d` |
+| Headers SHA-256 | `813e39dccb94a9898cfa594084fde65c3d01295a7e471824deb601000210f0e6` |
+
+These packages are private. The signed copy was made on the laptop on December 28. The parser's KUnit suite was not rerun: patches 0001–0005 and the
+source are the ones it passed on for nativehdr4.
+
+The changed `SHA256SUMS` line is the added patch; patches 0001–0005 are unchanged.
+The patch message says the change has not been tested on hardware. It was written
+before the laptop test below and is kept so that the patch matches the tested build.
+
+### December 28, 2026 laptop test
+
+The owner approved signing, installing and testing. Afterwards the laptop went back to nativehdr4. The image and all 6,941
+modules were signed, and both kernels stayed installed. nativehdr5 was started
+once with `grub-reboot`; its running build ID matches the table above, with Secure
+Boot on and NVIDIA `620.73.04` loaded. The same silent clips played in windowed
+and fullscreen Plurx on both kernels: one run per cell, 36 s analysed windowed and
+81 s fullscreen, with no CI job running. A first nativehdr5 pass was stopped
+and set aside because a CI job had started at boot; it is not in the table.
+
+| Cell | Two or more refreshes off, nativehdr4 | nativehdr5 | Delayed updates, nativehdr4 | nativehdr5 |
+|---|---|---|---|---|
+| Windowed 24 | 96.52% | 0.00% | 431 of 865 | 0 of 864 |
+| Windowed 24000/1001 | 96.87% | 0.46% | 431 of 863 | 0 of 863 |
+| Windowed 25 | 59.51% | 0.00% | 449 of 900 | 0 of 899 |
+| Windowed 30000/1001 | 0.28% | 0.00% | 1 of 1,079 | 0 of 1,078 |
+| Windowed 60 | 0.00% | 0.28% | 0 of 2,160 | 0 of 2,159 |
+| Fullscreen 24000/1001 | 0.36% | 0.41% | not traced | not traced |
+| Fullscreen 30000/1001 | 0.16% | 0.08% | not traced | not traced |
+
+A delayed update waited more than 2 ms between `intel_atomic_commit_work` and
+`intel_pipe_update_start`. The PSR control register read `0x81f00ee6` (6 idle
+frames) on nativehdr4 and `0x81f00eef` (15) on nativehdr5. PSR stayed enabled, no
+page flip failed, and the display state was unchanged after every run. The kernel
+logged one i915 "Atomic update failure on pipe A", during the repeated nativehdr4
+runs described below, and none on nativehdr5. The same error had occurred three
+times on nativehdr4 on December 27, before this test. Its cause is not known.
+
+- **Windowed 24 fps is mostly even, not perfect:** 785 of 863 holds are exactly 10
+  refreshes, and the rest are 9 or 11, in equal numbers.
+- **The change isolates the cause:** the two kernels differ in patch 0006 and the
+  local version only. The first nativehdr4 runs followed three days of uptime, so
+  windowed 24 and 25 were repeated on nativehdr4 after a fresh boot. The fault
+  returned: 99.30% and 60.07% of holds two or more refreshes off, with 431 of 863
+  and 449 of 899 updates delayed.
+- **The second delay is gone too:** the atomic ioctl came more than 1 ms late after
+  the GPU fence in 440 of 914 updates at 24 fps on nativehdr4, and in none on nativehdr5.
+- **Limits:** one run per cell on one panel. Windowed 60 fps varies between runs
+  (34% of holds one or more refreshes off on December 27, 0.09% and 7.69% here), so
+  its small difference is not evidence for or against the patch. Power use, resume
+  and other players were not tested. This is not the ten-minute acceptance run.
+
 ## December 17, 2026 refresh
 
 The signed Ubuntu APT index supplies `linux-source-7.3.0` at `7.3.0-15.15`.
@@ -106,11 +188,12 @@ checks confirmed `perf_event_paranoid=4`,
 | 0003 | Reject invalid physical luminance, revisions and malformed ranges |
 | 0004 | Exercise native luminance parsing through the normal EDID iterator |
 | 0005 | Preserve i915 set-context latency when VRR disables PSR |
+| 0006 | Keep the panel out of self-refresh for at least 60 ms after an update (candidate, installed beside nativehdr4; not the boot default) |
 
 The first four come from the recorded main series. Patch 0005 comes from
 `claude/i915-vrr-fastset`, repository commit `a83638c`. Authors and author
 dates are preserved; no human signoff or upstream acceptance was added.
-All five apply without conflicts to the selected Ubuntu source.
+All five apply without conflicts to the selected Ubuntu source; 0006 is newer and described above.
 
 Independent review corrected patch 0005 to validate PSR setup timing before
 recording VRR as the reason PSR is disabled. Otherwise, a timing-ineligible
