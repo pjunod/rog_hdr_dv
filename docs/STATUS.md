@@ -30,7 +30,8 @@ rate, frames two or more refreshes off fell from 96.5% to 0% at 24 fps, and from
 59.5% to 0% at 25 fps. The signed kernel `nativehdr5` has been the laptop's boot
 default since December 30 and passed one 60-second sleep and wake. nativehdr4
 stays installed as the fallback.
-[Result and limits](KERNEL_REBASE.md#december-28-2026-laptop-test).
+[Result and limits](KERNEL_REBASE.md#december-28-2026-laptop-test) ·
+[sleep check](KERNEL_REBASE.md#december-30-2026-boot-default-and-sleep-check).
 
 **December 28, 2026 — GStreamer `+rogdv14` is built and on hold at the owner's request.**
 It corrects the side effect described below in both `h264parse` and `h265parse`,

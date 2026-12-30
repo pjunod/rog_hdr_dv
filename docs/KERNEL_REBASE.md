@@ -95,10 +95,11 @@ times on nativehdr4 on December 27, before this test. Its cause is not known.
 - **Sleep:** one 60-second s2idle suspend through systemd, on AC power, with an
   external HDMI display connected and nothing playing. `suspend_stats` counted one
   success and no failure, with 58.3 s in the hardware sleep state. The clock alarm
-  woke the laptop. Wi-Fi, the NVIDIA driver, the panel and the desktop session came
-  back, and the kernel logged no error.
+  woke the laptop. Wi-Fi, the NVIDIA driver and the same signed-in session came back,
+  and the panel's output was enabled. Nobody checked the picture by eye. The journal
+  had no error-priority entry in the minutes after the wake.
 - **Not covered:** repeated or long sleeps, battery power, lid close, and sleep during
-  playback. The laptop's sleep targets are normally masked because it runs CI jobs;
+  playback. The laptop's sleep targets are normally masked;
   they were unmasked for this test and masked again.
 
 ## December 17, 2026 refresh
