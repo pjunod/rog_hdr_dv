@@ -791,7 +791,7 @@ No verdict. The stock pass started at 00:01 and was stopped after 14 of 73 cells
 
 **[measured]** The cause is confirmed, and WebKitGTK patch 0021 fixes it. Our WebKit prefers half-float page buffers. GDK has no opaque half-float dmabuf format, so GTK cannot mark the page opaque and Mutter finds no window it may use variable refresh for. The patch appends a black node of the same size under an opaque page. GTK then puts an opaque black surface below the page, and Mutter accepts the pair.
 
-Method: the locked, idle desktop was signed out and in for each window. MiniBrowser played fullscreen SDR-page clips of the HDR10 fixtures for about 30 s each, on the installed Mutter (not vrrrepeat13). The fixed runs loaded the `+rogdv10` library from a private folder, so nothing was installed.
+Method: the locked, idle desktop was signed out and in for each window. MiniBrowser played the matrix's silent looping fixture pages fullscreen, about 30 s each, on the installed Mutter (not vrrrepeat13). The fixed runs loaded the `+rogdv10` library from a private folder, so nothing was installed.
 
 | Run | Rate | VRR on the panel | Frames within 1 ms of ideal | p5–p95 (ms) |
 |---|---|---|---|---|
