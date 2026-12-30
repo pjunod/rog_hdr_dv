@@ -46,7 +46,7 @@ OpenRaft 0.10, and Cinema's copy is older.
 | Unit | Source (row in `PLURX-PATCH.md`) | Disposition | Upstream, and what remains |
 |---|---|---|---|
 | HQ-28: hold a committed entry that this node's own storage refuses | hiqlite 43 | Discussion draft | Still present, and the most serious here. The applied index moves before the statement runs, so a node with a full disk can skip an entry and stay different from its peers. The fix is large; open an issue with a full-disk reproduction first. |
-| HQ-29: keep the SQLite writer alive when a reply's receiver is gone | hiqlite 32 | Ready for human review | [Kit](../hiqlite/README.md) unit 08, ported after this audit. The writer panicked if the Raft apply waiting for its reply was cancelled. |
+| HQ-29: keep the SQLite writer alive when a reply's receiver is gone | hiqlite 32 | Held | [Kit](../hiqlite/README.md) unit 08, ported after this audit. The writer panicked if the Raft apply waiting for its reply was cancelled. The maintainer turned the same change down in PR 359, so [an issue](../hiqlite/08-abandoned-writer-replies/ISSUE.md) comes first. |
 | HQ-30: a snapshot build does not panic after the SQL writer has stopped | hiqlite 34 | Held | Partly fixed. Shutdown now returns an error, but the build still panics on a closed channel. Port only that part. |
 | HQ-31: serve on sockets the caller has already bound | hiqlite 36 | Discussion draft | Not available upstream. A new option, not a bug fix. |
 | HQ-32: deliver answers the old leader still owes after a leader change | hiqlite 41 | Discussion draft | Still present: one forwarded request fails every other request in flight. The change is large; agree the contract first. |

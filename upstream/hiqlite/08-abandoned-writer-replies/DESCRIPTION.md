@@ -19,6 +19,11 @@ This logs an abandoned reply, including the error it carried, and goes on. The
 result of the request stands either way. The writer of the external state
 machine already ignores abandoned replies.
 
+## Earlier review
+
+#359 first made the writer ignore these replies too. That part was taken out in
+review, because the panic is deliberate. Here every abandoned reply is logged.
+
 ## Not covered
 
 - A process that exits right after dropping the runtime can still end before

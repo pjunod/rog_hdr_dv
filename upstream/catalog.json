@@ -2274,17 +2274,18 @@
     },
     {
       "id": "HQ-29",
-      "disposition": "ready-for-human-review",
+      "disposition": "held",
       "artifacts": [
         "upstream/hiqlite/manifest.json",
         "upstream/hiqlite/08-abandoned-writer-replies/DESCRIPTION.md",
+        "upstream/hiqlite/08-abandoned-writer-replies/ISSUE.md",
         "upstream/hiqlite/README.md",
         "upstream/december-2026/FULL_AUDIT.md"
       ],
       "evidence": [
         "evidence/upstream-hiqlite-abandoned-replies-20261230.json"
       ],
-      "notes": "unit 08: ported to current hiqlite and tested there. A node whose runtime stopped during a write panicked and left its crash marker; with the fix it shuts down cleanly. Upstream's suites pass without S3. S3, MSRV, FIPS, example, Linux and Windows checks were not run. Open it as a draft after your approval."
+      "notes": "unit 08: on hold. The maintainer had the same change removed from hiqlite PR 359 in August 2026, because the panic is deliberate, and asked for a reproduction and its cause. One now exists: a node whose runtime stops during a write panics and leaves its crash marker. Review and post the drafted issue first; the tested patch waits for the answer."
     },
     {
       "id": "HQ-30",

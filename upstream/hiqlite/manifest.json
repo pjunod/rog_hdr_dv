@@ -144,8 +144,9 @@
       "patches": [
         "08-abandoned-writer-replies/0001-08-abandoned-writer-replies.patch"
       ],
-      "status": "ready-for-human-review",
+      "status": "design-hold",
       "blockers": [
+        "Maintainer's answer to the drafted issue: the same change was turned down in hiqlite PR 359 in August 2026",
         "Explicit local human approval before Draft PR; leave Ready for Review to a human",
         "Complete just verify or name its unrun S3, MSRV, minimal-version, FIPS and example checks"
       ],
