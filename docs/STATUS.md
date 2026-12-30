@@ -1,5 +1,12 @@
 # Status — what is working and what remains
 
+**December 30, 2026 — the laptop's sound packages are cleared for automatic publication.**
+The owner cleared the spatial speaker service `0.1.0~rog24`, which the ROG already
+runs, and the `+rogaudio2` rebuilds of PipeWire and WirePlumber, which nobody has
+listened to. The repository host takes these three, and later releases of them,
+once it has this manifest. Installing them stays a separate, attended step.
+[Rules, limits and rollback](PACKAGE_DELIVERY.md#automatic-publication).
+
 **December 30, 2026 — the upstream inventory now covers Cinema and rog_audio.**
 Twenty-two entries join the [submission ledger](UPSTREAM_SUBMISSIONS.md), now 182 across
 34 destinations: ten held, six discussion drafts, five already fixed or replaced

@@ -635,7 +635,7 @@ class AutomaticIntakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state, patch.object(
                 auto_publish.forgejo_release, "project_release_api", side_effect=api) as opened:
             self.assertEqual(auto_publish.intake(self.manifest, Path(state), "", ""), 1)
-        self.assertEqual([call.args[1] for call in opened.call_args_list], ["plurx", "rog_audio", "rog_hdr_dv", "rog_hdr_dv"])
+        self.assertEqual([call.args[1] for call in opened.call_args_list], ["plurx"] + ["rog_audio"] * 4 + ["rog_hdr_dv"] * 2)
 
     def test_files_swapped_during_the_download_are_refused(self):
         for number, asset in enumerate(self.release["assets"]):
