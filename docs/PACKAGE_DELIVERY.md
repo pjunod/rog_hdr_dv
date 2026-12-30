@@ -392,6 +392,8 @@ in the same run. A machine that updates between them is offered the new library
 with the old Mutter; the packages' own dependencies decide whether apt allows
 that pair. If the library release has to be retried, Mutter waits for it; if it is
 refused, Mutter is still published.
+The same holds for `rog_audio`: while one of its four releases is being retried, the
+others wait. If the publish service keeps failing, fix that release first.
 
 **Rolling back.** The switch below does not take the publisher's lock. Stop the
 timer, wait until both services print `inactive` or `failed` (a running one prints
