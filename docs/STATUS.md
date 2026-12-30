@@ -27,8 +27,9 @@ Windowed 24 fps video on the 240 Hz panel alternated between 8 and 12 refreshes
 instead of holding 10, because the panel entered Panel Self Refresh between two
 frames. Kernel patch 0006 waits at least 60 ms instead of 25 ms. In one run per
 rate, frames two or more refreshes off fell from 96.5% to 0% at 24 fps, and from
-59.5% to 0% at 25 fps. The signed kernel `nativehdr5` is installed beside
-nativehdr4, which stays the boot default.
+59.5% to 0% at 25 fps. The signed kernel `nativehdr5` has been the laptop's boot
+default since December 30 and passed one 60-second sleep and wake. nativehdr4
+stays installed as the fallback.
 [Result and limits](KERNEL_REBASE.md#december-28-2026-laptop-test).
 
 **December 28, 2026 — GStreamer `+rogdv14` is built and on hold at the owner's request.**
