@@ -1365,7 +1365,7 @@
           "reason": "The case-insensitive Git import omitted the uppercase URL sibling. Packaging preserves the complete official archive documentation; reviewed Source and Tools tree identities are unchanged."
         }
       },
-      "candidate_status": "Twenty-one-patch candidate. Patch twenty-one marks an opaque page as opaque when its buffer format has alpha, so an ordinary fullscreen page can get variable refresh. An incremental test build passed the recipe verifier; laptop acceptance and a clean release build are pending. The installed release is +rogdv9, built from the first twenty patches.",
+      "candidate_status": "Twenty-one-patch candidate. Patch twenty-one marks an opaque page as opaque when its buffer format has alpha, so an ordinary fullscreen page can get variable refresh. An incremental test build passed the recipe verifier; on the laptop it turned variable refresh on at 23.976, 24 and 60 fps. Held from release: with the installed Mutter, 24 fps spacing got less even, so it needs a repeat-series Mutter and a clean build first. The installed release is +rogdv9, built from the first twenty patches.",
       "candidate_package_version": "2.52.6-1ubuntu1.1+rogdv10",
       "previous_candidate_commit": "277f494d00f76fab52e2056469ee847396ccf577",
       "previous_candidate_tree": "9676b87e977c8f1e13f73044f28aa3a5b3715712"

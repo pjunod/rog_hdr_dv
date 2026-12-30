@@ -13,8 +13,10 @@ package set only; see [status](../../docs/STATUS.md) and
 The recipe below rebases the original seventeen product patches, the reviewed
 YUV colour correction (private-header registration and YUV-only shader
 precision) and patch 0021 onto Ubuntu `2.52.6-1ubuntu1.1`, preserving its
-NVIDIA shared-memory fallback correction. Patch 0021 is meant to let an ordinary
-fullscreen page use variable refresh; it does nothing for native HDR video.
+NVIDIA shared-memory fallback correction. Patch 0021 lets an ordinary
+fullscreen page use variable refresh; it does nothing for native HDR video. Do
+not release it before a Mutter that spaces panel repeats evenly
+([why](../../docs/FRAME_RATE_MATCHING.md#december-30--webkit-fullscreen-and-variable-refresh)).
 The first twenty patches are unchanged. The replay receipt here still covers
 `+rogdv9`; there is none for `+rogdv10` yet. Current binary compilation, focused tests,
 package binding and runtime acceptance remain pending. Optical, full-film
