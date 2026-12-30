@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-26",
+  "updated": "2026-12-30",
   "original_inventory_entries": 85,
   "addenda_entries": 5,
   "items": [
@@ -1170,7 +1170,7 @@
         "evidence/gdk-display-target-runtime-20261107.json",
         "evidence/upstream-refresh-20261109.json"
       ],
-      "notes": "Existing shared Wayland color manager owns feedback; default target discovery remains separate from experimental content rendering. Copies physical primaries/black/peak/reference and rejects invalid generations. Native startup, late-manager and reentrant destruction controls passed on pinned Ubuntu source. Agree GTK public API, per-output move/spanning/hotplug coverage and current upstream port. Split unrelated coordinate fix GTK-2 out of the combined source patch.",
+      "notes": "Existing shared Wayland color manager owns feedback; default target discovery remains separate from experimental content rendering. Copies physical primaries/black/peak/reference and rejects invalid generations. Native startup, late-manager and reentrant destruction controls passed on pinned Ubuntu source. Agree GTK public API, per-output move/spanning/hotplug coverage and current upstream port. Split unrelated coordinate fix GTK-2 out of the combined source patch. December 30: GTK patches 0017, 0018, 0020 and 0022 belong here too.",
       "project": "GTK / GDK",
       "title": "Expose immutable per-surface preferred display targets with lifecycle invalidation",
       "effort": "rog_hdr_dv",
@@ -1249,7 +1249,7 @@
         "evidence/gtkvideo-final-combined-20261108.json",
         "evidence/upstream-refresh-20261109.json"
       ],
-      "notes": "Each realized view has copied target, lease and mapper; original pictures retained before playsink and stale stream/caps/view/target generations rejected. Default Vulkan two-view paused616→308→616 exact-return, source replacement, one-view destruction and absent/incompatible/incomplete SDK SDR startup pass. Agree generic upstream mapper/destination integration rather than sending the private provider or distribution SDK coupling. No private mapper equations or implementation belong in submission.",
+      "notes": "Each realized view has copied target, lease and mapper; original pictures retained before playsink and stale stream/caps/view/target generations rejected. Default Vulkan two-view paused616→308→616 exact-return, source replacement, one-view destruction and absent/incompatible/incomplete SDK SDR startup pass. Agree generic upstream mapper/destination integration rather than sending the private provider or distribution SDK coupling. No private mapper equations or implementation belong in submission. December 30: GTK patches 0013 and 0015 belong here too.",
       "project": "GTK / GDK",
       "title": "Bind original video pictures and asynchronous target regrading to each GtkVideo view",
       "effort": "rog_hdr_dv",
@@ -1598,7 +1598,7 @@
         "evidence/gstreamer-dovi-producers-native-20261107.json",
         "evidence/upstream-refresh-20261109.json"
       ],
-      "notes": "Owned resolved snapshot follows VA surface through reordering, flush/config generations and visible crop. Native gap/reorder/seek/lifetime/conformance and transform controls exist. Depends on proposed public snapshot/resolver API; does not itself establish mapped FEL output.",
+      "notes": "Owned resolved snapshot follows VA surface through reordering, flush/config generations and visible crop. Native gap/reorder/seek/lifetime/conformance and transform controls exist. Depends on proposed public snapshot/resolver API; does not itself establish mapped FEL output. December 30: patches 0006, 0008 and 0010, and the VA part of 0012, belong here too.",
       "project": "GStreamer",
       "title": "Associate native VA Dolby state with the decode-order surface",
       "effort": "rog_hdr_dv",
@@ -1615,7 +1615,7 @@
         "evidence/gstreamer-nvidia-picture-qualification.json",
         "evidence/upstream-refresh-20261109.json"
       ],
-      "notes": "Nine producer controls cover avdec/VA/NV; 95-picture config transitions retain normalized pixels; ordinary HEVC gains no Dolby metadata; transformations drop stale provenance. Depends on upstream snapshot/resolver design. Strip dependency/quilt wrappers. Native GStreamer P7 FEL reconstruction remains unfinished separately.",
+      "notes": "Nine producer controls cover avdec/VA/NV; 95-picture config transitions retain normalized pixels; ordinary HEVC gains no Dolby metadata; transformations drop stale provenance. Depends on upstream snapshot/resolver design. Strip dependency/quilt wrappers. Native GStreamer P7 FEL reconstruction remains unfinished separately. December 30: patches 0005, 0015 and 0017, and the NVDEC part of 0012, belong here too.",
       "project": "GStreamer",
       "title": "Keep picture-owned Dolby provenance and conformance geometry in NVDEC",
       "effort": "rog_hdr_dv",
@@ -1901,7 +1901,7 @@
         "evidence/mpv-composition-report-vaapi-20261221.json",
         "evidence/mpv-composition-report-nvdec-20261222.json"
       ],
-      "notes": "Extends this project's private provider property (patches 0010-0012); not in upstream mpv, as MPV-3. Late December: 0021 adds a second private property, native-dovi-import-state, and a zero-residual level on the first."
+      "notes": "Extends this project's private provider property (patches 0010-0012); not in upstream mpv, as MPV-3. Late December: 0021 adds a second private property, native-dovi-import-state, and a zero-residual level on the first. December 30: patches 0006 and 0007 add the same private properties."
     },
     {
       "id": "WK-3",
@@ -2165,7 +2165,7 @@
         "evidence/upstream-small-ports-20261226.json",
         "evidence/gstreamer-h265parse-review-20261228.json"
       ],
-      "notes": "Ported to current main, then revised on December 28 after an independent model review: it now also queries again after a reconfigure event, which the first port lost. The new tests fail without the change (8 repeated queries) and pass with it. GStreamer wants descriptions in your own words and refuses sign-offs. h264parse has the same comparison, not changed here."
+      "notes": "Ported to current main, then revised on December 28 after an independent model review: it now also queries again after a reconfigure event, which the first port lost. The new tests fail without the change (8 repeated queries) and pass with it. GStreamer wants descriptions in your own words and refuses sign-offs. Downstream patch 0025 makes the same change to h264parse; this kit does not."
     },
     {
       "id": "GSH-1",
@@ -2179,6 +2179,210 @@
         "evidence/gnome-shell-unredirect-20261222.json"
       ],
       "notes": "Florian Müllner's upstream commits from GNOME Shell !4470, both present on main (read December 26). Nothing to submit; drop the patches once Ubuntu ships them."
+    },
+    {
+      "id": "PW-1",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Still present. An encoded sink with no buffer writes nothing, so the device underruns and restarts until it is suspended. Rebase: the non-mmap silence code changed. Test interrupt mode first, where a source review found a possible repeated wakeup. Evidence: 88 stale bursts before and one silence after on `snd-aloop`; no restarts on one laptop and television."
+    },
+    {
+      "id": "WP-1",
+      "disposition": "superseded",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Development code replaced this module and waits for the server before it reports the ports. The 0.5 branch still has the race; a backport there is the only thing left to offer."
+    },
+    {
+      "id": "CAV-4",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Still present. The channel number overwrites the event's ID, `active` is never read and only position is applied. Only the ID fix can go first: the gain and activity change needs CAV-5's code and its ramp rule. No commit messages yet."
+    },
+    {
+      "id": "CAV-5",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Upstream documents a ramp that ends at the event. Ours starts there, because the tool that wrote our files stores a start and a length. Settle what the format says before proposing it."
+    },
+    {
+      "id": "FF-8",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Still present: the muxer writes zeros there. Adding a field to a public struct needs an APIchanges entry and a minor version bump. Add a remux test."
+    },
+    {
+      "id": "JF-5",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Partly present: a zero scene peak is corrected only when the filter initializes, not on later frames. Our patch covers BT.2390 to SDR without an enhancement layer only. Check whether the shared helper is the better place, and read jellyfin-ffmpeg PR 774, which touches these filters."
+    },
+    {
+      "id": "DV-7",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Still present: one unknown level makes the whole RPU unreadable. Port with the round-trip tests. Open dovi_tool PR 362 adds types for levels 15 to 18 but still refuses other levels; ask there first."
+    },
+    {
+      "id": "MPV-19",
+      "disposition": "superseded",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md",
+        "patches/mpv-fel-system-dv/0009-stop-dispatching-Wayland-events-after-a-fatal-display-error.patch"
+      ],
+      "evidence": [],
+      "notes": "mpv master now leaves that loop when dispatch fails. Drop the patch when the packaged mpv includes it."
+    },
+    {
+      "id": "MPV-20",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md",
+        "patches/mpv-fel-system-dv/0008-keep-describing-a-Wayland-Vulkan-window-colour-without-a-hint.patch"
+      ],
+      "evidence": [],
+      "notes": "The no-hint path on master still clears the description. The code around it was rewritten, so this needs a new patch and a fresh reproduction on a driver that then takes over the surface's colour management. Related to MPV-4."
+    },
+    {
+      "id": "HQ-28",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Still present, and the most serious here. The applied index moves before the statement runs, so a node with a full disk can skip an entry and stay different from its peers. The fix is large; open an issue with a full-disk reproduction first."
+    },
+    {
+      "id": "HQ-29",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Still present: the writer panics if the Raft apply waiting for its reply was cancelled. The smallest first change here."
+    },
+    {
+      "id": "HQ-30",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Partly fixed. Shutdown now returns an error, but the build still panics on a closed channel. Port only that part."
+    },
+    {
+      "id": "HQ-31",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Not available upstream. A new option, not a bug fix."
+    },
+    {
+      "id": "HQ-32",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Still present: one forwarded request fails every other request in flight. The change is large; agree the contract first."
+    },
+    {
+      "id": "HQ-33",
+      "disposition": "superseded",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Heartbeats now have their own sockets, and leader reads are confirmed through them. Votes and replication still dial per client. Cinema keeps the patch while it uses OpenRaft 0.9."
+    },
+    {
+      "id": "WAL-4",
+      "disposition": "superseded",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "Upstream no longer panics and releases its lock file. It still stops the writer, on purpose, after an abandoned vote reply; ours keeps running. An abandoned shutdown reply is tolerated."
+    },
+    {
+      "id": "OR-1",
+      "disposition": "superseded",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "OpenRaft 0.10 queues ranges, through channels that are bounded by default. The 0.9 branch still loads every entry."
+    },
+    {
+      "id": "OR-POL",
+      "disposition": "excluded",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md"
+      ],
+      "evidence": [],
+      "notes": "OpenRaft 0.10 has its own optional pre-vote. The delay is Cinema policy."
+    },
+    {
+      "id": "MUT-R",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md",
+        "patches/ubuntu-mutter/0108-color-encode-native-SDR-over-a-declared-physical-range.patch"
+      ],
+      "evidence": [],
+      "notes": "Depends on the declared targets in MUT-H and MUT-J. Current Mutter was not read."
+    },
+    {
+      "id": "WK-5",
+      "disposition": "discussion-draft",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md",
+        "patches/ubuntu-webkitgtk-native-hdr/0002-skia-preserve-image-profiles-and-png16.patch"
+      ],
+      "evidence": [],
+      "notes": "Fourteen patches, several of whose messages say they were untested when written. Current WebKit was not read. Raise the design before any port."
+    },
+    {
+      "id": "SHT-1",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md",
+        "packaging/gstreamer-gtk-dovi/0009-showtime-identify-the-current-MPRIS-track.patch"
+      ],
+      "evidence": [],
+      "notes": "Still present: SetPosition ignores the track ID, and loaded media publishes none. Port to main and test with an MPRIS client."
+    },
+    {
+      "id": "SHT-2",
+      "disposition": "held",
+      "artifacts": [
+        "upstream/december-2026/FULL_AUDIT.md",
+        "packaging/gstreamer-gtk-dovi/0010-showtime-wait-for-subtitle-stream-discovery.patch"
+      ],
+      "evidence": [],
+      "notes": "Still present: opening a file selects subtitle 0 before the file has loaded. Port to main. Open merge requests 70 and 85 also change subtitle selection; read them first."
     }
   ],
   "refresh_entries": 35,
@@ -2187,5 +2391,6 @@
   "audit_source_commit": "ac82059c3ce8262689e8179436fcf2aeda2b62aa",
   "december_entries": 23,
   "late_december_entries": 10,
-  "late_december_ports": 3
+  "late_december_ports": 3,
+  "full_audit_entries": 22
 }

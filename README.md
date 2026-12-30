@@ -248,6 +248,7 @@ has the remote and branch rules.
 | Document | Answers |
 |---|---|
 | [Dolby Vision over HDMI](docs/DV_HDMI.md) | Television output, player-led and TV-led: sink model, staged route and limits |
+| [TV-led Dolby Vision tunnel](docs/DV_HDMI_TUNNEL.md) | What public sources specify, what is missing, and how to read a capture |
 | [Open display management](docs/OPEN_DV_DISPLAY_MANAGEMENT.md) | The full-fidelity open Dolby Vision target and what it requires |
 | [Measurement-driven development](docs/MEASUREMENT_DRIVEN_DEVELOPMENT.md) | How the mapping is derived from reference measurements, and the rules |
 | [Historical mapping](docs/SQRTSUM_PQ_Y_POST.md) · [ABI368 delivery](docs/MAPPING_ABI368_DELIVERY.md) | Earlier frozen candidate and its source-bound evidence; not the current plurx Player product |
@@ -291,7 +292,7 @@ has the remote and branch rules.
 | Document | Answers |
 |---|---|
 | [Development](docs/DEVELOPMENT.md) | Reconstructing source, proving changes, remotes and branches |
-| [Upstream submissions](docs/UPSTREAM_SUBMISSIONS.md) · [November review](upstream/november-2026/README.md) · [submission kits](upstream/README.md) | 160 tracked entries across 30 upstream destinations, source/evidence boundaries and remaining preparation |
+| [Upstream submissions](docs/UPSTREAM_SUBMISSIONS.md) · [November review](upstream/november-2026/README.md) · [submission kits](upstream/README.md) | 182 tracked entries across 34 upstream destinations, source/evidence boundaries and remaining preparation |
 | [Operations](docs/OPERATIONS.md) | Inspecting the laptop safely and keeping recovery possible |
 | [Review](docs/REVIEW.md) | Adversarial review findings and their dispositions |
 | [Provenance](docs/PROVENANCE.md) | Where imported work came from and how to read its evidence |
