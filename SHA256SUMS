@@ -388,7 +388,7 @@ b91d3320722f45d7cf4547e7766f0f02c65bf35e1ba31416b989d11664c0002a  patches/ubuntu
 6a95e9a4a5f153d5738ff3594815402c90bb55676639356f3cfbfd70cc7768bf  patches/ubuntu-webkitgtk-native-hdr/0018-webkit-preserve-YUV-range-and-independent-colorimetry.patch
 3ab923795f3025e6333490a7443cc31142c2efe5910accc5ba1be3d13b95d4bd  patches/ubuntu-webkitgtk-native-hdr/0019-cmake-register-YUV-private-headers.patch
 f3c18bb5dcd9a49bbd2985399e18368662f3a0bb266696f4ff4473b387d78b09  patches/ubuntu-webkitgtk-native-hdr/0020-texmap-preserve-YUV-shader-sampling-precision.patch
-dda0e3939342657d552e33311bb5e57c7cf189558515cc67a3a47f647b46949d  patches/ubuntu-webkitgtk-native-hdr/0021-webkit-mark-opaque-pages-with-alpha-buffers-as-opaque.patch
+9fc4a27a3d10a1dd6d427e571ec29ec373a942638da7c333c9c9ec3d942fecbb  patches/ubuntu-webkitgtk-native-hdr/0021-webkit-mark-opaque-pages-with-alpha-buffers-as-opaque.patch
 a06b4b8cc5387af2936d409a04687d53817a9e3320d64c34086ada3355f716cf  patches/ubuntu-network-manager-suspend/0001-keep-network-filesystem-devices-up-through-suspend.patch
 7662742bbe4578c61423ed55a82e57b5bd987eaa52e60f9c1aa12e0a82ff7ffb  patches/ubuntu-gst-plugins-good-dovi/0009-tests-guard-retained-Ubuntu-RTP-channel-layout-bounds.patch
 310b78e8ab2afecada690552adca0ba40106aaf0c9a2abd3d734cbd7c3512ff0  patches/ubuntu-gst-plugins-good-dovi/0010-flacdec-preserve-authored-channel-positions.patch

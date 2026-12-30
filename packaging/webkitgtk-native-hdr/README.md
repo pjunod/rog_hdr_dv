@@ -1,7 +1,7 @@
 # WebKitGTK packages — replay the reviewed GTK4 source on Ubuntu
 
 **Status:** current Ubuntu source replay prepared; binary and runtime
-qualification pending · **Updated:** 2026-11-20
+qualification pending · **Updated:** 2026-12-30
 
 The historical WebKit7 nineteen-case focused run and separately declared
 software-Mesa legacy scenario passed, followed by private-compositor import/fallback checks and a bounded
@@ -10,9 +10,13 @@ that installed correction. Those receipts qualify the historical source and
 package set only; see [status](../../docs/STATUS.md) and
 [image-colour acceptance](../../docs/GTK_WEBKIT_IMAGE_COLOUR.md).
 
-The recipe below rebases the original seventeen product patches plus the reviewed YUV colour correction with private-header registration and YUV-only shader precision, and the opaque-page fix for fullscreen variable refresh, onto Ubuntu
-`2.52.6-1ubuntu1.1`, preserving its NVIDIA shared-memory fallback correction.
-No product patch bytes changed. Current binary compilation, focused tests,
+The recipe below rebases the original seventeen product patches, the reviewed
+YUV colour correction (private-header registration and YUV-only shader
+precision) and patch 0021 onto Ubuntu `2.52.6-1ubuntu1.1`, preserving its
+NVIDIA shared-memory fallback correction. Patch 0021 is meant to let an ordinary
+fullscreen page use variable refresh; it does nothing for native HDR video.
+The first twenty patches are unchanged. The replay receipt here still covers
+`+rogdv9`; there is none for `+rogdv10` yet. Current binary compilation, focused tests,
 package binding and runtime acceptance remain pending. Optical, full-film
 and every-frame acceptance remain separate; encrypted DRM/CDM browser
 delivery is outside this recipe's clear-video scope.

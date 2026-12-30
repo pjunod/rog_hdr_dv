@@ -1313,8 +1313,8 @@
       "component": "ubuntu-webkitgtk-native-hdr",
       "base_commit": "52e6d6acaeb608dcdc2b7950a4f72183dba960d7",
       "base_tree": "6365406c9499327edcdbb5e73fe126ab481fa440",
-      "candidate_commit": "cdfb3c1075fbe2f4a44dc9a81a5491affca860dc",
-      "candidate_tree": "6452e50c5a9bbf9db3b7622619b133c16c176fb1",
+      "candidate_commit": "32963e96cb32c3c753e4f157dd276754d85c3d06",
+      "candidate_tree": "efeae103f86040798282cbc73e3a26ecfe33d386",
       "patch_count": 21,
       "patch_order": [
         "0001-webkitgtk-clear-video-and-native-hdr.patch",
@@ -1365,7 +1365,7 @@
           "reason": "The case-insensitive Git import omitted the uppercase URL sibling. Packaging preserves the complete official archive documentation; reviewed Source and Tools tree identities are unchanged."
         }
       },
-      "candidate_status": "Twenty-one-patch candidate. Patch twenty-one marks an opaque page as opaque when its buffer format has alpha, so a fullscreen page can get direct scanout and variable refresh. Build, package and laptop acceptance are pending. The installed release is +rogdv9, built from the first twenty patches.",
+      "candidate_status": "Twenty-one-patch candidate. Patch twenty-one marks an opaque page as opaque when its buffer format has alpha, so an ordinary fullscreen page can get variable refresh. An incremental test build passed the recipe verifier; laptop acceptance and a clean release build are pending. The installed release is +rogdv9, built from the first twenty patches.",
       "candidate_package_version": "2.52.6-1ubuntu1.1+rogdv10",
       "previous_candidate_commit": "277f494d00f76fab52e2056469ee847396ccf577",
       "previous_candidate_tree": "9676b87e977c8f1e13f73044f28aa3a5b3715712"

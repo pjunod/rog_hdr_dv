@@ -1,4 +1,4 @@
-From cdfb3c1075fbe2f4a44dc9a81a5491affca860dc Mon Sep 17 00:00:00 2001
+From 32963e96cb32c3c753e4f157dd276754d85c3d06 Mon Sep 17 00:00:00 2001
 From: Claude <claude@invalid>
 Date: Wed, 30 Dec 2026 16:17:43 -0500
 Subject: [PATCH] webkit: mark an opaque page as opaque when its buffer has
@@ -7,12 +7,13 @@ Subject: [PATCH] webkit: mark an opaque page as opaque when its buffer has
 Coordinated pages prefer half-float buffers, and GDK has no opaque
 half-float dmabuf format, so an opaque page is imported with alpha. GTK
 then clears the opaque region of the offloaded page surface, and Mutter
-refuses direct scanout and variable refresh for a fullscreen page.
+keeps variable refresh off for a fullscreen page.
 
 Append a black node with the page's bounds below the texture when the
 page background is opaque and the buffer format has alpha. GTK turns that
-into an opaque black surface below the page. Half-float precision and
-transparent web views are unchanged.
+into an opaque black surface below the page. Pages stay half-float, and
+transparent web views get no black node. Native HDR video frames are not
+offloaded by GTK, so they gain nothing from this.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
@@ -20,7 +21,7 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  1 file changed, 33 insertions(+)
 
 diff --git a/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.cpp b/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.cpp
-index 60d5f55f..2e7e660c 100644
+index 60d5f55f..335f807d 100644
 --- a/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.cpp
 +++ b/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.cpp
 @@ -101,6 +101,30 @@ static bool isFloatingPointBufferFormat(uint32_t format)
@@ -59,9 +60,9 @@ index 60d5f55f..2e7e660c 100644
  
      if (auto* texture = this->texture()) {
 +        // GDK has no opaque half-float dmabuf format, so an opaque page can be in a buffer with
-+        // alpha. GTK then can't mark the offloaded page as opaque, and the compositor can't use
-+        // direct scanout or variable refresh for it. A black node with the same bounds below the
-+        // page makes GTK put an opaque black surface under it, without changing how it looks.
++        // alpha. GTK then can't mark the offloaded page as opaque, and Mutter keeps variable
++        // refresh off for it. A black node with the same bounds below the page makes GTK put an
++        // opaque black surface under it. The result is the same as with an opaque buffer format.
 +        const auto& backgroundColor = m_webPage->backgroundColor();
 +        if ((!backgroundColor || backgroundColor->isOpaque()) && bufferFormatHasAlpha(description().fourcc)) {
 +            static constexpr GdkRGBA black { 0, 0, 0, 1 };
