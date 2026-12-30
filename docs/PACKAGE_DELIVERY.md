@@ -347,8 +347,9 @@ These sources still have to be built by hand:
 
 ### Automatic publication
 
-Four sources are published without an operator: `plurx-player`,
-`rog-audio-easyeffects`, `libdisplay-info` and `mutter`. A channel's
+Seven sources are published without an operator: `plurx-player`,
+`rog-audio-easyeffects`, `pipewire`, `wireplumber`, `rog-audio-spatial`,
+`libdisplay-info` and `mutter`. A channel's
 `automatic` entry in the manifest names its sources, in publication order, and
 the workflow that builds each one.
 Kernels, the Cinema Jellyfin runtime and every other source still need the
@@ -380,7 +381,7 @@ than those of one automatic source, and any version that is not newer.
 these projects, so a merge is the only evidence of review. `rog_audio` and
 `rog_hdr_dv` have no pull-request check; the packaging run is their only test. A person or token with
 write access to a project could replace a file during that project's build.
-A compromised intake account could offer a false build of these four sources,
+A compromised intake account could offer a false build of these seven sources,
 but of nothing else.
 
 A re-run build starts a new upload window, so files kept from its first

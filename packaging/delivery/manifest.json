@@ -46,7 +46,10 @@
       "tag_prefix": "rog-audio-easyeffects-deb-",
       "automatic": {
         "sources": {
-          "rog-audio-easyeffects": "easyeffects-apt.yml"
+          "rog-audio-easyeffects": "easyeffects-apt.yml",
+          "pipewire": "audio-apt.yml",
+          "wireplumber": "audio-apt.yml",
+          "rog-audio-spatial": "audio-apt.yml"
         }
       }
     }
