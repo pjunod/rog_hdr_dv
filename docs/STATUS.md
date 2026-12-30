@@ -1,5 +1,10 @@
 # Status — what is working and what remains
 
+**December 30, 2026 — 22 sources stay hand-built.**
+The owner accepted them as known exceptions to building every package in CI. The
+other nine `rog_hdr_dv` sources in the delivery manifest are rebuilt in CI.
+[Which, and why](PACKAGE_DELIVERY.md#packages-rebuilt-in-ci).
+
 **December 30, 2026 — the laptop's sound packages are cleared for automatic publication.**
 The owner cleared the spatial speaker service `0.1.0~rog24`, which the ROG already
 runs, and the `+rogaudio2` rebuilds of PipeWire and WirePlumber, which nobody has
