@@ -1,9 +1,9 @@
 {
   "source_package": "webkit2gtk",
   "source_version": "2.52.6-1ubuntu1.1",
-  "package_version": "2.52.6-1ubuntu1.1+rogdv9",
+  "package_version": "2.52.6-1ubuntu1.1+rogdv10",
   "base_commit": "52e6d6acaeb608dcdc2b7950a4f72183dba960d7",
-  "candidate_commit": "721aa99fe6bed5a221a88488983c71c44173f18d",
+  "candidate_commit": "cdfb3c1075fbe2f4a44dc9a81a5491affca860dc",
   "common": {
     "CMakeLists.txt": "a2fb62f292bf01ac52a6edb2625f09a4aec6d6a5",
     "NEWS": "102aea99cab1a5689e55926c23892b272a00270a",
@@ -15,7 +15,7 @@
     "debian": "da80b494e82d52c0c63f766d169e811f30a3c5f6"
   },
   "candidate": {
-    "Source": "09dfa3541bc35dae9e579925e1fd3935daf9aa8e",
+    "Source": "4330343a320198c2747171ebaa1064066a242666",
     "Tools": "ac9531d8c93dbc292bf448a8e07ff302b542e076"
   },
   "binary_packages": [
@@ -223,13 +223,17 @@
     {
       "name": "0020-texmap-preserve-YUV-shader-sampling-precision.patch",
       "sha256": "f3c18bb5dcd9a49bbd2985399e18368662f3a0bb266696f4ff4473b387d78b09"
+    },
+    {
+      "name": "0021-webkit-mark-opaque-pages-with-alpha-buffers-as-opaque.patch",
+      "sha256": "dda0e3939342657d552e33311bb5e57c7cf189558515cc67a3a47f647b46949d"
     }
   ],
   "ubuntu_descriptor_sha256": "c42d0b5b54b8f8b15eb5d573b3bedd5e8ec8bf3e3c842889b0bd835a6013e44d",
-  "packaging_timestamp": "2026-11-20T00:00:00+00:00",
+  "packaging_timestamp": "2026-12-30T00:00:00+00:00",
   "source_provenance": {
     "git_commits": "Local neutral-identity source imports; tree identities and authenticated Ubuntu archives are authoritative. No fetchable upstream commit is claimed.",
-    "ubuntu_update": "Preserves the authenticated Ubuntu NVIDIA SharedMemory fallback correction and the original seventeen product patches. Patch eighteen carries independent matrix/range/transfer metadata and physical R8/P010 normalization, with focused CPU and shipping-renderer regressions. Patch nineteen registers the two new private headers in the shipping WebCore inventories after the compiler identified the missing forwarding headers. Patch twenty uses the existing supported high-precision macro for YUV sampling and conversion only; general RGB/default precision and the natural unsupported fallback are unchanged.",
+    "ubuntu_update": "Preserves the authenticated Ubuntu NVIDIA SharedMemory fallback correction and the original seventeen product patches. Patch eighteen carries independent matrix/range/transfer metadata and physical R8/P010 normalization, with focused CPU and shipping-renderer regressions. Patch nineteen registers the two new private headers in the shipping WebCore inventories after the compiler identified the missing forwarding headers. Patch twenty uses the existing supported high-precision macro for YUV sampling and conversion only; general RGB/default precision and the natural unsupported fallback are unchanged. Patch twenty-one puts a black node below an opaque page whose buffer format has alpha, so GTK and the compositor treat the fullscreen page as opaque.",
     "previous_release": {
       "source_version": "2.52.6-1ubuntu1",
       "package_version": "2.52.6-1ubuntu1+rogdv7",

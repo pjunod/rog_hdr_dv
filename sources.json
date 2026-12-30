@@ -1313,9 +1313,9 @@
       "component": "ubuntu-webkitgtk-native-hdr",
       "base_commit": "52e6d6acaeb608dcdc2b7950a4f72183dba960d7",
       "base_tree": "6365406c9499327edcdbb5e73fe126ab481fa440",
-      "candidate_commit": "721aa99fe6bed5a221a88488983c71c44173f18d",
-      "candidate_tree": "0beae8f4c74fb18df7813869ae57df8de79fedcc",
-      "patch_count": 20,
+      "candidate_commit": "cdfb3c1075fbe2f4a44dc9a81a5491affca860dc",
+      "candidate_tree": "6452e50c5a9bbf9db3b7622619b133c16c176fb1",
+      "patch_count": 21,
       "patch_order": [
         "0001-webkitgtk-clear-video-and-native-hdr.patch",
         "0002-skia-preserve-image-profiles-and-png16.patch",
@@ -1336,7 +1336,8 @@
         "0017-tests-make-the-focused-image-colour-regressions-build.patch",
         "0018-webkit-preserve-YUV-range-and-independent-colorimetry.patch",
         "0019-cmake-register-YUV-private-headers.patch",
-        "0020-texmap-preserve-YUV-shader-sampling-precision.patch"
+        "0020-texmap-preserve-YUV-shader-sampling-precision.patch",
+        "0021-webkit-mark-opaque-pages-with-alpha-buffers-as-opaque.patch"
       ],
       "source_origin": {
         "kind": "ubuntu-source-package",
@@ -1364,8 +1365,8 @@
           "reason": "The case-insensitive Git import omitted the uppercase URL sibling. Packaging preserves the complete official archive documentation; reviewed Source and Tools tree identities are unchanged."
         }
       },
-      "candidate_status": "Current-Ubuntu-source twenty-patch candidate adds independent YUV matrix/range/transfer and physical R8/P010 conversion after the reviewed v8 recovery, including shipping private-header registration and YUV shader precision corrections found by the focused compiler/test loop. Isolated incremental compile, focused regressions and refreshed runtime acceptance are pending; v8 installation and historical results are recorded separately.",
-      "candidate_package_version": "2.52.6-1ubuntu1.1+rogdv9",
+      "candidate_status": "Twenty-one-patch candidate. Patch twenty-one marks an opaque page as opaque when its buffer format has alpha, so a fullscreen page can get direct scanout and variable refresh. Build, package and laptop acceptance are pending. The installed release is +rogdv9, built from the first twenty patches.",
+      "candidate_package_version": "2.52.6-1ubuntu1.1+rogdv10",
       "previous_candidate_commit": "277f494d00f76fab52e2056469ee847396ccf577",
       "previous_candidate_tree": "9676b87e977c8f1e13f73044f28aa3a5b3715712"
     },
