@@ -69,7 +69,8 @@ A delayed update waited more than 2 ms between `intel_atomic_commit_work` and
 frames) on nativehdr4 and `0x81f00eef` (15) on nativehdr5. PSR stayed enabled, no
 page flip failed, and the display state was unchanged after every run. The kernel
 logged one i915 "Atomic update failure on pipe A", during the repeated nativehdr4
-runs described below, and none on nativehdr5. Its cause is not known.
+runs described below, and none on nativehdr5. The same error had occurred three
+times on nativehdr4 on December 27, before this test. Its cause is not known.
 
 - **Windowed 24 fps is mostly even, not perfect:** 785 of 863 holds are exactly 10
   refreshes, and the rest are 9 or 11, in equal numbers.

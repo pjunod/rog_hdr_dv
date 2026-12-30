@@ -180,6 +180,20 @@ class JudgeTest(unittest.TestCase):
                 frozen = [t for t in times if not begin <= t < end]
                 self.assertEqual(self.judge(actions, frozen, vrr)["failed_steps"], [name])
 
+    def test_a_freeze_across_a_step_is_counted_whole(self):
+        actions, times, vrr = self.steps_run()
+        for name, begin, end in (("seek", 122.1, 126.8), ("fullscreen-off", 142.1, 145.9),
+                                 ("fullscreen-on", 148.1, 151.9)):
+            with self.subTest(name=name):
+                frozen = [t for t in times if not begin <= t < end]
+                self.assertEqual(self.judge(actions, frozen, vrr)["failed_steps"], [name])
+
+    def test_an_unreadable_capture_fails_without_a_crash(self):
+        actions, times, _ = self.steps_run()
+        for capture in ({}, {"vrr_samples": None}, {"vrr_samples": [[]], "seconds": None}):
+            result = tr.judge(actions, log(times), capture, None, "steps", RATE)
+            self.assertEqual(result["verdict"], "fail")
+
     def test_playback_that_stops_outside_the_judged_intervals_fails(self):
         actions, times, vrr = self.steps_run()
         result = self.judge(actions, [t for t in times if t < 139.5], vrr)
@@ -201,6 +215,8 @@ class JudgeTest(unittest.TestCase):
         unread = [[t, [152, None]] if t > 162 else [t, pair] for t, pair in every]
         for samples in ([row for row in every if row[0] <= 162], unread):
             self.assertEqual(self.judge(actions, times, vrr, samples=samples)["failed_steps"], ["quit"])
+        one = [[t, [152, None]] if t == 147 else [t, pair] for t, pair in every]
+        self.assertEqual(self.judge(actions, times, vrr, samples=one)["failed_steps"], ["fullscreen-off"])
 
     def test_the_exit_code_counts(self):
         for rc in (None, 1, 137):

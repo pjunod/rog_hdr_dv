@@ -778,7 +778,7 @@ No verdict. The stock pass started at 00:01 and was stopped after 14 of 73 cells
 - **Fullscreen, quit and `SIGKILL`:** `VRR_ENABLED` reaches the expected value within 2 s and stays there. It is sampled every 0.5 s.
 - **Rate change:** from 1 s after the change, all intervals pass R and F at the new rate. The change is placed from the fixture's timestamps, not found in the measured intervals.
 - **Every run:** the display-state comparison passes, with no page-flip error in the journal.
-- **Added on December 30, after the first run:** a review found that some broken runs would pass. The judge now also fails a run when pictures stop for more than 2 s (3 s after a seek), a pause or seek had no effect, VRR was not sampled to the end, the player's exit code is wrong, or the rate-change clip ends early. The limits are the ones already in use, and each addition can only turn a pass into a failure.
+- **Added on December 30, after the first run:** a review found that some broken runs would pass. The judge now also fails a run when pictures stop for more than 2 s (3 s after a seek), a pause or seek had no effect, VRR was not sampled to the end of a fullscreen, quit or `SIGKILL` step, the player's exit code is wrong, or the rate-change clip ends early. The 2 s and 3 s limits were already in use. Three are new: two pictures while paused, 1 s for the seek position and 1 s for the clip's end. Each check can only turn a pass into a failure.
 
 `tools/cadence/transitions.py` performs the steps and judges them; its docstring is the exact rule. Section 1's stricter 1 ms threshold is reported as `strict` and does not decide.
 

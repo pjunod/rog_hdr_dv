@@ -13,7 +13,8 @@ the pid that this socket's own player reports.
 run.json and mpv-counters.jsonl from the run directory. Its checks were fixed
 before the first laptop run on December 27; those marked + were added on
 December 30, after it, because a review found runs that passed wrongly. They
-reuse the limits below and can only turn a pass into a failure:
+reuse SETTLE_S and SEEK_GAP_S; the pause, position and length limits are new.
+Each can only turn a pass into a failure:
 
 every scenario
   All steps were answered with success; the feedback clock is CLOCK_MONOTONIC;
@@ -22,7 +23,8 @@ every scenario
   journal's page-flip errors.
   + The player exited as the scenario expects (0, or 137 after SIGKILL).
   + While it should be playing, pictures keep coming: no gap over SETTLE_S from
-  the start or a step to the next step, or over SEEK_GAP_S after a seek.
+  the start or a step to the next step, or over SEEK_GAP_S after a seek. For
+  seek and fullscreen the gap is counted from the last picture before the step.
 pause
   + At most PAUSED_PICTURES new pictures from 0.25 s after the answer on.
 resume, seek
@@ -36,14 +38,15 @@ resume, seek
 fullscreen off, fullscreen on, SIGKILL, quit
   VRR reaches the expected state within SETTLE_S and keeps it until the next
   step, or the end of the capture. VRR is sampled every 0.5 s, so the reported
-  delay is an upper bound with that resolution. + Samples without a value do
-  not count, and no stretch over SETTLE_S may be without one.
+  delay is an upper bound with that resolution. + No stretch over SETTLE_S may
+  be without a sampled value.
 rate-change
   Intervals follow the new rate within one second: everything from 1 s after
   the fixture's change to 0.5 s before the last picture must pass R and F at the
   new rate. The change is placed at the first presentation plus the fixture's
   exact first-segment length, never found from the intervals themselves.
-  + The last picture comes within LENGTH_TOLERANCE_S of the fixture's length.
+  + No gap over SETTLE_S in the whole clip, and the last picture comes within
+  LENGTH_TOLERANCE_S of the fixture's length.
 
 Section 1's threshold (every interval within 1 ms) is stricter than the gates;
 `strict` reports it for each judged stretch and does not decide the verdict.
@@ -243,7 +246,9 @@ def judge_step(step, until, times, discarded_after, rate, vrr, end, target=None,
     name, sent = step["step"], step["sent"]
     reasons = []
     if name in ("resume", "seek", "fullscreen-off", "fullscreen-on"):
-        reasons.append(stall(times, sent, until, SEEK_GAP_S if name == "seek" else SETTLE_S))
+        # Pictures stop for a pause; elsewhere a freeze may begin before the step.
+        begin = sent if name == "resume" else max((t for t in times if t <= sent), default=sent)
+        reasons.append(stall(times, begin, until, SEEK_GAP_S if name == "seek" else SETTLE_S))
     if name == "seek":
         reasons.append(position_error(positions, sent, until, target))
     return failed_for(result, reasons)
@@ -277,7 +282,7 @@ def step_result(step, until, times, discarded_after, rate, vrr, end):
         result["seek_hold_ms"] = None if gap is None else round(1000 * (times[gap] - times[gap - 1]), 1)
         return result
     want = VRR_AFTER[name]
-    seen = [(t, value) for t, value in vrr if sent <= t < until and value is not None]
+    seen = [(t, value) for t, value in vrr if sent <= t < until]
     reached = next((t for t, value in seen if value == want), None)
     result = {"expected_vrr": want, "samples": len(seen),
               "reached_within_s": None if reached is None else round(reached - sent, 3)}
@@ -285,7 +290,7 @@ def step_result(step, until, times, discarded_after, rate, vrr, end):
         return {"verdict": "fail", "reason": f"VRR_ENABLED was not {want} within {SETTLE_S} s", **result}
     if any(value != want for t, value in seen if t > reached):
         return {"verdict": "fail", "reason": f"VRR_ENABLED left {want} again", **result}
-    unsampled = longest_gap([t for t, _ in seen], sent, min(until, end))
+    unsampled = longest_gap([t for t, value in seen if value is not None], sent, min(until, end))
     if unsampled > SETTLE_S:
         return {"verdict": "fail", "reason": f"VRR_ENABLED was not sampled for {unsampled:.1f} s", **result}
     return {"verdict": "pass", **result}
@@ -310,9 +315,9 @@ def judge(actions, log_lines, capture, lifecycle, scenario, rate,
     if player_rc != EXIT_CODE[scenario]:
         problems.append(f"player exit code {player_rc}, expected {EXIT_CODE[scenario]}")
     crtc = cadence.active_crtc(capture)
-    samples = capture.get("vrr_samples", [])
-    end = samples[0][0] + capture.get("seconds", float("inf")) if samples else float("inf")
-    vrr = [(sample[0], value) for sample in capture.get("vrr_samples", [])
+    samples = [sample for sample in capture.get("vrr_samples") or [] if sample]
+    end = samples[0][0] + (capture.get("seconds") or float("inf")) if samples else float("inf")
+    vrr = [(sample[0], value) for sample in samples
            for c, value in sample[1:] if crtc is not None and str(c) == crtc]
     before = [value for t, value in vrr if not steps or t < steps[0]["sent"]]
     engaged = before[-1:] == [1] if steps else 1 in before
@@ -346,9 +351,13 @@ def judge(actions, log_lines, capture, lifecycle, scenario, rate,
             result = {"verdict": "fail", "reason": "too few pictures after the rate change"}
         else:
             result = judge_stretch(stretch, lost, new_rate)
-        reason = stall(times, times[0], times[0] + float(length), LENGTH_TOLERANCE_S) \
-            if times and length else "the fixture's length or the pictures are missing"
-        failed_for(result, [reason])
+        if times and length:
+            short = times[0] + float(length) - times[-1]
+            failed_for(result, [
+                stall(times, times[0], times[-1], SETTLE_S),
+                f"the last picture came {short:.1f} s early" if short > LENGTH_TOLERANCE_S else None])
+        else:
+            failed_for(result, ["the fixture's length or the pictures are missing"])
         results.append({"step": "rate-change", **result})
     failed = [r["step"] for r in results if r["verdict"] == "fail"]
     return {"schema": "cadence-transitions-v1", "scenario": scenario,
