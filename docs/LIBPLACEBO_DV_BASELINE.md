@@ -38,6 +38,12 @@ At 100-nit SDR on the 12 frames jellyfin-ffmpeg covers, full-frame mean / p95
 | jellyfin tonemap_videotoolbox, default | 17.83 / 30.01 (18.39 / 30.37) |
 | jellyfin tonemap_vaapi (Intel VPP), default or Plurx | 52.39 / 80.85 (57.79 / 81.34) |
 
+**"Closed form" is the mapper's name, not a claim about every part of it.** At
+the 600 and 1000-nit P3 targets the four CM v2.9 titles also use a stored table
+of measured gamut values. The rest is equations, some with measured terms or
+constants. The 100-nit SDR scores and the CM v4.0 titles do not use the table. A separate
+six-frame comparison without it still had active-area means of about 0.005 or less.
+
 Read these with the [limits](#limits). The closed-form numbers are
 in-sample. These frames are its development and qualification frames, so
 its numbers are context, not held-out acceptance. Its 0.00 entries are cells
@@ -81,7 +87,7 @@ unavailable. That leaves 40 scored cells.
 
 | Mapper | Version and settings |
 |---|---|
-| Closed form | Plurx main `5330359`, method `dolby-closed-form-cm4-cm29-v6`. `dv_dm_cpu_render` is the double-precision CPU reference of `dv_dm.h`, which Plurx qualifies its shader against. [`prepare_closed_form_control.py`](../tools/libplacebo_baseline/prepare_closed_form_control.py) builds it CPU-only: it mechanically removes the GLSL section and the GPU half of the control and leaves the CPU equations untouched. The scored mapper is this CPU reference, not the shipping shader. It receives all RPU levels (L1, L2, L3, L5, L6, L8, L9, L10, L254) and the target. |
+| Closed form | Plurx main `5330359`, method `dolby-closed-form-cm4-cm29-v6`. For CM v2.9 at the P3 targets it includes a measured gamut table ([above](#headline)). `dv_dm_cpu_render` is the double-precision CPU reference of `dv_dm.h`, which Plurx qualifies its shader against. [`prepare_closed_form_control.py`](../tools/libplacebo_baseline/prepare_closed_form_control.py) builds it CPU-only: it mechanically removes the GLSL section and the GPU half of the control and leaves the CPU equations untouched. The scored mapper is this CPU reference, not the shipping shader. It receives all RPU levels (L1, L2, L3, L5, L6, L8, L9, L10, L254) and the target. |
 | libplacebo default | Upstream v7.387.0 (tag commit `275f7dea`), unmodified. It runs with `pl_render_default_params`, which uses the spline tone curve, perceptual gamut mapping, contrast recovery 0.30 and peak detection (enabled, but it never overrides L1 metadata, so it does not change these frames). See [`stock_render.c`](../tools/libplacebo_baseline/stock_render.c). |
 | libplacebo BT.2390 | As default, with only `tone_mapping_function = &pl_tone_map_bt2390`. |
 | libplacebo spline | As default, with `tone_mapping_function = &pl_tone_map_spline` set explicitly. |
