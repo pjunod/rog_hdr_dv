@@ -3,7 +3,8 @@
 **December 30, 2026 — fullscreen WebKit pages can use variable refresh, but the fix is held from release.**
 WebKitGTK patch 0021 (`+rogdv10`, a test build that is not installed) turned variable refresh
 on in all three clips on the ROG: 23.976, 24 and 60 fps. The installed version never did. With the
-installed Mutter, 24 fps frames were then spaced *less* evenly: 19% within 1 ms of the ideal, against 77%.
+installed Mutter, 24 fps frames were then spaced *less* evenly: 19% within 1 ms of the ideal, against 77–79%.
+The test with the vrrrepeat13 Mutter has not run yet; CI kept the laptop busy.
 Do not install or publish `+rogdv10` before a Mutter that spaces panel repeats evenly.
 [Result and limits](FRAME_RATE_MATCHING.md#december-30--webkit-fullscreen-and-variable-refresh).
 

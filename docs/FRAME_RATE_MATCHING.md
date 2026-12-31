@@ -807,8 +807,23 @@ In each fixed run, variable refresh came on 2.5–3 s into the capture and staye
 
 **[measured]** Variable refresh alone makes 24 fps less even here. A fixed 240 Hz already shows each 24 fps frame for exactly ten refreshes, so there was nothing to gain at that rate. In the first window WebKit's own commits were even (p5–p95 about 40.5–43 ms), so the unevenness arises after WebKit.
 
+**[measured, later that evening, presentation feedback]** The clips were repeated on the installed Mutter with 20 s windows. Times come from `feedback_shim.c`, because page-flip gaps would misjudge vrrrepeat13. No picture was discarded.
+
+| Run | Rate | VRR in the window | Within 1 ms of ideal | Collision fraction | Held over 12% too long |
+|---|---|---|---|---|---|
+| Installed | 23.976 | never | 74.5% | 0.13 | 1.3% |
+| Installed | 24 | never | 78.9% | 0.10 | 1.7% |
+| Installed | 25 | never | 0% (median 41.67 ms) | 0.58 | 3.2% |
+| Installed | 30 | never | 85.6% | 0.07 | 7.2% |
+| Installed | 60 | never | 83.3% | 0.08 | 8.3% |
+| Patch 0021 | 24 | 100% | 19.4% | 0.38 | 1.3% |
+
+The vrrrepeat13 half of that session did not run: a CI job was active on the laptop, and the script does not sign out or change packages then. vrrrepeat13 was not installed.
+
+**[measured, private headless Mutter]** The patch adds its black surface under an opaque page and none under a transparent one (`--bg-color=rgba(0,0,0,0)`). The installed version adds none.
+
 **[hypothesis]** It is H2, the panel's own repeat colliding with film frames: the collision fraction rose from 0.11–0.14 to 0.35–0.38. The vrrrepeat13 series fixed that for the Plurx launcher at 24 fps. It has not been tried with this patch.
 
 **[decision]** Merge the patch, but do not install or publish `+rogdv10` until it has been measured with a repeat-series Mutter and is at least as even as the installed version at 24 fps.
 
-**[evidence limit]** One run per cell, with CI jobs possibly active on the machine. There is no installed-version run at 23.976 or 60 fps to compare with. Epiphany, a video's own fullscreen button, windowed page edges at 1.333 scale and the picture by eye were not checked. The build reused older objects across header point releases, so a release needs a clean build. The patch does nothing for WebKit's native HDR video path.
+**[evidence limit]** One run per cell, with CI jobs possibly active on the machine. The patched 23.976 and 60 fps runs and their installed counterparts come from different sessions. Epiphany, a video's own fullscreen button, windowed page edges at 1.333 scale and the picture by eye were not checked. The build reused older objects across header point releases, so a release needs a clean build. The patch does nothing for WebKit's native HDR video path.
