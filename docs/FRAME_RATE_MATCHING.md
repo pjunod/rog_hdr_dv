@@ -735,7 +735,7 @@ No verdict. The stock pass started at 00:01 and was stopped after 14 of 73 cells
   - **[measured, December 28]** Patch 0024 has a side effect: if downstream starts to accept only another compatible profile mid-stream, `h265parse` no longer notices at the next parameter sets. A harness on GStreamer `main` showed it; no player has. The [upstream version](../upstream/gstreamer/README.md) fixes it. So does patch 0026, in the `+rogdv14` candidate; the released `+rogdv13` package does not ([receipt](../evidence/gstreamer-h265parse-review-20261228.json)).
   - **[measured, December 26]** `h264parse` had the same fault, but only for files whose avcC omits the four High profile bytes at its end: 123 queries in 120 frames instead of 4, with parameter sets in every frame. Files with a complete avcC are unaffected. Patch 0025 fixes it, and 0026 keeps it noticing downstream changes. How many real files are affected is unknown ([receipt](../evidence/gstreamer-h264parse-query-20261226.json)).
   - **[measured, December 28]** `1.28.6-1ubuntu1+rogdv14` holds both patches and is built, but **not published or installed**. In Linux unit tests stock and the previous patches fail, and `+rogdv14` passes ([receipt](../evidence/gstreamer-rogdv14-candidate-20261228.json)). Each reconfigure event that reaches a parser now costs one query. Before release, count those queries in WebKitGTK and GstPlay on the ROG: steady playback should show none.
-  - **Fullscreen WebKit never gets variable refresh. The probable cause is that its page surface does not count as opaque.**
+  - **Fullscreen WebKit never gets variable refresh. The probable cause is that its page surface does not count as opaque.** *Confirmed December 30, see [below](#december-30--webkit-fullscreen-and-variable-refresh).*
     - **[source, Mutter 51.0]** VRR is allowed only while the fullscreen window has a suitable surface (`meta_window_actor_wayland_get_scanout_candidate`): the only visible one, one above an opaque black single-pixel buffer, or an opaque one that covers the window. A surface with alpha is opaque only if its opaque region covers all of it. No patch in `patches/ubuntu-mutter` or `wip/mutter-vrr-repeat` changes this rule.
     - **[measured, December 27 recordings]** In all 16 fullscreen WebKit runs, stock and vrrrepeat13, the page is a subsurface in an alpha format above a window that still has an ordinary buffer, and its opaque region was cleared and not set again. No route applies. Showtime uses the second route and gets VRR.
     - **[evidence limit]** Mutter's own reason was not logged; `MUTTER_DEBUG=render` on the laptop would confirm it. The fix belongs in WebKitGTK or GTK, by declaring a page opaque when it is. Mutter should not allow VRR for surfaces with alpha to work around it. VRR alone would not prove an even cadence.
@@ -786,3 +786,44 @@ No verdict. The stock pass started at 00:01 and was stopped after 14 of 73 cells
 - **Checked so far:** unit tests; a real mpv without a display accepted every step and died on the kill; the judge read an archived stock recording from December 23 and failed its cadence, as the matrix gates do.
 - **[measured, December 27, vrrrepeat13]** One run each on the panel: four of five pass. In `steps-fs-25`, the 100 intervals after the first seek fail gate F, with 12% in the collision band against a limit of 5%; the second seek passes. VRR followed every fullscreen change, quit and `SIGKILL` within 2 s, and no page flip failed. Re-judging the same recordings with the December 30 checks changes no verdict.
 - **[evidence limit]** Each resume and seek is judged on 100 intervals, so one interval is one percentage point. GTK Video, Showtime and WebKit are not driven, and suspend during playback is not covered.
+
+### December 30 — WebKit fullscreen and variable refresh
+
+**[measured]** The cause is confirmed, and WebKitGTK patch 0021 fixes it. Our WebKit prefers half-float page buffers. GDK has no opaque half-float dmabuf format, so GTK cannot mark the page opaque and Mutter finds no window it may use variable refresh for. The patch appends a black node of the same size under an opaque page. GTK then puts an opaque black surface below the page, and Mutter accepts the pair.
+
+Method: the locked, idle desktop was signed out and in for each window. MiniBrowser played the matrix's silent looping fixture pages fullscreen, about 30 s each, on the installed Mutter (not vrrrepeat13). The fixed runs loaded the `+rogdv10` library from a private folder, so nothing was installed.
+
+| Run | Rate | VRR on the panel | Frames within 1 ms of ideal | p5–p95 (ms) |
+|---|---|---|---|---|
+| Installed, first window | 24 | never | 68.5% | 37.5–45.8 |
+| Installed, second window | 24 | never | 77.2% | 37.5–45.8 |
+| Diagnostic: opaque 8-bit buffers | 24 | on | 27.4% | 37.0–45.8 |
+| Diagnostic: black GTK background | 24 | on | 20.9% | 37.0–45.8 |
+| Patch 0021 | 24 | on | 18.8% | 36.1–45.8 |
+| Patch 0021 | 23.976 | on | 21.8% | 37.0–45.8 |
+| Patch 0021 | 60 | on | 76.4% | 15.3–18.1 |
+
+In each fixed run, variable refresh came on 2.5–3 s into the capture and stayed on to the end. Page playback dropped no frames, there were no page-flip errors, and the display-state check passed.
+
+**[measured]** Variable refresh alone makes 24 fps less even here. A fixed 240 Hz already shows each 24 fps frame for exactly ten refreshes, so there was nothing to gain at that rate. In the first window WebKit's own commits were even (p5–p95 about 40.5–43 ms), so the unevenness arises after WebKit.
+
+**[measured, later that evening, presentation feedback]** The clips were repeated on the installed Mutter with 20 s windows. Times come from `feedback_shim.c`, because page-flip gaps would misjudge vrrrepeat13. No picture was discarded.
+
+| Run | Rate | VRR in the window | Within 1 ms of ideal | Collision fraction | Held over 12% too long |
+|---|---|---|---|---|---|
+| Installed | 23.976 | never | 74.5% | 0.13 | 1.3% |
+| Installed | 24 | never | 78.9% | 0.10 | 1.7% |
+| Installed | 25 | never | 0% (median 41.67 ms) | 0.58 | 3.2% |
+| Installed | 30 | never | 85.6% | 0.07 | 7.2% |
+| Installed | 60 | never | 83.3% | 0.08 | 8.3% |
+| Patch 0021 | 24 | 100% | 19.4% | 0.38 | 1.3% |
+
+The vrrrepeat13 half of that session did not run: a CI job was active on the laptop, and the script does not sign out or change packages then. vrrrepeat13 was not installed.
+
+**[measured, private headless Mutter]** The patch adds its black surface under an opaque page and none under a transparent one (`--bg-color=rgba(0,0,0,0)`). The installed version adds none.
+
+**[hypothesis]** It is H2, the panel's own repeat colliding with film frames: the collision fraction rose from 0.11–0.14 to 0.35–0.38. The vrrrepeat13 series fixed that for the Plurx launcher at 24 fps. It has not been tried with this patch.
+
+**[decision]** Merge the patch, but do not install or publish `+rogdv10` until it has been measured with a repeat-series Mutter and is at least as even as the installed version at 24 fps.
+
+**[evidence limit]** One run per cell, with CI jobs possibly active on the machine. The patched 23.976 and 60 fps runs and their installed counterparts come from different sessions. Epiphany, a video's own fullscreen button, windowed page edges at 1.333 scale and the picture by eye were not checked. The build reused older objects across header point releases, so a release needs a clean build. The patch does nothing for WebKit's native HDR video path.

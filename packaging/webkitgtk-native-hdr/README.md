@@ -1,7 +1,7 @@
 # WebKitGTK packages — replay the reviewed GTK4 source on Ubuntu
 
 **Status:** current Ubuntu source replay prepared; binary and runtime
-qualification pending · **Updated:** 2026-11-20
+qualification pending · **Updated:** 2026-12-30
 
 The historical WebKit7 nineteen-case focused run and separately declared
 software-Mesa legacy scenario passed, followed by private-compositor import/fallback checks and a bounded
@@ -10,16 +10,22 @@ that installed correction. Those receipts qualify the historical source and
 package set only; see [status](../../docs/STATUS.md) and
 [image-colour acceptance](../../docs/GTK_WEBKIT_IMAGE_COLOUR.md).
 
-The recipe below rebases the original seventeen product patches plus the reviewed YUV colour correction with private-header registration and YUV-only shader precision onto Ubuntu
-`2.52.6-1ubuntu1.1`, preserving its NVIDIA shared-memory fallback correction.
-No product patch bytes changed. Current binary compilation, focused tests,
+The recipe below rebases the original seventeen product patches, the reviewed
+YUV colour correction (private-header registration and YUV-only shader
+precision) and patch 0021 onto Ubuntu `2.52.6-1ubuntu1.1`, preserving its
+NVIDIA shared-memory fallback correction. Patch 0021 lets an ordinary
+fullscreen page use variable refresh; it does nothing for native HDR video. Do
+not release it before a Mutter that spaces panel repeats evenly
+([why](../../docs/FRAME_RATE_MATCHING.md#december-30--webkit-fullscreen-and-variable-refresh)).
+The first twenty patches are unchanged. The replay receipt here still covers
+`+rogdv9`; there is none for `+rogdv10` yet. Current binary compilation, focused tests,
 package binding and runtime acceptance remain pending. Optical, full-film
 and every-frame acceptance remain separate; encrypted DRM/CDM browser
 delivery is outside this recipe's clear-video scope.
 
 This recipe prepares Ubuntu `webkit2gtk 2.52.6-1ubuntu1.1` plus the inherited
 native HDR video patch and proposed image-colour series as
-`2.52.6-1ubuntu1.1+rogdv9`. It keeps
+`2.52.6-1ubuntu1.1+rogdv10`. It keeps
 Ubuntu's debhelper generation, symbols, GIR dependency generation and
 `dh_shlibdeps`. It selects GTK4 only, with standard `/usr` multiarch paths.
 The ordered product series and [source pin](source-pin.json) identify the
@@ -88,14 +94,14 @@ dpkg-buildpackage -S -us -uc -d
 
 Set `product_series` to the public
 [`patches/ubuntu-webkitgtk-native-hdr/series`](../../patches/ubuntu-webkitgtk-native-hdr/series)
-manifest, with all twenty named patch files beside it. The helper compares its
+manifest, with all twenty-one named patch files beside it. The helper compares its
 exact names and order with `product_patch_series` in [the pin](source-pin.json),
 then checks every regular patch file's SHA256 before changing the source.
 Reordering, omission, duplicate names, quilt options, traversal, symlink inputs
 and digest changes fail closed. It applies authenticated components in order
 with GNU patch, then verifies the complete final `Source` and `Tools` trees.
 `--product-patch` remains available for historical single-patch pins; it cannot
-substitute one patch or an unverified bundle for this twenty-component series.
+substitute one patch or an unverified bundle for this twenty-one-component series.
 
 Preparation refuses a different product patch digest, source tree, executable
 mode or Ubuntu `debian/` input. Its full top-level inventory permits only the
