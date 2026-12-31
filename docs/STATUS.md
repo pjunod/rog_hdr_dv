@@ -12,8 +12,8 @@ Neither is installed, and `+rogdv10` stays unpublished until the pair passes tho
 **December 30, 2026 — the nativehdr5 kernel is cleared for the APT repository.**
 The owner cleared the signed `7.3.5-15-nativehdr5` image and its headers, which the
 ROG already runs. nativehdr4 stays published as the fallback. Publishing installs
-nothing. The pins for the new names are in `rog-apt-config` 1.5, which is prepared
-but not cleared for publication. [Kernel rules](PACKAGE_DELIVERY.md#kernels).
+nothing. The pins for the new names are in `rog-apt-config` 1.5, published on
+December 31. The ROG installs it only when `apt upgrade` is next run there. [Kernel rules](PACKAGE_DELIVERY.md#kernels).
 
 **December 30, 2026 — 22 sources stay hand-built.**
 The owner accepted them as known exceptions to building every package in CI. The
