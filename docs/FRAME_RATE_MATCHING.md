@@ -791,7 +791,7 @@ No verdict. The stock pass started at 00:01 and was stopped after 14 of 73 cells
 
 **[measured]** The cause is confirmed, and WebKitGTK patch 0021 fixes it. Our WebKit prefers half-float page buffers. GDK has no opaque half-float dmabuf format, so GTK cannot mark the page opaque and Mutter finds no window it may use variable refresh for. The patch appends a black node of the same size under an opaque page. GTK then puts an opaque black surface below the page, and Mutter accepts the pair.
 
-Method: the locked, idle desktop was signed out and in for each window. MiniBrowser played the matrix's silent looping fixture pages fullscreen, about 30 s each, on the installed Mutter unless a table says vrrrepeat13. The fixed runs loaded the `+rogdv10` library from a private folder, so nothing was installed.
+Method: the locked, idle desktop was signed out and in for each window. MiniBrowser played the matrix's silent looping fixture pages fullscreen, about 30 s each, on the installed Mutter unless a table says vrrrepeat13. The fixed runs loaded the `+rogdv10` library from a private folder, so that WebKit was never installed. vrrrepeat13 was installed for its clips and then rolled back.
 
 | Run | Rate | VRR on the panel | Frames within 1 ms of ideal | p5–p95 (ms) |
 |---|---|---|---|---|
@@ -818,7 +818,7 @@ In each fixed run, variable refresh came on 2.5–3 s into the capture and staye
 | Installed | 60 | never | 83.3% | 0.08 | 8.3% |
 | Patch 0021 | 24 | 100% | 19.4% | 0.38 | 1.3% |
 
-**[measured, vrrrepeat13, same boot, about 80 minutes later]** A CI job stopped the first attempt, so the vrrrepeat13 clips are not from the same window as the table above. The unpatched 24 fps clip is the drift check. Pass rules, fixed before any run and applied per rate: variable refresh on for at least 95% of the window, at least 65% of frames within 1 ms, collision fraction at most 0.05 (23.976, 24 and 25 only), at most 2% held over 12% too long, no flip error, and no lower share within 1 ms than the installed pair (installed WebKit on the installed Mutter). Both runs at 23.976 and at 24 must pass.
+**[measured, vrrrepeat13, same boot, about 80 minutes later]** A CI job stopped the first attempt, so the vrrrepeat13 clips are not from the same window as the table above. The unpatched 24 fps clip is the drift check. Pass rules, fixed before this comparison's clips and applied per rate: variable refresh on for at least 95% of the window, at least 65% of frames within 1 ms, collision fraction at most 0.05 (23.976, 24 and 25 only), at most 2% held over 12% too long, no flip error, a passing display-state check, and no lower share within 1 ms than the installed pair (installed WebKit on the installed Mutter). Both runs at 23.976 and at 24 must pass.
 
 | Run on vrrrepeat13 | Rate | VRR in the window | Within 1 ms of ideal | Collision fraction | Held over 12% too long | Rules failed |
 |---|---|---|---|---|---|---|
@@ -834,12 +834,13 @@ In each fixed run, variable refresh came on 2.5–3 s into the capture and staye
 **The pair does not pass at any rate.** There were no flip errors and no discarded pictures, and the display-state check passed in every run. The installed Mutter was put back and verified.
 
 - vrrrepeat13 removes most of the harm: patched 24 fps rises from 19.4% to 79–80%.
-- That only roughly matches what the installed pair already does at 23.976, 24 and 30. The clear gain is 25 fps, which a fixed 240 Hz cannot show evenly (0% to 56%). At 60 fps the share rises by 4 points and long holds fall from 8.3% to 4.8%.
-- **[measured]** In the first patched 24 fps run, 102 frame gaps were more than 1 ms off. In 34 of them the gap between WebKit's own commits was also more than 1 ms off; in the other 68 it was not. In the other patched runs the first group was a third to a half. So the remainder does not come from WebKit's commit timing alone. It was not traced further; commit times do not show when the GPU finished the frame.
+- That only roughly matches what the installed pair already does at 23.976, 24 and 30. The clear gain is 25 fps, which a fixed 240 Hz cannot show evenly (0% to 56%). At 60 fps the share rises by 4 points and frames held over 12% too long fall from 8.3% to 4.8%, but holds over 1.5 periods rise from 3 to 19.
+- The drift clip moved by 3 points and the mean load average was higher (7.4–9.8 against 4.9–6.1). The 0.2-point miss at 24 fps, the 1-point miss at 30 and the 4-point gain at 60 are therefore not clear differences. The verdicts stand.
+- **[measured]** In the first patched 24 fps run, 102 frame gaps were more than 1 ms off. In 34 of them the gap between the browser's own surface commits was also more than 1 ms off; in the other 68 it was not. In the other patched runs the first group was a third to a half. So the remainder does not come from the browser's commit timing alone. It was not traced further; commit times do not show when the GPU finished the frame.
 
 **[measured, private headless Mutter]** The patch adds its black surface under an opaque page and none under a transparent one (`--bg-color=rgba(0,0,0,0)`). The installed version adds none.
 
-**[inference]** Most of the loss on the installed Mutter is H2, the panel's own repeat colliding with film frames: the collision fraction rose from 0.11–0.14 to 0.35–0.38 with variable refresh on, and vrrrepeat13 brought it back to 0.10. The unpatched browser, with variable refresh off, shows about the same 0.10. The Plurx launcher reached 99.7% within 1 ms at 24 fps on vrrrepeat13.
+**[inference]** Most of the loss on the installed Mutter is H2, the panel's own repeat colliding with film frames: the collision fraction rose from 0.11–0.14 to 0.35–0.38 with variable refresh on, and vrrrepeat13 brought it back to 0.10. The unpatched browser, with variable refresh off, shows about the same 0.10. mpv with the Plurx launcher's arguments reached 99.7% within 1 ms at 24 fps on vrrrepeat13 on December 27.
 
 **[decision]** The patch stays in source and `+rogdv10` stays held: do not install or publish it. It failed the fixed rules with vrrrepeat13 and is clearly worse with the installed Mutter. The next step is to trace the remaining uneven frames, not to change the rules.
 

@@ -6,7 +6,7 @@ on in all three clips on the ROG: 23.976, 24 and 60 fps. The installed version n
 installed Mutter, 24 fps frames were then spaced *less* evenly: 19% within 1 ms of the ideal, against 77–79%.
 With the vrrrepeat13 Mutter that rose to 79–80%, but no rate passed every rule fixed beforehand:
 the result is only about level with today's installed pair, except at 25 fps (0% to 56%).
-Neither is installed, and `+rogdv10` stays unpublished until the remaining uneven frames are explained.
+Neither is installed, and `+rogdv10` stays unpublished until the pair passes those rules.
 [Result and limits](FRAME_RATE_MATCHING.md#december-30--webkit-fullscreen-and-variable-refresh).
 
 **December 30, 2026 — the nativehdr5 kernel is cleared for the APT repository.**
