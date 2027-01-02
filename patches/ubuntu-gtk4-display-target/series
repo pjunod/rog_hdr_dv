@@ -21,3 +21,4 @@
 0021-wayland-accept-absent-image-descriptions-when-freeing.patch
 0022-tests-initialise-GDK-for-wayland-colour-prepare-cases.patch
 0023-gsk-stabilize-rectangle-coverage-across-damage.patch
+0024-wayland-learn-the-refresh-interval-under-variable-refresh.patch
