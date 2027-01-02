@@ -871,20 +871,27 @@ In each fixed run, variable refresh came on 2.5–3 s into the capture and staye
 
 ### January 2 — how GTK Video and Showtime deliver pictures
 
-**[measured, from the December 27 recordings]** Gaps between picture commits, both Mutter versions together. The first 5 s and the last second are left out.
+**[measured, from the December 27 recordings]** Gaps between picture commits in all 128 runs: fullscreen and windowed, both Mutter versions, one run each. The first 5 s and the last second are left out. Percentages are gaps within 1 ms of the ideal. Runs that stand apart are listed separately; other work on the machine may have disturbed them, but nothing recorded proves it.
 
-| Player | 24, 23.976 and 25 fps | 50 fps | 30 and 60 fps |
+| Player | 23.976, 24 and 25 fps | 50 fps | 29.97, 30, 59.94 and 60 fps |
 |---|---|---|---|
-| Plurx (mpv) | 100% within 1 ms in undisturbed runs | the same | the same |
-| Showtime | alternates 33 and 50 ms; 0–2% within 1 ms | 17 and 33 ms | 65–97% within 1 ms in undisturbed runs |
-| GTK Video | 62–81% within 1 ms in undisturbed runs | 60–67% in undisturbed runs | 65–82% in undisturbed runs, except stock fullscreen 59.94 fps, which delivered only half its pictures |
-| WebKit | 50–58 jumps over 4 ms per fullscreen run, nearly all on the 1.5 s beat | the same | the same, except one run with other errors too |
+| Plurx (mpv) | 100%; one run 93% | 100%; one run 90% | 100%; two runs 89 and 70% |
+| Showtime | 0–2%: alternates 33 and 50 ms | 0–3%: mostly 17 and 33 ms | 65–97%; one run 22% |
+| GTK Video | 62–81%; one run 10% | 51–67% | 65–82%; three runs 38, 1 and 0% |
+| WebKit, fullscreen | 50–58 jumps over 4 ms per run | 58 and 61 jumps | 54–66 jumps; one run 136 |
+
+GTK Video's runs at 1 and 0% are 59.94 fps with stock Mutter, fullscreen and windowed. They delivered 52 and 37% of their pictures. Nearly all WebKit jumps lie on the 1.5 s beat, except in the run with 136. Windowed WebKit has 95–120 per run, 20–38% of them on the beat, so something else moves its commits too.
 
 Showtime puts every picture on a 16.67 ms grid, fullscreen and windowed, on both Mutter versions. The rates that fit a 60 Hz grid look even; the others cannot be. Two causes together are enough to explain it:
 
 - **GTK assumes 60 Hz.** **[measured]** Every `presented` event carries a refresh of 0 in all 96 runs of Showtime, GTK Video and WebKit, and 4.17 ms in all 32 runs of Plurx, on the same panel in the same mode. **[source]** Mutter must send 0 to a client that bound version 1 of `wp_presentation` while the monitor is in a variable-refresh mode; a version 2 client gets the real interval. GTK 4.24.1 and GTK `main` bind version 1 and read 0 as "keep the predicted interval", which starts at 60 Hz. GTK's frame clock therefore never learns that the panel runs at 240 Hz. Plurx binds version 2.
 - **Showtime's clock never rests.** **[source]** Showtime 50.0 hides its buffering spinner by setting its opacity to 0. The spinner stays mapped, and its endless animation keeps requesting frames. **[inference]** A new picture then waits for the next 16.67 ms tick instead of starting a frame itself.
 
-GTK Video has no such animation and is not on the grid. **[measured]** At 24 fps, 145–155 of its commits are off by more than 4 ms, and about a third of those lie on the 1.5 s beat, so the sound clock explains only part of them. The rest is not traced.
+GTK Video has no such animation and is not on the grid. **[measured]** At 24 fps, 145–155 of about 2015 fullscreen commits and 79–81 of 935 windowed ones are off by more than 4 ms. About 30% of those lie on the 1.5 s beat, so the sound clock explains only part of them. The rest is not traced.
+
+**[fix, in source only]** Two patches are written. Neither is in an installed or published package.
+
+- GTK patch 0024 (`4.24.1+ds-1+rogdv8`) binds version 2 of `wp_presentation`. It affects every GTK 4 app on Wayland. **[source]** With variable refresh on, continuous animations such as spinners were paced at 60 Hz and can then run at up to 240 Hz, as they already do at a fixed refresh rate. That can cost power; it has not been measured.
+- Showtime patch 0011 (`50.0-2+rogdv5.19`) hides the spinner widget once it has faded out and shows it again before it fades in.
 
 **[evidence limit]** The Showtime cause comes from recordings and source. A run that changes one thing at a time has not confirmed it yet.

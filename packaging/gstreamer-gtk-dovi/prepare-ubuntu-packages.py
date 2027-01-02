@@ -17,7 +17,10 @@ import tempfile
 # a new payload build must use a version above every recorded release.
 CORE_VERSION = "0.1.0+rogdv11"
 GTK_VERSION = "0.15.2-1ubuntu2+rogdv5.8"
-SHOWTIME_VERSION = "50.0-2+rogdv5.18"
+SHOWTIME_VERSION = "50.0-2+rogdv5.19"
+# 5.19 is a source candidate: not built, released or published. Until its build
+# is recorded, it takes the dependency pins recorded for this release.
+SHOWTIME_PINS_VERSION = "50.0-2+rogdv5.18"
 FIXED_GTK = "4.24.1+ds-1+rogdv6"
 FEATURES = "gtk_v4_20,x11egl,x11glx,waylandegl,dmabuf,v1_28"
 INPUT_DIR = Path(__file__).with_name("package-inputs")
@@ -197,7 +200,7 @@ def gtk_control(original):
 def showtime_control(original):
     base = json.loads((INPUT_DIR / "consumer-releases.json").read_text())["releases"]["showtime"]["base"]
     build_pins = base["build_pins"]
-    if (base["version"] != SHOWTIME_VERSION or build_pins["libgtk-4-1"] != FIXED_GTK
+    if (base["version"] != SHOWTIME_PINS_VERSION or build_pins["libgtk-4-1"] != FIXED_GTK
             or build_pins["gstreamer1.0-gtk-dovi"] != CORE_VERSION):
         raise PreparationError("Showtime source build does not match its recorded version and pins")
     sink_release = build_pins["gstreamer1.0-gtk4"]
@@ -383,6 +386,12 @@ def prepare(workspace, showtime_only=False):
          "Require the matching GstPlay paused-subtitle refresh through exact bad/extra dependencies.",
          "Expose the loaded MPRIS track and honor exact absolute seeks for that track."],
         inputs["showtime"]["changelog"], date="Sat, 28 Nov 2026 10:30:00 +0000")
+    released_showtime_changelog = changelog(
+        "showtime", "50.0-2+rogdv5.18",
+        ["Wait for the current GstPlay URI and subtitle stream inventory before\n"
+         "    applying the default subtitle selection, including after rapid opens.",
+         "Preserve the current selection when a delayed menu rebuild has no tracks."],
+        previous_showtime_changelog, date="Sat, 28 Nov 2026 23:13:16 +0000")
     outputs = {
         gtk / "debian/control": gtk_control(inputs["gtk"]["control"]),
         gtk / "debian/rules": GTK_RULES,
@@ -398,10 +407,9 @@ def prepare(workspace, showtime_only=False):
         showtime / "debian/rules": inputs["showtime"]["rules"],
         showtime / "debian/changelog": changelog(
             "showtime", SHOWTIME_VERSION,
-            ["Wait for the current GstPlay URI and subtitle stream inventory before\n"
-             "    applying the default subtitle selection, including after rapid opens.",
-             "Preserve the current selection when a delayed menu rebuild has no tracks."],
-            previous_showtime_changelog, date="Sat, 28 Nov 2026 23:13:16 +0000"),
+            ["Unmap the buffering spinner while it is invisible, so that it no longer\n"
+             "    keeps the frame clock running during playback."],
+            released_showtime_changelog, date="Sat, 02 Jan 2027 18:30:00 +0000"),
     }
     sources = [("showtime", showtime)] if showtime_only else [("gtk", gtk), ("showtime", showtime)]
     if showtime_only:
@@ -411,7 +419,8 @@ def prepare(workspace, showtime_only=False):
         for name in INPUT_FILES:
             original = inputs[label][name]
             path = source / "debian" / name
-            prior = (previous_showtime_changelog,) if label == "showtime" and name == "changelog" else ()
+            prior = ((previous_showtime_changelog, released_showtime_changelog)
+                     if label == "showtime" and name == "changelog" else ())
             require_known_current(path, original, outputs[path], *prior)
             backup = backups / f"{label}-{name}"
             if backup.exists() and backup.read_text() != original:

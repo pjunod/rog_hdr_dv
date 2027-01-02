@@ -164,6 +164,11 @@ class RecordedReleases(unittest.TestCase):
                          '0.15.2-1ubuntu2+rogdv5.8+depfix4+ccm001')
         self.assertEqual(managed.expected_version('showtime', {}), '50.0-2+rogdv5.18+depfix2')
 
+    def test_an_unreleased_gtk_candidate_does_not_replace_the_released_version(self):
+        manifest = json.loads((ROOT / 'packaging/delivery/manifest.json').read_text())
+        released = next(e['version'] for e in manifest['packages'] if e['source'] == 'gtk4')
+        self.assertEqual(managed.expected_version('gtk4', managed.families()['gtk4']), released)
+
 
 class AtomicArchivePublication(unittest.TestCase):
     def test_failed_flush_leaves_no_partial_archive_or_staging_file(self):

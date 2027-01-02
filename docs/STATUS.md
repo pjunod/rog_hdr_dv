@@ -1,5 +1,19 @@
 # Status — what is working and what remains
 
+**January 2, 2027 — why Showtime shows film unevenly: a likely cause and two source fixes.**
+Showtime held 23.976, 24 and 25 fps pictures for 33 and 50 ms in turn in every recording.
+GTK assumes 60 Hz while variable refresh is on, and Showtime's invisible loading spinner
+keeps GTK's clock ticking at that rate. GTK patch 0024 (`+rogdv8`) and Showtime patch 0011
+(`+rogdv5.19`) address both. Neither is installed or published, and no playback run has
+confirmed them yet. GTK Video's unevenness is only partly explained, by the sound clock.
+[Measurements and limits](FRAME_RATE_MATCHING.md#january-2--how-gtk-video-and-showtime-deliver-pictures).
+
+**December 31, 2026 — WebKit's uneven pictures came from the sound clock.**
+Every 1.5 s the sound position jumped, and the picture timing with it. The fix is in
+PipeWire (`+rogaudio3`, pjunod/rog_audio), installed on the laptop. Off screen it removed the
+jumps at 24 and 25 fps. No run on the panel has used it yet.
+[Result and limits](FRAME_RATE_MATCHING.md#december-31--webkits-uneven-commits-come-from-the-sound-clock).
+
 **December 30, 2026 — fullscreen WebKit pages can use variable refresh, but the fix is held from release.**
 WebKitGTK patch 0021 (`+rogdv10`, a test build that is not installed) turned variable refresh
 on in all three clips on the ROG: 23.976, 24 and 60 fps. The installed version never did. With the

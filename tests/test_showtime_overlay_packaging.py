@@ -82,7 +82,7 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
             root = Path(directory); play = self.workspace(root)
             packages.prepare(root)
             receipt = json.loads((root / 'showtime-source-preparation.json').read_text())
-            self.assertEqual(receipt['source_version'], '50.0-2+rogdv5.18')
+            self.assertEqual(receipt['source_version'], '50.0-2+rogdv5.19')
             self.assertEqual(receipt['patches'], self.series['patches'])
             self.assertEqual(receipt['subtitle_startup'], self.subtitle_series)
             self.assertEqual(receipt['invisible_spinner'], self.spinner_series)
@@ -94,6 +94,11 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
             self.assertEqual(hashlib.sha256(play.with_name('mpris.py').read_bytes()).hexdigest(), receipt['mpris']['output_sha256'])
             changelog = root / 'showtime-50.0/debian/changelog'
             self.assertEqual(hashlib.sha256(changelog.read_bytes()).hexdigest(),
+                             '187b37f90f3be14ba7b2684458902b832bb9f7805107d05cc24b4ca5c973406f')
+            # The released 5.18 changelog follows the candidate's entry unchanged.
+            released = changelog.read_text()
+            released = released[released.index('showtime (50.0-2+rogdv5.18)'):]
+            self.assertEqual(hashlib.sha256(released.encode()).hexdigest(),
                              'ae58f414b7f1a04c90d233f3c61698f82b1e632bc5e7161382e01e1e3ddf6488')
             qualified = packages.qualified_pipeline()
             showtime_control = (root / 'showtime-50.0/debian/control').read_text()

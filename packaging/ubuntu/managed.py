@@ -133,7 +133,7 @@ def expected_version(source, spec):
             raise ValueError(f'{source}: expected_package_version {released} is not a release of source {built}; remove or update it in the delivery manifest')
         return released
     if 'expected_package_version' in spec:
-        return spec['expected_package_version']  # Recorded metadata-only release, or an offline fixture.
+        return spec['expected_package_version']  # A recorded release, where the source pins name an unreleased candidate; or an offline fixture.
     if spec.get('automatic'):
         return reviewed_version(source, spec) + '+nativehdr' + (HERE / 'REVISION').read_text().strip()
     if 'pin' in spec:

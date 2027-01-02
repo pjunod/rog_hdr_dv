@@ -371,6 +371,7 @@
       "forgejo": {
         "component": "ubuntu-gtk4-display-target",
         "derivative": "+rogdv",
+        "expected_package_version": "4.24.1+ds-1+rogdv7",
         "optional": [
           "gtk-4-examples",
           "gtk-4-tests",
