@@ -845,3 +845,46 @@ In each fixed run, variable refresh came on 2.5–3 s into the capture and staye
 **[decision]** The patch stays in source and `+rogdv10` stays held: do not install or publish it. It failed the fixed rules with vrrrepeat13 and is clearly worse with the installed Mutter. The next step is to trace the remaining uneven frames, not to change the rules.
 
 **[evidence limit]** One run per row, 20 s windows in the last two tables, with CI jobs possibly active on the machine. The patched 23.976 and 60 fps runs and their installed counterparts come from different sessions. Epiphany, a video's own fullscreen button, windowed page edges at 1.333 scale and the picture by eye were not checked. The build reused older objects across header point releases, so a release needs a clean build. The patch does nothing for WebKit's native HDR video path.
+
+### December 31 — WebKit's uneven commits come from the sound clock
+
+**[measured, from the December 30 recordings]** WebKit's picture commits jump by 4–15 ms every 1.50 s, in the installed browser too and at every rate. 76 of the 93 commit gaps that were off by more than 4 ms lie on those jumps. They come neither from patch 0021 nor from Mutter.
+
+**[measured, private headless Mutter, rules fixed first]** The same 24 fps video was played with and without its silent sound track, in the order S N N S.
+
+| Run | Gaps off by more than 4 ms | On the 1.5 s beat | Swing |
+|---|---|---|---|
+| Sound | 8 | 8 | 23.4 ms |
+| No sound | 0 | 0 | 1.7 ms |
+| No sound | 0 | 0 | 1.5 ms |
+| Sound | 11 | 10 | 25.8 ms |
+
+**[source]** WebKit chose `pulsesink`. libpulse re-reads the sound position every 1.5 s, and PipeWire answered with a delay stored once per audio cycle (1024 frames at 48 kHz, 21.3 ms) without adding the time since that cycle. The answer could be wrong by up to one cycle.
+
+**[fix]** The correction is in PipeWire, which pjunod/rog_audio owns. `+rogaudio3` is installed on the laptop since December 31. On the real output the middle 90% of the clock's swing fell from 38.0 to 0.13 ms.
+
+**[measured, off screen, fix loaded privately]** At 24 fps the jumps fell from 12 and 9 to none in both runs, and commits within 1 ms rose from 93.4 and 97.2% to 99.8 and 100%. At 25 fps, one run each, 8 jumps became none.
+
+**[simulated]** Replaying vrrrepeat13's cadence lock on the December 30 commits shows that its 1 ms limit is too tight for commits that carry these jumps. Starting at 1 ms and continuing at 2 ms would hold more frames, but no limit passed every fixed rule. With the jumps also removed, a 1.5 ms limit passes every clip except 25 fps. The replay is up to 4 points optimistic, and nothing was built.
+
+**[evidence limit]** No panel run has used the corrected clock yet, and nobody has listened to the new PipeWire on the laptop.
+
+### January 2 — how GTK Video and Showtime deliver pictures
+
+**[measured, from the December 27 recordings]** Gaps between picture commits, both Mutter versions together. The first 5 s and the last second are left out.
+
+| Player | 24, 23.976 and 25 fps | 50 fps | 30 and 60 fps |
+|---|---|---|---|
+| Plurx (mpv) | 100% within 1 ms in undisturbed runs | the same | the same |
+| Showtime | alternates 33 and 50 ms; 0–2% within 1 ms | 17 and 33 ms | 65–97% within 1 ms in undisturbed runs |
+| GTK Video | 62–81% within 1 ms in undisturbed runs | 60–67% in undisturbed runs | 65–82% in undisturbed runs, except stock fullscreen 59.94 fps, which delivered only half its pictures |
+| WebKit | 50–58 jumps over 4 ms per fullscreen run, nearly all on the 1.5 s beat | the same | the same, except one run with other errors too |
+
+Showtime puts every picture on a 16.67 ms grid, fullscreen and windowed, on both Mutter versions. The rates that fit a 60 Hz grid look even; the others cannot be. Two causes together are enough to explain it:
+
+- **GTK assumes 60 Hz.** **[measured]** Every `presented` event carries a refresh of 0 in all 96 runs of Showtime, GTK Video and WebKit, and 4.17 ms in all 32 runs of Plurx, on the same panel in the same mode. **[source]** Mutter must send 0 to a client that bound version 1 of `wp_presentation` while the monitor is in a variable-refresh mode; a version 2 client gets the real interval. GTK 4.24.1 and GTK `main` bind version 1 and read 0 as "keep the predicted interval", which starts at 60 Hz. GTK's frame clock therefore never learns that the panel runs at 240 Hz. Plurx binds version 2.
+- **Showtime's clock never rests.** **[source]** Showtime 50.0 hides its buffering spinner by setting its opacity to 0. The spinner stays mapped, and its endless animation keeps requesting frames. **[inference]** A new picture then waits for the next 16.67 ms tick instead of starting a frame itself.
+
+GTK Video has no such animation and is not on the grid. **[measured]** At 24 fps, 145–155 of its commits are off by more than 4 ms, and about a third of those lie on the 1.5 s beat, so the sound clock explains only part of them. The rest is not traced.
+
+**[evidence limit]** The Showtime cause comes from recordings and source. A run that changes one thing at a time has not confirmed it yet.
