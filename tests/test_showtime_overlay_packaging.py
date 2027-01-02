@@ -40,6 +40,7 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
         cls.series = provenance['source_series']
         cls.mpris_series = provenance['mpris_series']
         cls.subtitle_series = provenance['subtitle_startup']
+        cls.spinner_series = provenance['invisible_spinner']
         if hashlib.sha256(cls.upstream).hexdigest() != cls.series['upstream_play_sha256']:
             raise AssertionError(f'Showtime play.py at {play} does not match the pinned upstream source')
         override = os.environ.get('SHOWTIME_PINNED_MPRIS')
@@ -84,8 +85,11 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
             self.assertEqual(receipt['source_version'], '50.0-2+rogdv5.18')
             self.assertEqual(receipt['patches'], self.series['patches'])
             self.assertEqual(receipt['subtitle_startup'], self.subtitle_series)
-            for name, stage in self.subtitle_series['files'].items():
-                self.assertEqual(hashlib.sha256((play.parent / name).read_bytes()).hexdigest(), stage['result_sha256'])
+            self.assertEqual(receipt['invisible_spinner'], self.spinner_series)
+            results = {name: stage['result_sha256'] for series in (self.subtitle_series, self.spinner_series)
+                       for name, stage in series['files'].items()}
+            for name, digest in results.items():
+                self.assertEqual(hashlib.sha256((play.parent / name).read_bytes()).hexdigest(), digest)
             self.assertEqual(receipt['mpris']['output_sha256'], self.mpris_series['patches'][-1]['result_mpris_sha256'])
             self.assertEqual(hashlib.sha256(play.with_name('mpris.py').read_bytes()).hexdigest(), receipt['mpris']['output_sha256'])
             changelog = root / 'showtime-50.0/debian/changelog'
@@ -141,6 +145,23 @@ class ShowtimeOverlayPackaging(unittest.TestCase):
         env['_on_uri_loaded'](state, None, 'file:///same')
         env['_on_media_info_updated'](state, None, info)
         self.assertEqual(calls, [0])
+
+    def test_buffering_spinner_is_shown_before_its_fade_and_only_while_buffering(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); self.workspace(root)
+            sources, _ = packages.showtime_source_candidate(root / 'showtime-50.0')
+        window = next(node for node in ast.parse(sources['widgets/window.py']).body
+                      if isinstance(node, ast.ClassDef) and node.name == 'Window')
+        method = next(node for node in window.body if getattr(node, 'name', '') == '_reveal_spinner')
+        env = {}
+        exec(compile(ast.Module(body=[method], type_ignores=[]), 'widgets/window.py', 'exec'), env)
+        for buffering in (False, True):
+            spinner = SimpleNamespace(props=SimpleNamespace(visible=False))
+            seen = []
+            state = SimpleNamespace(buffering=buffering, spinner=spinner,
+                                    _reveal_overlay=lambda widget: seen.append(widget.props.visible))
+            self.assertFalse(env['_reveal_spinner'](state), 'the timeout must fire once')
+            self.assertEqual(seen, [True] if buffering else [])
 
     def test_showtime_only_preparation_preserves_unrelated_gtk_workspace(self):
         with tempfile.TemporaryDirectory() as directory:

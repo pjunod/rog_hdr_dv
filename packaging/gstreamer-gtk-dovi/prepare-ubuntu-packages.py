@@ -283,21 +283,28 @@ def replay_showtime_source(source, filename, series, input_key, result_key, prep
     return candidate, digest, hashlib.sha256(candidate).hexdigest()
 
 
-def replay_showtime_subtitle_startup(source, play_bytes, record):
+def replay_showtime_files(source, prepared, record, later=None):
+    """Replay one recorded patch over several Showtime files.
+
+    `prepared` holds files that earlier stages produced; the rest are read from
+    the source tree. `later` maps a file to the digest that the following stage
+    gives it, so that a finished tree can be prepared again.
+    """
+    later = later or {}
     patch = Path(__file__).parent / record["file"]
     if hashlib.sha256(patch.read_bytes()).hexdigest() != record["sha256"]:
         raise PreparationError("modified Showtime source patch: " + record["file"])
     outputs, changed = {}, []
     for name, stage in record["files"].items():
-        data = play_bytes if name == "play.py" else (source / "showtime" / name).read_bytes()
+        data = prepared[name] if name in prepared else (source / "showtime" / name).read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         if digest == stage["input_sha256"]:
             changed.append(name)
-        elif digest != stage["result_sha256"]:
+        elif digest not in (stage["result_sha256"], later.get(name)):
             raise PreparationError(f"unrecognized Showtime {name}; use the exact recorded source stage")
         outputs[name] = data
     if changed:
-        with tempfile.TemporaryDirectory(prefix=".showtime-subtitles-", dir=source) as directory:
+        with tempfile.TemporaryDirectory(prefix=".showtime-files-", dir=source) as directory:
             staging = Path(directory)
             for name in changed:
                 target = staging / "showtime" / name
@@ -307,11 +314,11 @@ def replay_showtime_subtitle_startup(source, play_bytes, record):
                                      str(patch.resolve())], cwd=staging, capture_output=True, text=True,
                                     env={**os.environ, "GIT_CEILING_DIRECTORIES": str(staging.parent)})
             if result.returncode:
-                raise PreparationError("Showtime exact subtitle startup replay failed: " + record["file"])
+                raise PreparationError("Showtime exact source replay failed: " + record["file"])
             for name in changed:
                 data = (staging / "showtime" / name).read_bytes()
                 if hashlib.sha256(data).hexdigest() != record["files"][name]["result_sha256"]:
-                    raise PreparationError(f"unexpected Showtime subtitle replay result: {name}")
+                    raise PreparationError(f"unexpected Showtime replay result: {name}")
                 outputs[name] = data
     return outputs
 
@@ -321,12 +328,16 @@ def showtime_source_candidate(source):
     play = provenance["source_series"]
     mpris = provenance["mpris_series"]
     subtitles = provenance["subtitle_startup"]
+    spinner = provenance["invisible_spinner"]
     play_bytes, play_input, _ = replay_showtime_source(
         source, "play.py", play, "upstream_play_sha256", "result_play_sha256",
         subtitles["files"]["play.py"]["result_sha256"])
     mpris_bytes, mpris_input, mpris_output = replay_showtime_source(
         source, "mpris.py", mpris, "upstream_mpris_sha256", "result_mpris_sha256")
-    outputs = replay_showtime_subtitle_startup(source, play_bytes, subtitles)
+    outputs = replay_showtime_files(
+        source, {"play.py": play_bytes}, subtitles,
+        later={name: stage["result_sha256"] for name, stage in spinner["files"].items()})
+    outputs.update(replay_showtime_files(source, outputs, spinner))
     receipt = {
         "input_play_sha256": play_input,
         "output_play_sha256": hashlib.sha256(outputs["play.py"]).hexdigest(),
@@ -334,6 +345,7 @@ def showtime_source_candidate(source):
         "patches": play["patches"],
         "upstream_play_sha256": play["upstream_play_sha256"],
         "subtitle_startup": subtitles,
+        "invisible_spinner": spinner,
         "mpris": {
             "input_sha256": mpris_input,
             "output_sha256": mpris_output,

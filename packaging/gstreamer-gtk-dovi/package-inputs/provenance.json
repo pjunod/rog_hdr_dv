@@ -68,6 +68,16 @@
           "result_sha256": "6609e502672cd969e07eb55a3f10d3c21b6bb02d3b34a0e6510fc253174fda16"
         }
       }
+    },
+    "invisible_spinner": {
+      "file": "0011-showtime-unmap-the-invisible-buffering-spinner.patch",
+      "sha256": "8512869126c385aa268b07deb0f043916e9816001d799d2b7c2719a9fff45ed2",
+      "files": {
+        "widgets/window.py": {
+          "input_sha256": "6609e502672cd969e07eb55a3f10d3c21b6bb02d3b34a0e6510fc253174fda16",
+          "result_sha256": "2aadd3ff0c80e8a533a0fe54718a5934bf1a406b1c463acf8870479cee0c4b9f"
+        }
+      }
     }
   }
 }
